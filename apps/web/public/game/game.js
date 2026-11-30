@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261130-u3";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261130-u3h1";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261130-u3";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
@@ -8027,7 +8027,10 @@ function playCombatFxFor(byPlayerId, targetKey, abilityId, isSkill, shieldBroke,
   if (!state.runtime || typeof state.runtime.playCombatFx !== "function") return;
   const from = byPlayerId && byPlayerId === state.player?.id ? "self" : byPlayerId ? "player:" + byPlayerId : null;
   const info = abilityId ? actorPresentation.ability(abilityId) : null;
-  state.runtime.playCombatFx({ from: from || targetKey, to: targetKey, style: info?.animStyle || (tone === "heal" ? "cast" : "slash"), tone: tone === "heal" ? "heal" : "damage" });
+  // Kevin 30-11: Animatie-namen van de vaardigheid (bijv. "Attack, Attack2" = elke klap een andere).
+  const clips = String(info?.animClips || "").split(",").map((name) => name.trim()).filter(Boolean);
+  state.runtime.playCombatFx({ from: from || targetKey, to: targetKey, style: info?.animStyle || (tone === "heal" ? "cast" : "slash"), tone: tone === "heal" ? "heal" : "damage",
+    clips: clips.length ? clips : null });
   if (!gkHud) return;
   if (isSkill && from && info?.displayName) gkHud.worldFloat(from, info.displayName + "!", "skill");
   if (shieldBroke) gkHud.worldFloat(targetKey, "Schild gebroken!", "skill");

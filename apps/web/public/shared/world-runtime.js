@@ -36,7 +36,7 @@ import { createSkyLayer } from "./sky-render.js?v=20261120-sky2";
 import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=20261123-muur14";
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
-import { WEAR_POINT, attachToBone, bodyPartTags, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, wearOnBody } from "./equipment-attach.js?v=20261130-u3";
+import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, wearOnBody } from "./equipment-attach.js?v=20261130-u3";
 export {
   effectiveGroundBounds,
   effectiveWorldGroundBounds,
@@ -8950,9 +8950,11 @@ function resolveChunkDebugCenter(policy) {
     frameTiming.shouldAnimateSurfaces = shouldAnimateSurfaces;
     let sectionStart = performance.now();
     if (shouldAnimateModels) {
-      for (const { mixer, root } of animationMixers.values()) {
+      for (const record of animationMixers.values()) {
+        const root = record.root;
         if (root?.visible === false || root?.parent?.visible === false) continue;
-        mixer.update(animationDelta);
+        record.mixer.update(animationDelta);
+        if (record.feet) settleFeet(record, animationDelta);
       }
     }
     if (shouldAnimateSurfaces) updateSurfaceAnimation(time);
@@ -15541,6 +15543,65 @@ function resolveChunkDebugCenter(policy) {
     return record;
   }
 
+  // Kevin 30-11: het poppetje zweefde (in Man Idle staan de voeten 5,5 cm boven de grond). Per animatie meten we 1 keer
+  // hoe hoog de laagste teen komt vergeleken met de rust-houding, en laten het model in de game zoveel zakken. Gedeeld
+  // per model (elke kloon heeft dezelfde getallen), dus bij 100 bots maar 1 keer rekenen. Rollen, dood en verdoofd niet
+  // (dan ligt het lijf op de grond en zouden de voeten in de lucht het lijf de grond in trekken).
+  const footSinkCache = new WeakMap();
+  const FOOT_SINK_SKIP = new Set(["roll", "death", "stunned"]);
+  function footSinksFor(gltf, clone, mixer, clips) {
+    if (!gltf || !clone || !mixer || !Array.isArray(clips) || !clips.length) return null;
+    if (footSinkCache.has(gltf)) return footSinkCache.get(gltf);
+    let sinks = null;
+    try {
+      let feet = [];
+      for (const pair of [["LeftToeBase", "RightToeBase"], ["LeftFoot", "RightFoot"]]) {
+        const found = pair.map(function (wanted) {
+          let hit = null;
+          clone.traverse(function (child) { if (!hit && child.isBone && boneNameMatches(child.name, wanted)) hit = child; });
+          return hit;
+        });
+        if (found.every(Boolean)) { feet = found; break; }
+      }
+      if (feet.length === 2) {
+        const inverse = new THREE.Matrix4();
+        const point = new THREE.Vector3();
+        const lowest = function () {
+          clone.updateMatrixWorld(true);
+          inverse.copy(clone.matrixWorld).invert();
+          return Math.min(...feet.map((bone) => point.setFromMatrixPosition(bone.matrixWorld).applyMatrix4(inverse).y));
+        };
+        const rest = lowest();
+        sinks = new Map();
+        for (const clip of clips) {
+          const action = mixer.clipAction(clip);
+          action.reset();
+          action.play();
+          let min = Infinity;
+          for (let step = 0; step <= 12; step += 1) {
+            mixer.setTime(num(clip.duration, 0) * step / 12);
+            min = Math.min(min, lowest());
+          }
+          action.stop();
+          const sink = min - rest;
+          if (Number.isFinite(sink)) sinks.set(String(clip.name || "").trim(), clamp(sink, -0.1, 0.3));
+        }
+        mixer.setTime(0);
+      }
+    } catch {
+      sinks = null;
+    }
+    footSinkCache.set(gltf, sinks);
+    return sinks;
+  }
+
+  function settleFeet(record, dt) {
+    const want = FOOT_SINK_SKIP.has(record.currentState) ? 0 : num(record.feet.get(record.currentClipName), 0);
+    const now = num(record.feetSink, 0);
+    record.feetSink = now + (want - now) * Math.min(1, num(dt, 0) * 10);
+    record.root.position.y = num(record.feetBaseY, 0) - record.feetSink;
+  }
+
   function loadModelInto(root, assetId, worldData, onReady, options = {}) {
     const asset = assetById(worldData, assetId);
     if (!asset?.sourcePath) return;
@@ -15582,6 +15643,10 @@ function resolveChunkDebugCenter(policy) {
           clips: clips,
           assetMetadata: asset.metadata || {}
         });
+        // Kevin 30-11: niet zweven (per animatie gemeten hoe hoog de voeten komen, zie footSinksFor).
+        const mixRecord = animationMixers.get(root);
+        mixRecord.feet = footSinksFor(gltf, clone, mixer, clips);
+        mixRecord.feetBaseY = clone.position.y;
         const initialAnimationState = root.userData.deathAnimationHeld ? "death" : root === player.root ? player.animationState || "idle" : "idle";
         playAnimationState(root, initialAnimationState, 0);
       }
@@ -16031,7 +16096,8 @@ function resolveChunkDebugCenter(policy) {
     return action;
   }
 
-  function playAnimationState(root, stateName, fadeSeconds = 0.15) {
+  // overrideClip (Kevin 30-11): een vaste clip voor deze actie (veld Animatie-namen op de vaardigheid).
+  function playAnimationState(root, stateName, fadeSeconds = 0.15, overrideClip = null) {
     const record = animationMixers.get(root);
     if (!record || !Array.isArray(record.clips) || !record.clips.length) return null;
     const normalizedState = String(stateName || "idle").trim().toLowerCase() || "idle";
@@ -16041,9 +16107,15 @@ function resolveChunkDebugCenter(policy) {
     if (movementState) {
       root.userData.movementAnimationState = normalizedState;
       const lockedUntil = Number(root.userData.actionAnimationUntil) || 0;
-      if (lockedUntil === Infinity || lockedUntil > performance.now()) return record.currentClipName;
+      if (lockedUntil === Infinity) return record.currentClipName;
+      if (lockedUntil > performance.now()) {
+        // Kevin 30-11: stilstaan wacht tot de klap klaar is; lopen of rennen breekt hem meteen af (niet vast blijven zitten).
+        if (normalizedState === "idle") return record.currentClipName;
+        root.userData.actionAnimationUntil = 0;
+        root.userData.actionAnimationToken = (Number(root.userData.actionAnimationToken) || 0) + 1;
+      }
     }
-    const clipName = resolveClipNameForState(root, record.clips, normalizedState, record.assetMetadata || {});
+    const clipName = overrideClip || resolveClipNameForState(root, record.clips, normalizedState, record.assetMetadata || {});
     if (!clipName) return null;
     const nextAction = getAnimationAction(record, clipName);
     if (!nextAction) return null;
@@ -16052,11 +16124,19 @@ function resolveChunkDebugCenter(policy) {
     }) || null;
     const playbackScale = resolveAnimationPlaybackScale(root, nextClip, normalizedState, record);
     nextAction.setEffectiveTimeScale(playbackScale);
-    if (record.currentClipName === clipName) return clipName;
+    const playOnce = ["attack", "cast", "block", "roll", "hit", "stunned", "death"].includes(normalizedState);
+    record.currentState = normalizedState;
+    if (record.currentClipName === clipName) {
+      // Kevin 30-11: dezelfde klap nog een keer = opnieuw beginnen (anders bleef hij in het laatste beeld hangen).
+      if (!playOnce || normalizedState === "death") return clipName;
+      nextAction.reset();
+      nextAction.setEffectiveWeight(1);
+      nextAction.play();
+      return clipName;
+    }
     const previousAction = record.currentAction;
     nextAction.reset();
     nextAction.enabled = true;
-    const playOnce = ["attack", "cast", "block", "roll", "hit", "stunned", "death"].includes(normalizedState);
     nextAction.setLoop(playOnce ? THREE.LoopOnce : THREE.LoopRepeat, playOnce ? 1 : Infinity);
     nextAction.clampWhenFinished = playOnce;
     if (previousAction && previousAction !== nextAction) {
@@ -16082,27 +16162,65 @@ function resolveChunkDebugCenter(policy) {
     return runtimeTargetModelGroup(runtimeTargetRoots.get(key)) || null;
   }
 
+  // Kevin 30-11: een naam uit het veld Animatie-namen ("Attack2") wordt de clip van dit uiterlijk (Man_Attack2).
+  function namedActionClip(clips, wanted) {
+    const word = String(wanted || "").trim().toLowerCase();
+    if (!word || !Array.isArray(clips)) return null;
+    const names = clips.map((clip) => String(clip?.name || "").trim()).filter(Boolean);
+    return names.find((name) => name.toLowerCase() === word)
+      || names.find((name) => { const low = name.toLowerCase(); return low.endsWith(word) && /[^a-z0-9]$/.test(low.slice(0, low.length - word.length)); })
+      || names.find((name) => name.toLowerCase().includes(word))
+      || null;
+  }
+
+  // Geraakt terwijl je zelf slaat: een korte schrik over de klap heen (de klap loopt gewoon door).
+  function playHitFlinch(record, clipName) {
+    const action = getAnimationAction(record, clipName);
+    if (!action || action === record.currentAction) return false;
+    action.reset();
+    action.setLoop(THREE.LoopOnce, 1);
+    action.clampWhenFinished = false;
+    action.setEffectiveTimeScale(1);
+    action.setEffectiveWeight(0.45);
+    action.play();
+    action.fadeOut(0.5);
+    requestRender("hit-flinch");
+    return true;
+  }
+
+  // options: { hold, fadeSeconds, clips: ["Attack", "Attack2"] (Animatie-namen van de vaardigheid, om de beurt) }.
   function playActionAnimation(id, stateName, options = {}) {
     const root = animationRootForKey(id);
     const stateKey = String(stateName || "").trim().toLowerCase();
     if (root?.userData?.deathAnimationHeld && stateKey !== "death") return false;
-    // Geraakt: alleen als je stilstaat en niet zelf al slaat (anders schuif je weg met een schrik-animatie).
-    if (root && stateKey === "hit" && ((root.userData.movementAnimationState && root.userData.movementAnimationState !== "idle")
-      || (Number(root.userData.actionAnimationUntil) || 0) > performance.now())) return false;
-    if (root && stateKey === "death") root.userData.deathAnimationHeld = true;
-    const configured = root?.userData?.actorClips?.[stateKey];
     const record = root ? animationMixers.get(root) : null;
     if (!root || !record) return false;
-    // Gekozen in het vakje wint; "Automatisch" = op naam zoeken (Kevin 30-11).
-    const clipName = (configured ? findClipName(record.clips, configured) : null) || autoActionClipName(record.clips, stateKey);
+    // Alleen spelers (jij en anderen); een vijand blijft zijn klap tonen zoals eerst.
+    const isPlayer = String(id || "") === "self" || String(id || "").startsWith("player:");
+    const moving = isPlayer && (root.userData.movementAnimationState === "walk" || root.userData.movementAnimationState === "run");
+    const locked = (Number(root.userData.actionAnimationUntil) || 0) > performance.now();
+    // Kevin 30-11: lopen of rennen = geen klap of schrik (anders schuif je weg in een stilstaande houding).
+    if (moving && (stateKey === "attack" || stateKey === "cast" || stateKey === "hit")) return false;
+    if (stateKey === "death") root.userData.deathAnimationHeld = true;
+    let clipName = null;
+    const list = Array.isArray(options.clips) ? options.clips.filter(Boolean) : [];
+    if (list.length) {
+      const turn = Number(root.userData.gkClipTurn) || 0;
+      root.userData.gkClipTurn = turn + 1;
+      clipName = namedActionClip(record.clips, list[turn % list.length]);
+    }
+    // Gekozen in het vakje wint; "Automatisch" = op naam zoeken.
+    const configured = root.userData.actorClips?.[stateKey];
+    clipName = clipName || (configured ? findClipName(record.clips, configured) : null) || autoActionClipName(record.clips, stateKey);
     const clip = clipName ? record.clips.find((entry) => String(entry?.name || "").trim() === clipName) : null;
     if (!clip) return false;
+    if (stateKey === "hit" && locked) return playHitFlinch(record, clipName);
     const hold = options.hold === true || stateKey === "death";
     const durationMs = hold ? Infinity : Math.max(180, Math.min(5000, Number(clip.duration) * 1000 || Number(options.durationMs) || 650));
     const token = (Number(root.userData.actionAnimationToken) || 0) + 1;
     root.userData.actionAnimationToken = token;
     root.userData.actionAnimationUntil = hold ? Infinity : performance.now() + durationMs;
-    playAnimationState(root, stateKey, Number(options.fadeSeconds) >= 0 ? Number(options.fadeSeconds) : 0.08);
+    playAnimationState(root, stateKey, Number(options.fadeSeconds) >= 0 ? Number(options.fadeSeconds) : 0.08, clipName);
     if (!hold) window.setTimeout(function () {
       if (root.userData?.runtimeAlive === false || root.userData.actionAnimationToken !== token) return;
       root.userData.actionAnimationUntil = 0;
@@ -19946,7 +20064,8 @@ function resolveChunkDebugCenter(policy) {
     fx.material.dispose();
     combatFx.splice(index, 1);
   }
-  // options: { from: "self" | "player:<id>" | actor-id, to: idem, ahead?: meters (zonder doel), style: "slash" | "cast" | "shot", tone: "damage" | "heal" }
+  // options: { from: "self" | "player:<id>" | actor-id, to: idem, ahead?: meters (zonder doel), style: "slash" | "cast" | "shot", tone: "damage" | "heal",
+  //   clips?: Animatie-namen van de vaardigheid (Kevin 30-11) }
   function playCombatFx(options = {}) {
     if (mode !== "game" || !scene) return false;
     const from = combatFxPoint(options.from);
@@ -19963,7 +20082,7 @@ function resolveChunkDebugCenter(policy) {
     const now = performance.now();
     const style = ["slash", "cast", "shot"].includes(options.style) ? options.style : "slash";
     if (options.animate !== false) {
-      if (options.from) playActionAnimation(options.from, style === "cast" ? "cast" : "attack");
+      if (options.from) playActionAnimation(options.from, style === "cast" ? "cast" : "attack", { clips: Array.isArray(options.clips) ? options.clips : null });
       if (options.to && options.tone !== "heal") playActionAnimation(options.to, options.targetAnimation || "hit", { hold: options.targetAnimation === "death" });
     }
     const travel = style === "slash" ? 0 : style === "cast" ? 260 : 170;

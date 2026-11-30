@@ -123,7 +123,37 @@ test("runtime en editor: harnas in de game, bij anderen en bij 🧍 Passen", () 
 test("animaties: Automatisch vindt Attack, Hit en Death op naam; andere speler staat weer op", () => {
   const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
   assert.match(runtime, /attack: \["attack", "slash", "swing", "strike", "punch", "stab", "chop"\]/);
-  assert.match(runtime, /const clipName = \(configured \? findClipName\(record\.clips, configured\) : null\) \|\| autoActionClipName\(record\.clips, stateKey\);/);
+  assert.match(runtime, /clipName = clipName \|\| \(configured \? findClipName\(record\.clips, configured\) : null\) \|\| autoActionClipName\(record\.clips, stateKey\);/);
   assert.match(runtime, /if \(ACTION_CLIP_WORDS\[state\]\) return autoActionClipName\(clips, state\) \|\| resolveClipNameForState\(root, clips, "idle", assetMetadata\);/);
   assert.match(runtime, /if \(record\.root\.userData\.deathAnimationHeld && \(record\.moving \|\| nextState\.teleport === true\)\) \{/);
+});
+
+// Herstel 1 (Kevin 30-11): klap elke keer opnieuw, lopen breekt hem af, hit zichtbaar, animatie per vaardigheid, niet zweven.
+test("herstel 1: klap opnieuw, lopen breekt af, schrik tijdens slaan", () => {
+  const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
+  assert.match(runtime, /if \(!playOnce \|\| normalizedState === "death"\) return clipName;\n {6}nextAction\.reset\(\);/, "zelfde klap = opnieuw beginnen");
+  assert.match(runtime, /if \(normalizedState === "idle"\) return record\.currentClipName;\n {8}root\.userData\.actionAnimationUntil = 0;/, "lopen breekt de klap af");
+  assert.match(runtime, /if \(moving && \(stateKey === "attack" \|\| stateKey === "cast" \|\| stateKey === "hit"\)\) return false;/);
+  assert.match(runtime, /if \(stateKey === "hit" && locked\) return playHitFlinch\(record, clipName\);/);
+  assert.match(runtime, /action\.setEffectiveWeight\(0\.45\);\n {4}action\.play\(\);\n {4}action\.fadeOut\(0\.5\);/);
+});
+
+test("herstel 1: Animatie-namen per vaardigheid, om de beurt", () => {
+  const field = CANONICAL_KINDS.ability.fields.animClips;
+  assert.equal(field.type, "text");
+  assert.equal(field.audience, "client", "moet in de build voor de game");
+  assert.match(field.help.goed, /Attack2/);
+  const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
+  assert.match(runtime, /clipName = namedActionClip\(record\.clips, list\[turn % list\.length\]\);/);
+  assert.match(runtime, /playActionAnimation\(options\.from, style === "cast" \? "cast" : "attack", \{ clips: Array\.isArray\(options\.clips\) \? options\.clips : null \}\);/);
+  const game = fs.readFileSync("apps/web/public/game/game.js", "utf8");
+  assert.match(game, /const clips = String\(info\?\.animClips \|\| ""\)\.split\(","\)/);
+});
+
+test("herstel 1: niet zweven, per animatie gemeten en gedeeld per model", () => {
+  const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
+  assert.match(runtime, /mixRecord\.feet = footSinksFor\(gltf, clone, mixer, clips\);/);
+  assert.match(runtime, /if \(record\.feet\) settleFeet\(record, animationDelta\);/);
+  assert.match(runtime, /const FOOT_SINK_SKIP = new Set\(\["roll", "death", "stunned"\]\);/);
+  assert.match(runtime, /if \(footSinkCache\.has\(gltf\)\) return footSinkCache\.get\(gltf\);/, "1 keer per model");
 });

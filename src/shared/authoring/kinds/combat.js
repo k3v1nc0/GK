@@ -86,6 +86,10 @@ export const COMBAT_KINDS = {
         optionLabels: { slash: "Uithaal", cast: "Spreuk", shot: "Schot" }, audience: "client", label: "Animatie",
         ui: ui("🎬", "select", "werkbank", { group: PLAYER_GROUP }), default: "slash",
         help: help("Wat iedereen in de buurt ziet als deze vaardigheid gebruikt wordt: een uithaal, een spreuk-gloed of een schot naar het doel, met een flits bij het doel.", "Uithaal voor zwaarden, Spreuk voor magie en genezen, Schot voor bogen.", "Past niet bij de vaardigheid → kies een andere.") },
+      // Kevin 30-11: per aanval een eigen animatie van het uiterlijk; meerdere namen = om de beurt (elke klap een andere).
+      animClips: { type: "text", required: false, maxLength: 120, audience: "client", label: "Animatie-namen",
+        ui: ui("🎞️", "text", "werkbank", { group: PLAYER_GROUP }), default: null,
+        help: help("Welke animatie van het uiterlijk deze vaardigheid afspeelt (ook vak 1). Meerdere namen met een komma = om de beurt, dus elke klap een andere.", "Typ het eind van de naam uit Blender: Attack2 speelt Man_Attack2 (en straks Vrouw_Attack2). Leeg = Attack, of Cast bij ✨ Spreuk.", "Je ziet steeds dezelfde animatie → controleer de naam bij Klasse > Animaties per uiterlijk.") },
       icon: { type: "select", required: false, options: ABILITY_ICONS.slice(), optionIcons: ABILITY_ICON_EMOJI, optionLabels: ABILITY_ICON_LABELS, audience: "client", label: "Icoon",
         ui: ui("🖼️", "select", "werkbank", { group: PLAYER_GROUP }), default: null,
         help: help("Het plaatje op de knop in de game (vak 1, 2 of 3) en in het vaardighedenboek.", "Kies iets dat bij de vaardigheid past. Leeg = zwaarden bij Schade, hartje bij Genezen.", "Twee knoppen lijken op elkaar → kies een ander icoon.") },
