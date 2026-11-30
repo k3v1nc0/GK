@@ -9,6 +9,7 @@ import { ActorRuntime } from "../src/server/runtime/actor-runtime.js";
 import { classSkillIdsFromSection, compileActorSection } from "../src/server/authoring/actor-compiler.js";
 import { sanitizeCombatIntent } from "../src/server/runtime/combat-adapter.js";
 import { lineOfSightBlocked } from "../src/server/runtime/line-of-sight.js";
+import { CANONICAL_KINDS } from "../src/shared/authoring/kinds.js";
 
 function migratedDb() {
   const db = new DatabaseSync(":memory:");
@@ -170,23 +171,23 @@ function shieldRuntime() {
   return { runtime, actor };
 }
 
-test("sterkere vijand: dubbele levens en een blauw schild dat eerst leeg moet (Kevin 30-11); vak 1 doet een kwart, een vaardigheid het dubbele", () => {
+test("sterkere vijand: dubbele levens en een blauw schild dat eerst leeg moet (Kevin 30-11); vak 1 doet een kwart, een vaardigheid alles", () => {
   const { runtime, actor } = shieldRuntime();
   assert.equal(actor.elite, true);
   assert.equal(actor.hpMax, 200);
   assert.equal(runtime.labelOf(actor), "Sterke Wolf");
   const base = { playerId: "p1", classId: null, targetId: actor.id, x: 0, z: 0, attackPower: 0, safe: false };
   const auto = runtime.planPlayerAttack(Object.assign({}, base, { nowMs: 1000, operationId: "a1" })).plan;
-  const skill = { abilityId: "breker", baseDamage: 40, powerScalingBp: 0, armorFactorBp: 0, rangeMm: 2000, cooldownMs: 4000 };
+  const skill = { abilityId: "breker", baseDamage: 80, powerScalingBp: 0, armorFactorBp: 0, rangeMm: 2000, cooldownMs: 4000 };
   const hit = runtime.planPlayerAttack(Object.assign({}, base, { nowMs: 1000, operationId: "s1", ability: skill })).plan;
   assert.equal(auto.shieldUp, true);
   assert.equal(auto.shieldBreak, false);
   assert.equal(auto.shieldMax, 60, "schild = 30 % van 200 levens");
   assert.equal(auto.damage, 0, "vak 1 raakt eerst het schild, niet de levens");
   assert.ok(auto.shieldDamage >= 1 && auto.shieldAfter === 60 - auto.shieldDamage);
-  assert.equal(hit.shieldBreak, true, "40 x 200 % = 80 > 60: kapot");
+  assert.equal(hit.shieldBreak, true, "80 x 100 % = 80 > 60: kapot");
   assert.equal(hit.shieldDamage, 60);
-  assert.equal(hit.damage, 10, "wat over is gaat naar de levens (40 x (1 - 60/80))");
+  assert.equal(hit.damage, 20, "wat over is gaat naar de levens (80 - 60)");
   runtime.dropPending("a1");
   runtime.applyPending("s1", 1000);
   assert.equal(runtime.shieldUp(actor, 2000), false, "schild is even weg");
@@ -240,16 +241,32 @@ test("Kevin 10-11: vechtende vijanden lopen niet door elkaar heen", () => {
 
 test("Kevin 30-11: blauw schild loopt per klap leeg, gaat mee in de snapshot en komt vol terug", () => {
   const { runtime, actor } = shieldRuntime();
-  const skill = { abilityId: "prik", baseDamage: 10, powerScalingBp: 0, armorFactorBp: 0, rangeMm: 2000, cooldownMs: 1000 };
+  const skill = { abilityId: "prik", baseDamage: 20, powerScalingBp: 0, armorFactorBp: 0, rangeMm: 2000, cooldownMs: 1000 };
   const base = { playerId: "p1", classId: null, targetId: actor.id, x: 0, z: 0, attackPower: 0, safe: false, ability: skill };
   assert.equal(runtime.encode(actor, "p1", 1000).sv, 60, "vol schild in de snapshot");
   runtime.planPlayerAttack(Object.assign({}, base, { nowMs: 1000, operationId: "k1" }));
   runtime.applyPending("k1", 1000);
   assert.equal(actor.hp, 200, "levens nog vol");
-  assert.equal(runtime.shieldPoints(actor, 1000), 40, "60 - 10 x 200 %");
+  assert.equal(runtime.shieldPoints(actor, 1000), 40, "60 - 20 x 100 %");
   assert.equal(runtime.encode(actor, "p1", 1000).sv, 40);
   for (const id of ["k2", "k3"]) { runtime.planPlayerAttack(Object.assign({}, base, { nowMs: 1000, operationId: id })); runtime.applyPending(id, 1000); }
   assert.equal(runtime.shieldUp(actor, 1500), false, "schild kapot");
   assert.equal(actor.hp, 200, "precies leeg: niets over voor de levens");
   assert.equal(runtime.shieldPoints(actor, 1000 + 15000), 60, "na 15 s weer vol");
+});
+
+test("Kevin 30-11: grootte en terugkomen van het schild per vijand; 0 s = komt niet terug", () => {
+  const { runtime, actor } = shieldRuntime();
+  actor.def = Object.assign({}, actor.def, { shieldPct: 100, shieldBackS: 0 });
+  assert.equal(runtime.shieldMaxOf(actor), 200, "100 % = even groot als de levens");
+  const skill = { abilityId: "hamer", baseDamage: 250, powerScalingBp: 0, armorFactorBp: 0, rangeMm: 2000, cooldownMs: 1000 };
+  runtime.planPlayerAttack({ playerId: "p1", classId: null, targetId: actor.id, x: 0, z: 0, attackPower: 0, safe: false, nowMs: 1000, operationId: "h1", ability: skill });
+  runtime.applyPending("h1", 1000);
+  assert.equal(actor.hp, 150, "200 op het schild, 50 op de levens");
+  assert.equal(runtime.shieldUp(actor, 1000 + 600000), false, "0 s = blijft weg");
+  runtime.rollElite(actor);
+  assert.equal(actor.shieldGone, false, "na opnieuw verschijnen weer een schild");
+  assert.equal(CANONICAL_KINDS.actor_archetype.fields.shieldBackS.min, 0);
+  assert.equal(CANONICAL_KINDS.combat_settings.fields.shieldSkillPct.max, 100);
+  assert.equal(CANONICAL_KINDS.combat_settings.fields.shieldBackS.ui.retired, true, "oude instelling verborgen");
 });

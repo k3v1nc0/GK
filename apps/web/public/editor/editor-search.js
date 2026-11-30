@@ -57,6 +57,7 @@ export function buildSearchIndex(bench) {
       out.push(entry({ type: "card", place: spec.place, kind, icon: spec.icon, label: kindName, path: [SEARCH_PLACES[spec.place] || spec.place] }));
     }
     for (const [key, field] of Object.entries(spec.fields || {})) {
+      if (field.ui?.retired) continue;
       // Vlak: de instellingen per soort (Muur, Begroeiing, ...) staan in één veld.
       if (field.ui?.control === "areaSettings" && field.soorten) {
         for (const [soort, soortSpec] of Object.entries(field.soorten)) {

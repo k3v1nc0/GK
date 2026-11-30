@@ -565,11 +565,13 @@ export const GAME_KINDS = {
       shieldAutoPct: int("Auto-aanval tegen schild", "🛡️", 25, 0, 100, "instellingen", { range: [0, 100], unit: "%", group: SHIELD_GROUP },
         help("Hoeveel procent van zijn gewone schade de auto-aanval (vak 1) aan het blauwe schild van een sterkere vijand of baas doet.", "20-30 %: je merkt dat je vak 2 of 3 nodig hebt, maar je staat niet stil. 0 % = met alleen vak 1 lukt het nooit.", "Spelers verslaan een sterkere met alleen vak 1 → lager. Healers komen er solo niet doorheen → hoger.")),
       // Kevin 30-11: het schild is een blauwe balk boven de rode levens die eerst leeg moet.
-      shieldSizePct: int("Grootte van het schild", "🟦", 30, 1, 500, "instellingen", { range: [5, 200], unit: "%", group: SHIELD_GROUP },
+      // Kevin 30-11: grootte en terugkomen staan nu per vijand (Werkbank > vijand). Deze twee blijven alleen zodat oude
+      // opgeslagen instellingen geldig blijven; ze worden niet meer getoond of gebruikt.
+      shieldSizePct: int("Grootte van het schild (oud)", "🟦", 30, 1, 500, "instellingen", { range: [5, 200], unit: "%", group: SHIELD_GROUP, retired: true },
         help("Hoe groot het blauwe schild is, in procent van de levens van de vijand. Eerst moet het blauw leeg, dan pas gaan de rode levens omlaag.", "20-50 %.", "Het schild is zo weg → groter. Het duurt eindeloos → kleiner.")),
-      shieldSkillPct: int("Vaardigheid tegen schild", "💥", 200, 0, 1000, "instellingen", { range: [100, 500], unit: "%", group: SHIELD_GROUP },
-        help("Hoeveel procent van zijn schade een vaardigheid (vak 2 of 3) aan het blauwe schild doet.", "200 %: met een vaardigheid is het schild snel weg.", "Vak 2/3 maakt geen verschil → hoger.")),
-      shieldBackS: int("Schild komt terug na", "⏳", 15, 1, 600, "instellingen", { range: [1, 120], unit: "s", group: SHIELD_GROUP },
+      shieldSkillPct: int("Vaardigheid tegen schild", "💥", 100, 0, 100, "instellingen", { range: [0, 100], unit: "%", group: SHIELD_GROUP },
+        help("Hoeveel procent van zijn schade een vaardigheid (vak 2 of 3) aan het blauwe schild doet.", "100 %: met een vaardigheid is het schild snel weg (vak 1 doet maar een deel).", "Vak 2/3 maakt geen verschil → hoger, of vak 1 lager.")),
+      shieldBackS: int("Schild komt terug na (oud)", "⏳", 15, 1, 600, "instellingen", { range: [1, 120], unit: "s", group: SHIELD_GROUP, retired: true },
         help("Na hoeveel seconden het gebroken schild terugkomt.", "10-20 seconden: lang genoeg om met vak 1 flink schade te doen.", "Het schild is er bijna nooit → korter. Spelers moeten steeds vak 2 drukken → langer.")),
       // Fase 6: schaling zoals ESO. Tegen een vijand telt iedereen als het level van die vijand (klasse-stats op dat level,
       // uitrusting naar verhouding). De levensbalk blijft je eigen balk; de server rekent schade en genezing om.

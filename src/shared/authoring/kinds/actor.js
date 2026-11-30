@@ -110,7 +110,14 @@ export const ACTOR_KINDS = {
       // Fase 5: een baas heeft altijd een schild (een sterkere vijand van een plek krijgt het vanzelf).
       shieldAlways: { type: "boolean", required: false, audience: "client", label: "Altijd een schild (baas)",
         ui: ui("🛡️", "toggle", "werkbank", { more: true }), default: false,
-        help: help("Heeft deze vijand altijd een schild? Zolang het schild staat doet de auto-aanval (vak 1) maar weinig schade; vak 2 of 3 breekt het. Hoe sterk en hoe lang staat in Instellingen > Genezen en effecten.", "Aan voor een baas. Gewone vijanden: uit (een sterkere vijand van een plek krijgt vanzelf een schild).", "Baas valt om met alleen vak 1 → zet dit aan.") },
+        help: help("Heeft deze vijand altijd een schild? Het schild is een blauwe balk over de rode levens: eerst moet het blauw weg, dan pas gaan de levens omlaag. Hoeveel vak 1 en vak 2/3 eraf halen staat in Instellingen > Genezen en effecten.", "Aan voor een baas. Gewone vijanden: uit (een sterkere vijand van een plek krijgt vanzelf een schild, met de grootte hieronder).", "Baas valt om met alleen vak 1 → zet dit aan.") },
+      // Kevin 30-11: grootte en terugkomen van het schild per vijand (geldt ook voor een sterkere van een plek).
+      shieldPct: { type: "integer", required: false, min: 1, max: 500, audience: "server", label: "Grootte van het schild",
+        ui: ui("🟦", "slider", "werkbank", { step: 5, unit: "%", range: [5, 200], more: true }), default: 30,
+        help: help("Hoe groot het blauwe schild is, in procent van de levens van deze vijand (100 % = even lang als de rode balk). Geldt als Altijd een schild aan staat, of als hij als sterkere vijand verschijnt.", "20-50 % voor een sterkere vijand, 50-100 % voor een baas.", "Het schild is zo weg → groter. Het duurt eindeloos → kleiner.") },
+      shieldBackS: { type: "integer", required: false, min: 0, max: 600, audience: "server", label: "Schild komt terug na",
+        ui: ui("⏳", "slider", "werkbank", { step: 5, unit: "s", range: [0, 600], more: true }), default: 15,
+        help: help("Na hoeveel seconden het kapotte schild weer vol is. 0 = het komt niet terug (pas weer als de vijand opnieuw verschijnt).", "10-30 s voor een baas die je steeds opnieuw moet openbreken. 0 voor één keer breken.", "Spelers moeten steeds opnieuw het schild slopen → langer of 0.") },
       behavior: { type: "select", required: true, options: ACTOR_BEHAVIORS.slice(), optionIcons: { aggressive: "😠", defensive: "🙂", flee: "🐇" }, optionLabels: { aggressive: "Valt aan", defensive: "Alleen terug", flee: "Wild dier (rent weg)" }, audience: "server", label: "Gedrag",
         ui: ui("🧠", "select", "werkbank"), default: "aggressive",
         help: help("Valt de vijand je zelf aan, alleen als jij eerst slaat, of is het een wild dier dat nooit aanvalt en wegrent?", "Valt aan voor gevaarlijke plekken, Alleen terug voor dieren bij het startpunt, Wild dier voor een hert of konijn (rent weg als je dichterbij komt dan 'Ziet je op' of als je hem slaat).", "Beginners worden steeds aangevallen → Alleen terug. Een hert vecht terug → kies Wild dier.") },

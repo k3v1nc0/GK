@@ -1230,6 +1230,8 @@ export function createDocBench(options = {}) {
     for (const [key, field] of Object.entries(spec.fields)) {
       if (field.ui?.place === "viewport") { viewportOnly.push([key, field]); continue; }
       if (field.ui?.place !== where) continue;
+      // Kevin 30-11: oude velden die alleen nog bestaan zodat opgeslagen kaarten geldig blijven.
+      if (field.ui?.retired) continue;
       if (skip.includes(key) || (only && !only.includes(key))) continue;
       if (kind === "area" && field.ui?.soorten && !field.ui.soorten.includes(areaSoort(body))) continue;
       if (!shownWhen(field)) continue;

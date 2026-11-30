@@ -484,7 +484,7 @@ export class ActorRuntime {
       }
       if (actor.escort) { this.stepEscort(actor, nowMs, players, budget); continue; }
       // Fase 5: het gebroken schild komt terug.
-      if (actor.shieldDownUntilMs && nowMs >= actor.shieldDownUntilMs) {
+      if (actor.shieldDownUntilMs && !actor.shieldGone && nowMs >= actor.shieldDownUntilMs) {
         actor.shieldDownUntilMs = 0;
         actor.shieldHp = null;
         actor.rev += 1;
@@ -1209,6 +1209,7 @@ export class ActorRuntime {
     actor.elite = !actor.group && !actor.escort && chance > 0 && Math.random() * 100 < chance;
     actor.shieldDownUntilMs = 0;
     actor.shieldHp = null;
+    actor.shieldGone = false;
     actor.slam = null;
     actor.nextSlamAtMs = 0;
     this.setStrength(actor);
@@ -1236,21 +1237,26 @@ export class ActorRuntime {
   }
 
   shieldUp(actor, nowMs = this.lastStepAtMs) {
-    return this.shielded(actor) && nowMs >= (actor.shieldDownUntilMs || 0);
+    return this.shielded(actor) && !actor.shieldGone && nowMs >= (actor.shieldDownUntilMs || 0);
   }
 
   shieldRules() {
     const combat = this.combatSettings || {};
     const autoPct = Number.isFinite(Number(combat.shieldAutoPct)) ? Math.max(0, Math.min(100, Number(combat.shieldAutoPct))) : 25;
-    // Kevin 30-11: het schild is een blauwe balk (zoveel % van de levens) die eerst leeg moet; vak 2/3 hakt er harder in.
-    const sizePct = Number.isFinite(Number(combat.shieldSizePct)) ? Math.max(1, Math.min(500, Number(combat.shieldSizePct))) : 30;
-    const skillPct = Number.isFinite(Number(combat.shieldSkillPct)) ? Math.max(0, Math.min(1000, Number(combat.shieldSkillPct))) : 200;
-    return { autoPct, sizePct, skillPct, backMs: Math.max(1000, (Number(combat.shieldBackS) || 15) * 1000) };
+    // Kevin 30-11: hoeveel vak 2/3 van zijn schade aan het blauwe schild doet. Grootte en terugkomen staan per vijand.
+    const skillPct = Number.isFinite(Number(combat.shieldSkillPct)) ? Math.max(0, Math.min(100, Number(combat.shieldSkillPct))) : 100;
+    return { autoPct, skillPct };
   }
 
-  // Hoeveel punten het schild heeft als het vol is, en hoeveel er nu nog over zijn (null = vol).
+  // Kevin 30-11: per vijand: grootte (% van zijn levens) en na hoeveel ms het terugkomt (0 = niet, pas na respawn).
   shieldMaxOf(actor) {
-    return Math.max(1, Math.round((actor.hpMax || 1) * this.shieldRules().sizePct / 100));
+    const pct = Number.isFinite(Number(actor.def?.shieldPct)) ? Math.max(1, Math.min(500, Number(actor.def.shieldPct))) : 30;
+    return Math.max(1, Math.round((actor.hpMax || 1) * pct / 100));
+  }
+
+  shieldBackMsOf(actor) {
+    const seconds = Number(actor.def?.shieldBackS);
+    return Number.isFinite(seconds) ? Math.max(0, Math.min(600, seconds)) * 1000 : 15000;
   }
 
   shieldPoints(actor, nowMs = this.lastStepAtMs) {
@@ -1391,7 +1397,7 @@ export class ActorRuntime {
     return {
       kind: "attack", instanceId: actor.id, actorId: actor.def.actorId, x: actor.x, z: actor.z, spawnKey: actor.spawnKey, occurrence: actor.occurrence, playerId: ctx.playerId,
       damage, hpAfter, killed, respawnAtMs: killed ? ctx.nowMs + (actor.group ? QUEST_CORPSE_MS : scaledRespawnMs(actor.def.respawnMs, this.respawnRatePct)) : null, rewards, buildId: this.buildId, label: this.labelOf(actor),
-      auto, abilityId: ability.abilityId || null, shieldUp, shieldBreak, shieldBackMs: rules.backMs, shieldAfter, shieldMax, shieldDamage,
+      auto, abilityId: ability.abilityId || null, shieldUp, shieldBreak, shieldBackMs: this.shieldBackMsOf(actor), shieldAfter, shieldMax, shieldDamage,
       questSpawn: actor.group ? { groupId: actor.group.id, questId: actor.group.questId, spawnId: actor.group.spawnId } : null
     };
   }
@@ -1504,7 +1510,11 @@ export class ActorRuntime {
     if (!actor || actor.occurrence !== plan.occurrence || actor.state === "dead") return;
     actor.hp = plan.hpAfter;
     // Fase 5: een vaardigheid brak het schild; het komt na een tijdje terug (step).
-    if (plan.shieldBreak && !plan.killed) { actor.shieldDownUntilMs = nowMs + plan.shieldBackMs; actor.shieldHp = null; }
+    if (plan.shieldBreak && !plan.killed) {
+      actor.shieldHp = null;
+      if (plan.shieldBackMs > 0) actor.shieldDownUntilMs = nowMs + plan.shieldBackMs;
+      else actor.shieldGone = true;
+    }
     else if (plan.shieldUp && !plan.killed) actor.shieldHp = plan.shieldAfter;
     actor.contributors.add(plan.playerId);
     actor.rev += 1;
