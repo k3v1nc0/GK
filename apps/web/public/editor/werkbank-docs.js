@@ -1077,7 +1077,41 @@ export function createDocBench(options = {}) {
     if (type === "id" && !isNew) input.disabled = true;
     input.addEventListener("input", () => rememberTypedDraft(input.value));
     input.addEventListener("change", () => onChange(input.value.trim() || null));
+    if (field.ui?.clipPicker) return clipPickerControl(input, value, onChange);
     return input;
+  }
+
+  // Kevin 30-11: Animatie-namen kiezen zonder Blender te openen. Knoppen met alle animaties van de uiterlijken van alle
+  // klassen, zonder het begin van de naam ("Man_Attack" wordt "Attack", zodat het voor elk lijf werkt). Klik = erbij of eraf.
+  function clipPickerControl(input, value, onChange) {
+    const names = [];
+    for (const doc of bench.docs("player_class")) {
+      for (const assetId of Array.isArray(doc.body?.models) ? doc.body.models : []) {
+        const asset = getAssets().find((entry) => entry.id === assetId) || null;
+        const animations = Array.isArray(asset?.metadata?.animations) ? asset.metadata.animations : (asset?.animations || []);
+        for (const entry of animations) {
+          const full = String(typeof entry === "string" ? entry : entry?.name || "").trim();
+          const short = full.split(/[_\s|]+/).filter(Boolean).pop() || "";
+          if (short && !names.includes(short)) names.push(short);
+        }
+      }
+    }
+    const chosen = String(value || "").split(",").map((name) => name.trim()).filter(Boolean);
+    const wrap = el("div", { class: "wbdClipPicker" }, [input]);
+    if (!names.length) {
+      wrap.append(el("div", { class: "wbdNote", text: "Nog geen animaties: zet eerst een model bij Klasse > Uiterlijk." }));
+      return wrap;
+    }
+    wrap.append(el("div", { class: "wbdInline", title: "Klik = erbij of eraf (meerdere = om de beurt)" }, names.map((name) => {
+      const on = chosen.some((entry) => entry.toLowerCase() === name.toLowerCase());
+      const button = el("button", { type: "button", class: "wbdChoice" + (on ? " active" : ""), text: (on ? "🎞️ " : "") + name });
+      button.addEventListener("click", () => {
+        const next = on ? chosen.filter((entry) => entry.toLowerCase() !== name.toLowerCase()) : chosen.concat([name]);
+        onChange(next.length ? next.join(", ") : null);
+      });
+      return button;
+    })));
+    return wrap;
   }
 
   // Quest (5-11): het paneel is de kaart van de quest (naam, beloning, verhaal). Hoe hij werkt staat hier als één korte

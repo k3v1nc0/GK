@@ -2392,7 +2392,7 @@ export function createGkHud(api) {
       const mate = partyMates().find(function (m) { return m.id === ui.healTarget && m.online; });
       targetId = mate ? "player:" + mate.id : null;
     }
-    api.useSkill(slot, targetId, entry.kind, { rangeM: entry.rangeM, animStyle: entry.animStyle });
+    api.useSkill(slot, targetId, entry.kind, { rangeM: entry.rangeM, animStyle: entry.animStyle, abilityId: entry.abilityId });
   }
   // De server weigerde (te ver, muur, vergrendeld): de wachttijd op de knop mag weg.
   function skillFailed(slot) {

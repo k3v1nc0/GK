@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261130-u3h1";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261130-u3h2";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261130-u3";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
@@ -8,7 +8,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261116-herstel1";
-import { createGkHud } from "./hud/gk-hud.js?v=20261126-l2b";
+import { createGkHud } from "./hud/gk-hud.js?v=20261130-u3h2";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -380,10 +380,14 @@ function handleActorMessage(message) {
   }
   if (message.e === "death") state.runtime?.hideDangerZone?.(String(message.id), false);
   if (actorPresentation.applyEvent(message)) syncRuntimeTargets();
+  // Kevin 30-11: Moment van de klap van een vaardigheid: getal en flits pas als de animatie zover is.
+  const releaseDelay = (message.e === "hit" || message.e === "death") && message.by && !String(message.by).startsWith("actor:") ? abilityReleaseMs(message.ab) : 0;
   // Fase 5: de animatie van een klap (speler op vijand, of vijand op speler).
   if ((message.e === "hit" || message.e === "death") && message.by && !String(message.by).startsWith("actor:")) {
     // Kevin 10-11: geraakt door de ring van een aanval = alleen een flits bij die vijand.
-    if (message.sp === 1) { if (state.runtime && typeof state.runtime.playCombatFx === "function") state.runtime.playCombatFx({ from: String(message.id), to: String(message.id), tone: "damage" }); }
+    // Kevin 30-11: zonder eigen animatie (de buur slaat niet zelf); de flits komt als de hartslag van de ring er is.
+    if (message.sp === 1) { if (state.runtime && typeof state.runtime.playCombatFx === "function") state.runtime.playCombatFx({ to: String(message.id), tone: "damage", delayMs: releaseDelay,
+      ringRadius: abilityRingRadius(message.ab), pulseFrom: String(message.by) === String(state.player?.id || "") ? "self" : "player:" + message.by }); }
     else playCombatFxFor(String(message.by), String(message.id), message.ab || null, message.sk === 1, message.sb === 1, "damage");
   } else if (message.e === "attack" && message.target && state.runtime && typeof state.runtime.playCombatFx === "function") {
     const target = String(message.target);
@@ -394,7 +398,11 @@ function handleActorMessage(message) {
   if (message.e === "attack" && message.target && String(message.target) === String(state.player?.id || "") && !message.defeated) retaliateAgainst(String(message.id));
   // Healing (2-11): kleine zwevende getallen boven de vijand (schade rood, genezen groen) en boven andere spelers.
   if (gkHud && Number(message.amount) > 0) {
-    if (message.e === "hit" || message.e === "death") gkHud.worldFloat(message.id, "-" + Math.round(Number(message.amount)), "dmg");
+    if ((message.e === "hit" || message.e === "death") && releaseDelay > 0) {
+      const id = message.id;
+      const text = "-" + Math.round(Number(message.amount));
+      window.setTimeout(() => gkHud.worldFloat(id, text, "dmg"), releaseDelay);
+    } else if (message.e === "hit" || message.e === "death") gkHud.worldFloat(message.id, "-" + Math.round(Number(message.amount)), "dmg");
     else if (message.e === "heal") gkHud.worldFloat(message.id, "+" + Math.round(Number(message.amount)), "heal");
     else if (message.e === "attack" && message.target) gkHud.worldFloat(message.target === state.player?.id ? "self" : String(message.target).startsWith("actor:") ? String(message.target) : "player:" + message.target, "-" + Math.round(Number(message.amount)), "dmg");
   }
@@ -7713,6 +7721,8 @@ async function runNode03Action(action, targetId, extra = {}) {
     startAutoAttack(targetId);
     selectNode03Target(targetId);
     if (currentTarget.inRange === false) {
+      // Kevin 30-11: alleen na je eigen klik (of toets 1) loop je één keer naar de vijand toe.
+      state.node03.autoAttack.chase = true;
       updateAutoAttackFollow(performance.now());
       scheduleAutoAttack(120);
       return;
@@ -7827,7 +7837,7 @@ async function runNode03Action(action, targetId, extra = {}) {
       if (!state.node03.autoAttack.targetId && !data.stop) { startAutoAttack(String(data.targetId)); scheduleAutoAttack(num(state.node03.snapshot?.skills?.auto?.cooldownMs, 1500)); }
     }
     if (normalizedAction === "skill" && data.performed === true && data.action === "heal" && state.runtime?.playActionAnimation) {
-      state.runtime.playActionAnimation("self", "cast");
+      state.runtime.playActionAnimation("self", "cast", { priority: 2 });
     }
     if (normalizedAction === "skill" && data.performed !== true && num(data.cooldownMs, 0) > 0 && gkHud && typeof gkHud.skillFailed === "function") gkHud.skillFailed(Number(extra.slot));
     if (isTravel) {
@@ -7882,9 +7892,13 @@ function retaliateAgainst(actorId) {
 }
 
 // Kevin 10-11: een aanval zonder doel in bereik laat toch de animatie zien (oefenen, of een groepje overvallen).
-function playWhiff(style) {
+function playWhiff(style, abilityId = null) {
   if (!state.runtime || typeof state.runtime.playCombatFx !== "function") return false;
-  return state.runtime.playCombatFx({ from: "self", ahead: style === "slash" ? 2 : 7, style: style || "slash", tone: "damage" });
+  // Kevin 30-11: ook zonder doel de ring, de animatie-namen en het moment van de klap van de vaardigheid (oefenen).
+  const info = abilityId ? actorPresentation.ability(abilityId) : null;
+  const clips = String(info?.animClips || "").split(",").map((name) => name.trim()).filter(Boolean);
+  return state.runtime.playCombatFx({ from: "self", ahead: style === "slash" ? 2 : 7, style: style || "slash", tone: "damage",
+    clips: clips.length ? clips : null, priority: 2, delayMs: abilityReleaseMs(abilityId), ringRadius: abilityRingRadius(abilityId) });
 }
 
 function autoAttackTarget() {
@@ -7906,6 +7920,7 @@ function startAutoAttack(targetId) {
   auto.targetMovingUntil = 0;
   auto.targetSpeed = 0;
   auto.matchingSpeed = false;
+  auto.chase = false;
 }
 
 function stopAutoAttack(message) {
@@ -7926,7 +7941,15 @@ function updateAutoAttackFollow(now) {
   auto.followAt = now + 150;
   const target = autoAttackTarget();
   if (!target || isNode03Defeated()) { stopAutoAttack(); return; }
-  if (hasKeyboardMovementInput() || isPointerHoldActive()) return;
+  // Kevin 30-11: zelf weglopen = niet meer vanzelf terug naar de vijand (ook niet na terugslaan). Alleen na je eigen
+  // klik op een vijand die te ver staat loop je er één keer naartoe (chase).
+  if (hasKeyboardMovementInput() || isPointerHoldActive()) {
+    if (auto.following && hasKeyboardMovementInput()) clearPointerTarget();
+    auto.following = false;
+    auto.chase = false;
+    return;
+  }
+  if (!auto.chase) return;
   if (!Number.isFinite(Number(target.x)) || !Number.isFinite(Number(target.z))) return;
   const sample = auto.followSample;
   const travel = sample ? Math.hypot(target.x - sample.x, target.z - sample.z) : 0;
@@ -7951,6 +7974,7 @@ function updateAutoAttackFollow(now) {
   if (!targetMoving && target.inRange !== false && (!auto.following || num(target.distance, Infinity) <= arrivalRadius)) {
     if (auto.following) clearMovementInput("attack-follow-in-range", { finalPointerTarget: localStopPointForServer() });
     auto.following = false;
+    auto.chase = false;
     return;
   }
   if (auto.following && state.pointer.active && state.pointer.mode === "click_to_move") {
@@ -7997,7 +8021,7 @@ function useSkillSlot(slot, targetId, kind, info = {}) {
     const selected = String(state.node03.selectedTargetId || "");
     target = state.node03.autoAttack.targetId || (selected.startsWith("actor:") ? selected : null);
     // Geen doel en niemand binnen bereik: alleen de animatie (de server hoeft niets te doen).
-    if (!target && !enemyWithin(num(info.rangeM, 2) + 1)) { playWhiff(info.animStyle || "slash"); return "whiff"; }
+    if (!target && !enemyWithin(num(info.rangeM, 2) + 1)) { playWhiff(info.animStyle || "slash", info.abilityId || null); return "whiff"; }
   }
   if (state.node03.actionInFlight) {
     state.node03.queuedSkill = { slot: Number(slot), targetId: target, at: performance.now() };
@@ -8023,6 +8047,18 @@ function runQueuedSkill() {
 }
 
 // Wat iedereen in de buurt ziet: uithaal, spreuk-gloed of schot, plus de naam van de vaardigheid boven wie hem doet.
+// Kevin 30-11: veld Moment van de klap op de vaardigheid (ms na het begin van de animatie).
+function abilityReleaseMs(abilityId) {
+  const info = abilityId ? actorPresentation.ability(abilityId) : null;
+  return Math.max(0, Math.min(3000, Number(info?.releaseMs) || 0));
+}
+
+// Kevin 30-11: ring-aanval (💥 Raakt iedereen binnen bereik): de hartslag slaat uit tot het Bereik (meters); 0 = geen ring.
+function abilityRingRadius(abilityId) {
+  const info = abilityId ? actorPresentation.ability(abilityId) : null;
+  return info?.hitsAll === true ? Math.max(0.5, Number(info.rangeMm) / 1000 || 2) : 0;
+}
+
 function playCombatFxFor(byPlayerId, targetKey, abilityId, isSkill, shieldBroke, tone) {
   if (!state.runtime || typeof state.runtime.playCombatFx !== "function") return;
   const from = byPlayerId && byPlayerId === state.player?.id ? "self" : byPlayerId ? "player:" + byPlayerId : null;
@@ -8030,7 +8066,7 @@ function playCombatFxFor(byPlayerId, targetKey, abilityId, isSkill, shieldBroke,
   // Kevin 30-11: Animatie-namen van de vaardigheid (bijv. "Attack, Attack2" = elke klap een andere).
   const clips = String(info?.animClips || "").split(",").map((name) => name.trim()).filter(Boolean);
   state.runtime.playCombatFx({ from: from || targetKey, to: targetKey, style: info?.animStyle || (tone === "heal" ? "cast" : "slash"), tone: tone === "heal" ? "heal" : "damage",
-    clips: clips.length ? clips : null });
+    clips: clips.length ? clips : null, priority: isSkill ? 2 : 1, delayMs: abilityReleaseMs(abilityId), ringRadius: abilityRingRadius(abilityId) });
   if (!gkHud) return;
   if (isSkill && from && info?.displayName) gkHud.worldFloat(from, info.displayName + "!", "skill");
   if (shieldBroke) gkHud.worldFloat(targetKey, "Schild gebroken!", "skill");

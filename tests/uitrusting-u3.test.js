@@ -145,7 +145,7 @@ test("herstel 1: Animatie-namen per vaardigheid, om de beurt", () => {
   assert.match(field.help.goed, /Attack2/);
   const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
   assert.match(runtime, /clipName = namedActionClip\(record\.clips, list\[turn % list\.length\]\);/);
-  assert.match(runtime, /playActionAnimation\(options\.from, style === "cast" \? "cast" : "attack", \{ clips: Array\.isArray\(options\.clips\) \? options\.clips : null \}\);/);
+  assert.match(runtime, /playActionAnimation\(options\.from, style === "cast" \? "cast" : "attack", \{ clips: Array\.isArray\(options\.clips\) \? options\.clips : null, priority: options\.priority \}\);/);
   const game = fs.readFileSync("apps/web/public/game/game.js", "utf8");
   assert.match(game, /const clips = String\(info\?\.animClips \|\| ""\)\.split\(","\)/);
 });
@@ -156,4 +156,48 @@ test("herstel 1: niet zweven, per animatie gemeten en gedeeld per model", () => 
   assert.match(runtime, /if \(record\.feet\) settleFeet\(record, animationDelta\);/);
   assert.match(runtime, /const FOOT_SINK_SKIP = new Set\(\["roll", "death", "stunned"\]\);/);
   assert.match(runtime, /if \(footSinkCache\.has\(gltf\)\) return footSinkCache\.get\(gltf\);/, "1 keer per model");
+});
+
+// Herstel 2 (Kevin 30-11): niet vanzelf terug naar de vijand, klap afmaken, vaardigheid gaat voor, animaties aanklikken.
+test("herstel 2: alleen na eigen klik 1 keer naar de vijand, weglopen = niet terug", () => {
+  const game = fs.readFileSync("apps/web/public/game/game.js", "utf8");
+  assert.match(game, /state\.node03\.autoAttack\.chase = true;\n {6}updateAutoAttackFollow\(performance\.now\(\)\);/);
+  assert.match(game, /if \(auto\.following && hasKeyboardMovementInput\(\)\) clearPointerTarget\(\);\n {4}auto\.following = false;\n {4}auto\.chase = false;\n {4}return;\n {2}\}\n {2}if \(!auto\.chase\) return;/);
+});
+
+test("herstel 2: klap afmaken, vaardigheid gaat voor de gewone klap", () => {
+  const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
+  assert.match(runtime, /if \(priority < busy \|\| \(priority === busy && progress < 0\.85\)\) return false;/);
+  assert.match(runtime, /root\.userData\.actionPriority = priority;/);
+  const game = fs.readFileSync("apps/web/public/game/game.js", "utf8");
+  assert.match(game, /clips: clips\.length \? clips : null, priority: isSkill \? 2 : 1, delayMs: abilityReleaseMs\(abilityId\), ringRadius: abilityRingRadius\(abilityId\) \}\);/);
+});
+
+test("herstel 2: Animatie-namen aanklikken uit de uiterlijken", () => {
+  assert.equal(CANONICAL_KINDS.ability.fields.animClips.ui.clipPicker, true);
+  const docs = fs.readFileSync("apps/web/public/editor/werkbank-docs.js", "utf8");
+  assert.match(docs, /if \(field\.ui\?\.clipPicker\) return clipPickerControl\(input, value, onChange\);/);
+  assert.match(docs, /const short = full\.split\(\/\[_\\s\|\]\+\/\)\.filter\(Boolean\)\.pop\(\) \|\| "";/);
+});
+
+test("herstel 2: Moment van de klap per vaardigheid (animatie eerst, raken later)", () => {
+  const field = CANONICAL_KINDS.ability.fields.releaseMs;
+  assert.equal(field.type, "integer");
+  assert.equal(field.audience, "client");
+  assert.equal(field.max, 3000);
+  const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
+  assert.match(runtime, /const delay = clamp\(num\(options\.delayMs, 0\), 0, 3000\);/);
+  assert.match(runtime, /function playCombatFxImpact\(options, style\)/);
+  const game = fs.readFileSync("apps/web/public/game/game.js", "utf8");
+  assert.match(game, /function abilityReleaseMs\(abilityId\)/);
+});
+
+test("herstel 2: ring-aanval = hartslag uit de aanvaller tot het bereik", () => {
+  const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
+  assert.match(runtime, /pulse: new THREE\.RingGeometry\(0\.93, 1, 48\)/);
+  assert.match(runtime, /const ring = clamp\(num\(options\.ringRadius, 0\), 0, 50\);/);
+  assert.match(runtime, /const size = fx\.radius \* pulseSize\(t\);/);
+  const game = fs.readFileSync("apps/web/public/game/game.js", "utf8");
+  assert.match(game, /return info\?\.hitsAll === true \? Math\.max\(0\.5, Number\(info\.rangeMm\) \/ 1000 \|\| 2\) : 0;/);
+  assert.match(game, /ringRadius: abilityRingRadius\(message\.ab\), pulseFrom:/);
 });

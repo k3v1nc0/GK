@@ -5059,7 +5059,7 @@ export function createGkWorldRuntime(canvas, options = {}) {
   const remotePlayers = new Map();
   const runtimeTargetRoots = new Map();
   // Fase 5: gevechts-animaties (zie playCombatFx).
-  const COMBAT_FX_MAX = 12;
+  const COMBAT_FX_MAX = 20;
   const combatFx = [];
   let combatFxShapes = null;
   // Fase 6: rode cirkels op de grond (grote klap van een groepsbaas): id van de baas -> cirkel.
@@ -16188,7 +16188,8 @@ function resolveChunkDebugCenter(policy) {
     return true;
   }
 
-  // options: { hold, fadeSeconds, clips: ["Attack", "Attack2"] (Animatie-namen van de vaardigheid, om de beurt) }.
+  // options: { hold, fadeSeconds, clips: ["Attack", "Attack2"] (Animatie-namen van de vaardigheid, om de beurt),
+  //   priority: 2 = vaardigheid (vak 2/3, genezen), 1 = gewone klap (vak 1, vijand) }.
   function playActionAnimation(id, stateName, options = {}) {
     const root = animationRootForKey(id);
     const stateKey = String(stateName || "").trim().toLowerCase();
@@ -16202,6 +16203,16 @@ function resolveChunkDebugCenter(policy) {
     // Kevin 30-11: lopen of rennen = geen klap of schrik (anders schuif je weg in een stilstaande houding).
     if (moving && (stateKey === "attack" || stateKey === "cast" || stateKey === "hit")) return false;
     if (stateKey === "death") root.userData.deathAnimationHeld = true;
+    // Kevin 30-11: een vaardigheid gaat voor (komt in de plaats van de gewone klap); een gewone klap wacht tot de vorige
+    // bijna klaar is (anders begint hij steeds opnieuw en lijkt hij te snel, en is er geen tijd voor Hit).
+    const priority = stateKey === "death" ? 3 : stateKey === "hit" ? 0 : Math.max(1, Number(options.priority) || 1);
+    if (locked && stateKey !== "death" && stateKey !== "hit") {
+      const busy = Number(root.userData.actionPriority) || 1;
+      const current = record.currentAction;
+      const length = Number(current?.getClip?.()?.duration) || 0;
+      const progress = length > 0 ? current.time / length : 1;
+      if (priority < busy || (priority === busy && progress < 0.85)) return false;
+    }
     let clipName = null;
     const list = Array.isArray(options.clips) ? options.clips.filter(Boolean) : [];
     if (list.length) {
@@ -16220,6 +16231,7 @@ function resolveChunkDebugCenter(policy) {
     const token = (Number(root.userData.actionAnimationToken) || 0) + 1;
     root.userData.actionAnimationToken = token;
     root.userData.actionAnimationUntil = hold ? Infinity : performance.now() + durationMs;
+    root.userData.actionPriority = priority;
     playAnimationState(root, stateKey, Number(options.fadeSeconds) >= 0 ? Number(options.fadeSeconds) : 0.08, clipName);
     if (!hold) window.setTimeout(function () {
       if (root.userData?.runtimeAlive === false || root.userData.actionAnimationToken !== token) return;
@@ -20036,7 +20048,9 @@ function resolveChunkDebugCenter(policy) {
       bolt: new THREE.BoxGeometry(0.06, 0.06, 0.6),
       flash: new THREE.SphereGeometry(0.4, 12, 10),
       // Fase 6: een platte ring die bij level omhoog van je voeten naar boven gaat.
-      ring: new THREE.TorusGeometry(0.75, 0.05, 6, 24)
+      ring: new THREE.TorusGeometry(0.75, 0.05, 6, 24),
+      // Kevin 30-11: platte rand voor de hartslag van een ring-aanval (straal 1, wordt geschaald tot het bereik).
+      pulse: new THREE.RingGeometry(0.93, 1, 48)
     };
     return combatFxShapes;
   }
@@ -20065,9 +20079,26 @@ function resolveChunkDebugCenter(policy) {
     combatFx.splice(index, 1);
   }
   // options: { from: "self" | "player:<id>" | actor-id, to: idem, ahead?: meters (zonder doel), style: "slash" | "cast" | "shot", tone: "damage" | "heal",
-  //   clips?: Animatie-namen van de vaardigheid (Kevin 30-11) }
+  //   clips?: Animatie-namen van de vaardigheid, priority?: 2 = vaardigheid gaat voor de gewone klap,
+  //   delayMs?: Moment van de klap (Kevin 30-11), ringRadius?: bereik van een ring-aanval in meters (hartslag uit de aanvaller),
+  //   pulseFrom?: aanvaller van de ring (bij een geraakte buur zonder eigen hartslag: flits pas als de ring er is) }
   function playCombatFx(options = {}) {
     if (mode !== "game" || !scene) return false;
+    const style = ["slash", "cast", "shot"].includes(options.style) ? options.style : "slash";
+    if (options.animate !== false && options.from) {
+      playActionAnimation(options.from, style === "cast" ? "cast" : "attack", { clips: Array.isArray(options.clips) ? options.clips : null, priority: options.priority });
+    }
+    // Kevin 30-11: Moment van de klap (vaardigheid): de animatie begint meteen, het schot, de flits en de schrik bij het
+    // doel komen pas na zoveel ms, zodat ze samenvallen met de beweging in de animatie.
+    const delay = clamp(num(options.delayMs, 0), 0, 3000);
+    if (delay > 0) {
+      window.setTimeout(function () { if (mode === "game" && scene) playCombatFxImpact(options, style); }, delay);
+      return true;
+    }
+    return playCombatFxImpact(options, style);
+  }
+
+  function playCombatFxImpact(options, style) {
     const from = combatFxPoint(options.from);
     let to = combatFxPoint(options.to);
     // Kevin 10-11: een uithaal of schot in de lucht (geen doel): een punt voor de speler uit.
@@ -20080,10 +20111,24 @@ function resolveChunkDebugCenter(policy) {
     const shapes = combatFxShapesOnce();
     const color = options.tone === "heal" ? 0x6ee77a : 0xffa53a;
     const now = performance.now();
-    const style = ["slash", "cast", "shot"].includes(options.style) ? options.style : "slash";
-    if (options.animate !== false) {
-      if (options.from) playActionAnimation(options.from, style === "cast" ? "cast" : "attack", { clips: Array.isArray(options.clips) ? options.clips : null });
-      if (options.to && options.tone !== "heal") playActionAnimation(options.to, options.targetAnimation || "hit", { hold: options.targetAnimation === "death" });
+    if (options.animate !== false && options.to && options.tone !== "heal") {
+      playActionAnimation(options.to, options.targetAnimation || "hit", { hold: options.targetAnimation === "death" });
+    }
+    // Kevin 30-11: ring-aanval: geen boog of schot naar één doel, maar een hartslag (twee ringen) die uit de aanvaller
+    // tot het bereik uitslaat; de flits bij een vijand komt als de ring daar is.
+    const ring = clamp(num(options.ringRadius, 0), 0, 50);
+    if (ring > 0) {
+      if (from && options.from) {
+        addCombatFxMesh(shapes.pulse, color, now, COMBAT_PULSE_MS, "pulse", from, from);
+        Object.assign(combatFx[combatFx.length - 1], { radius: ring, peak: 0.9 });
+        addCombatFxMesh(shapes.pulse, color, now + 150, COMBAT_PULSE_MS, "pulse", from, from);
+        Object.assign(combatFx[combatFx.length - 1], { radius: ring, peak: 0.55 });
+      }
+      const center = from && options.from ? from : combatFxPoint(options.pulseFrom);
+      const reach = center && to ? pulseReachMs(center, to, ring) : 0;
+      if (to && options.to) addCombatFxMesh(shapes.flash, 0xfff1c4, now + reach, 260, "flash", to, to);
+      requestRender("combat-fx");
+      return true;
     }
     const travel = style === "slash" ? 0 : style === "cast" ? 260 : 170;
     if (from && to && from.distanceToSquared(to) > 0.01) {
@@ -20093,6 +20138,13 @@ function resolveChunkDebugCenter(policy) {
     if (to) addCombatFxMesh(shapes.flash, options.tone === "heal" ? 0x9dffb0 : 0xfff1c4, now + travel, 260, "flash", to, to);
     requestRender("combat-fx");
     return true;
+  }
+  // Hartslag: de ring groeit snel en remt af (ease-out); hoe lang hij erover doet tot een vijand op afstand d.
+  const COMBAT_PULSE_MS = 420;
+  function pulseSize(t) { return 0.15 + 0.85 * (1 - (1 - t) * (1 - t)); }
+  function pulseReachMs(center, point, radius) {
+    const part = clamp((Math.hypot(point.x - center.x, point.z - center.z) / radius - 0.15) / 0.85, 0, 1);
+    return Math.round((1 - Math.sqrt(1 - part)) * COMBAT_PULSE_MS);
   }
   function updateCombatFx(now) {
     for (let index = combatFx.length - 1; index >= 0; index -= 1) {
@@ -20108,6 +20160,13 @@ function resolveChunkDebugCenter(policy) {
         mesh.position.set(fx.from.x + Math.sin(angle) * 0.5, fx.from.y, fx.from.z + Math.cos(angle) * 0.5);
         mesh.rotation.set(Math.PI / 2, 0, -angle + Math.PI * 0.05 - t * Math.PI * 0.9);
         fx.material.opacity = 0.9 * (1 - t);
+      } else if (fx.kind === "pulse") {
+        // Plat bij de voeten van de aanvaller, van klein tot het bereik, en vervaagt.
+        const size = fx.radius * pulseSize(t);
+        mesh.position.set(fx.from.x, fx.from.y - 1.02, fx.from.z);
+        mesh.rotation.set(-Math.PI / 2, 0, 0);
+        mesh.scale.set(size, size, size);
+        fx.material.opacity = fx.peak * (1 - t);
       } else if (fx.kind === "travel") {
         mesh.position.lerpVectors(fx.from, fx.to, t);
         mesh.lookAt(fx.to);
