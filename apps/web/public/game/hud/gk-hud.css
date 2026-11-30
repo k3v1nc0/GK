@@ -246,6 +246,8 @@
 /* Elke scheiding staat voor 100 maximale HP; het laatste blokje kan kleiner zijn. */
 .gkHealth::after { content: ""; position: absolute; inset: 0; --gk-divider: min(2px, calc(var(--gk-hp-step, 100%) * 0.2)); background: repeating-linear-gradient(to right, transparent 0, transparent calc(var(--gk-hp-step, 100%) - var(--gk-divider)), #101113 calc(var(--gk-hp-step, 100%) - var(--gk-divider)), #101113 var(--gk-hp-step, 100%)); }
 .gkHealthText { display: none; }
+/* Kevin 30-11: het schild van een sterkere vijand of baas: blauwe blokjes over de rode levens; eerst moet het blauw weg. */
+.gkShieldFill { position: absolute; inset: 0 auto 0 0; width: var(--gk-sh, 0%); background: linear-gradient(#8fd0ff, #2f6fd6); }
 .gkLabel--escort .gkHealth { background: #15291c; }
 .gkLabel--escort .gkHealthFill { background: linear-gradient(#8ee889, #36a855); }
 /* Kevin 10-11: sterkte-cijfer voor de naam van een vijand (oranje als hij sterker is dan gewoon) */

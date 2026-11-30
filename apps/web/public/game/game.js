@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261130-u3h2";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261130-u3h3";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261130-u3";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
@@ -7,8 +7,8 @@ import { JOIN_TICKET_PATH, PROTOCOL_NAME, PROTOCOL_VERSION, WS_PATH } from "../s
 import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolationSamples, replayBufferedInputs } from "./netcode.js?v=20261119-movement2";
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
-import { createActorPresentation } from "./actor-presentation.js?v=20261116-herstel1";
-import { createGkHud } from "./hud/gk-hud.js?v=20261130-u3h2";
+import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
+import { createGkHud } from "./hud/gk-hud.js?v=20261130-u3h3";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -379,9 +379,15 @@ function handleActorMessage(message) {
     return true;
   }
   if (message.e === "death") state.runtime?.hideDangerZone?.(String(message.id), false);
+  // Kevin 30-11: Moment van de klap van een vaardigheid: getal en flits pas als de animatie zover is; bij een ring pas als de
+  // hartslag bij die vijand is. Tot dan houdt de vijand zijn levens en valt hij nog niet om.
+  const byPlayer = (message.e === "hit" || message.e === "death") && message.by && !String(message.by).startsWith("actor:");
+  const releaseDelay = byPlayer ? abilityReleaseMs(message.ab) : 0;
+  const impactDelay = byPlayer ? releaseDelay + (Number(state.runtime?.combatImpactMs?.({
+    from: String(message.by) === String(state.player?.id || "") ? "self" : "player:" + message.by, to: String(message.id),
+    style: actorPresentation.ability(message.ab)?.animStyle || "slash", ringRadius: abilityRingRadius(message.ab) })) || 0) : 0;
+  if (impactDelay > 0) actorPresentation.holdFor(message.id, impactDelay);
   if (actorPresentation.applyEvent(message)) syncRuntimeTargets();
-  // Kevin 30-11: Moment van de klap van een vaardigheid: getal en flits pas als de animatie zover is.
-  const releaseDelay = (message.e === "hit" || message.e === "death") && message.by && !String(message.by).startsWith("actor:") ? abilityReleaseMs(message.ab) : 0;
   // Fase 5: de animatie van een klap (speler op vijand, of vijand op speler).
   if ((message.e === "hit" || message.e === "death") && message.by && !String(message.by).startsWith("actor:")) {
     // Kevin 10-11: geraakt door de ring van een aanval = alleen een flits bij die vijand.
@@ -397,11 +403,18 @@ function handleActorMessage(message) {
   // Kevin 10-11: word je aangevallen en sla je zelf nog niemand, dan sla je vanzelf terug.
   if (message.e === "attack" && message.target && String(message.target) === String(state.player?.id || "") && !message.defeated) retaliateAgainst(String(message.id));
   // Healing (2-11): kleine zwevende getallen boven de vijand (schade rood, genezen groen) en boven andere spelers.
+  // Kevin 30-11: wat het blauwe schild opving (pas als de klap er is).
+  if (gkHud && Number(message.sa) > 0 && (message.e === "hit" || message.e === "death")) {
+    const id = message.id;
+    const text = "-" + Math.round(Number(message.sa)) + " 🛡️";
+    if (impactDelay > 0) window.setTimeout(() => gkHud.worldFloat(id, text, "skill"), impactDelay);
+    else gkHud.worldFloat(id, text, "skill");
+  }
   if (gkHud && Number(message.amount) > 0) {
-    if ((message.e === "hit" || message.e === "death") && releaseDelay > 0) {
+    if ((message.e === "hit" || message.e === "death") && impactDelay > 0) {
       const id = message.id;
       const text = "-" + Math.round(Number(message.amount));
-      window.setTimeout(() => gkHud.worldFloat(id, text, "dmg"), releaseDelay);
+      window.setTimeout(() => gkHud.worldFloat(id, text, "dmg"), impactDelay);
     } else if (message.e === "hit" || message.e === "death") gkHud.worldFloat(message.id, "-" + Math.round(Number(message.amount)), "dmg");
     else if (message.e === "heal") gkHud.worldFloat(message.id, "+" + Math.round(Number(message.amount)), "heal");
     else if (message.e === "attack" && message.target) gkHud.worldFloat(message.target === state.player?.id ? "self" : String(message.target).startsWith("actor:") ? String(message.target) : "player:" + message.target, "-" + Math.round(Number(message.amount)), "dmg");

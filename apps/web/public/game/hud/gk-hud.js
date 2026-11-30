@@ -4608,7 +4608,7 @@ export function createGkHud(api) {
         if (anchor.shield) head.append(h("span", { class: "gkStrongIcon", text: "🛡️" }));
         const children = [head];
         const healthText = hasHp ? h("span", { class: "gkHealthText" }) : null;
-        if (hasHp) children.push(h("span", { class: "gkLabelVitals" }, [level, h("span", { class: "gkHealth" }, [h("span", { class: "gkHealthFill" }), healthText])]));
+        if (hasHp) children.push(h("span", { class: "gkLabelVitals" }, [level, h("span", { class: "gkHealth" }, [h("span", { class: "gkHealthFill" }), h("span", { class: "gkShieldFill" }), healthText])]));
         el.replaceChildren(...children);
         el.gkHealthText = healthText;
         el.gkSizeKey = "";
@@ -4626,6 +4626,9 @@ export function createGkHud(api) {
       if (hasHp) {
         const hp = Math.round(anchor.health * 100) + "%";
         if (el.style.getPropertyValue("--gk-hp") !== hp) el.style.setProperty("--gk-hp", hp);
+        // Kevin 30-11: blauwe blokjes van het schild over de rode levens (eerst het blauw weg).
+        const sh = Math.round(num(anchor.shieldHealth, 0) * 1000) / 10 + "%";
+        if (el.style.getPropertyValue("--gk-sh") !== sh) el.style.setProperty("--gk-sh", sh);
         const current = Number.isFinite(Number(anchor.healthCurrent)) ? Math.max(0, Math.round(Number(anchor.healthCurrent))) : Math.round(anchor.health * 100);
         const maximum = Number.isFinite(Number(anchor.healthMax)) ? Math.max(1, Math.round(Number(anchor.healthMax))) : 100;
         const segmentSize = (10000 / maximum) + "%";

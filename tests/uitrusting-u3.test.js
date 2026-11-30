@@ -201,3 +201,25 @@ test("herstel 2: ring-aanval = hartslag uit de aanvaller tot het bereik", () => 
   assert.match(game, /return info\?\.hitsAll === true \? Math\.max\(0\.5, Number\(info\.rangeMm\) \/ 1000 \|\| 2\) : 0;/);
   assert.match(game, /ringRadius: abilityRingRadius\(message\.ab\), pulseFrom:/);
 });
+
+// Herstel 3 (Kevin 30-11): vijand valt pas om als de klap (of de ring) er echt is.
+test("herstel 3: levens en neervallen wachten op de klap", () => {
+  const presentation = fs.readFileSync("apps/web/public/game/actor-presentation.js", "utf8");
+  assert.match(presentation, /record\.hold = \{ until: now \+ ms, hp: record\.hp, s: record\.s, sh: record\.sh, sv: record\.sv \};/);
+  assert.match(presentation, /record\.dyingUntil = holdEnd\(record, now\) \+ DYING_MS;/);
+  assert.match(presentation, /healthCurrent: holding\(record, now\) \? record\.hold\.hp : record\.hp,/);
+  const game = fs.readFileSync("apps/web/public/game/game.js", "utf8");
+  assert.match(game, /if \(impactDelay > 0\) actorPresentation\.holdFor\(message\.id, impactDelay\);\n {2}if \(actorPresentation\.applyEvent\(message\)\) syncRuntimeTargets\(\);/);
+  const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
+  assert.match(runtime, /combatImpactMs: combatImpactMs,/);
+});
+
+test("herstel 3: blauw schild over de rode levensbalk", () => {
+  const hud = fs.readFileSync("apps/web/public/game/hud/gk-hud.js", "utf8");
+  assert.match(hud, /h\("span", \{ class: "gkShieldFill" \}\)/);
+  assert.match(hud, /el\.style\.setProperty\("--gk-sh", sh\)/);
+  const css = fs.readFileSync("apps/web/public/game/hud/gk-hud.css", "utf8");
+  assert.match(css, /\.gkShieldFill \{[^}]*width: var\(--gk-sh, 0%\)/);
+  const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
+  assert.match(runtime, /shieldHealth: target\.shield === true && Number\(target\.healthMax\) > 0/);
+});

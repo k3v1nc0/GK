@@ -66,7 +66,7 @@ export function createActorPresentation(options = {}) {
       let record = records.get(entry.id);
       if (!record) {
         record = { id: entry.id, k: entry.k, d: entry.d, samples: [], hp: entry.hp, hm: entry.hm, s: entry.s, dyingUntil: 0, tx: Number(entry.tx) || 0, tz: Number(entry.tz) || 0,
-          el: entry.el === 1, sh: entry.sh === 1, st: Number(entry.st) || 100 };
+          el: entry.el === 1, sh: entry.sh === 1, sv: Number(entry.sv) || 0, st: Number(entry.st) || 100 };
         records.set(entry.id, record);
         changed = true;
       }
@@ -76,11 +76,14 @@ export function createActorPresentation(options = {}) {
       // Fase 5: een sterkere (el) en zijn schild (sh).
       const st = Number(entry.st) || 100;
       if (record.el !== (entry.el === 1) || record.sh !== (entry.sh === 1) || record.st !== st) { record.el = entry.el === 1; record.sh = entry.sh === 1; record.st = st; changed = true; }
+      // Kevin 30-11: hoeveel punten het blauwe schild nog heeft.
+      const sv = Number(entry.sv) || 0;
+      if (record.sv !== sv) { record.sv = sv; changed = true; }
       // Kevin 10-11: kanteling van een grondstof (verandert alleen na een nieuwe build).
       const tx = Number(entry.tx) || 0;
       const tz = Number(entry.tz) || 0;
       if (record.tx !== tx || record.tz !== tz) { record.tx = tx; record.tz = tz; changed = true; }
-      if (record.s !== "d" && entry.s === "d" && record.k === "a") record.dyingUntil = now + DYING_MS;
+      if (record.s !== "d" && entry.s === "d" && record.k === "a") record.dyingUntil = holdEnd(record, now) + DYING_MS;
       record.hp = entry.hp;
       record.hm = entry.hm;
       record.s = entry.s;
@@ -98,12 +101,13 @@ export function createActorPresentation(options = {}) {
     if (message.e === "death") {
       record.s = "d";
       record.hp = 0;
-      record.dyingUntil = now + DYING_MS;
+      record.dyingUntil = holdEnd(record, now) + DYING_MS;
       return true;
     }
     if ((message.e === "hit" || message.e === "heal") && Number.isFinite(Number(message.hp))) {
       record.hp = Number(message.hp);
-      if (message.sb === 1) record.sh = false;
+      if (message.sb === 1) { record.sh = false; record.sv = 0; }
+      else if (Number.isFinite(Number(message.sv))) record.sv = Number(message.sv);
       return true;
     }
     // Fase 5: het schild kwam terug.
@@ -134,9 +138,21 @@ export function createActorPresentation(options = {}) {
     return samples[samples.length - 1];
   }
 
+  // Kevin 30-11: Moment van de klap en de ring: een vijand laat de klap (levens omlaag, neervallen) pas zien als de klap
+  // er echt is. Tot dan tonen we de levens en de stand van vlak voor de klap.
+  function holdFor(id, ms, now = performance.now()) {
+    const record = records.get(String(id || ""));
+    if (!record || !(ms > 0)) return;
+    if (record.hold && now < record.hold.until) { record.hold.until = Math.max(record.hold.until, now + ms); return; }
+    record.hold = { until: now + ms, hp: record.hp, s: record.s, sh: record.sh, sv: record.sv };
+  }
+  function holding(record, now) { return Boolean(record.hold) && now < record.hold.until; }
+  function holdEnd(record, now) { return holding(record, now) ? record.hold.until : now; }
+  function shownS(record, now) { return holding(record, now) ? record.hold.s : record.s; }
+
   function statusOf(record, now) {
     if (record.k === "r") return record.s === "d" ? "depleted" : "available";
-    if (record.s === "d") return now < record.dyingUntil ? "dying" : "dead";
+    if (shownS(record, now) === "d") return now < record.dyingUntil ? "dying" : "dead";
     return "alive";
   }
 
@@ -147,7 +163,7 @@ export function createActorPresentation(options = {}) {
     if (record.k === "a" && record.c && record.s === "i") return "clip:" + record.c;
     if (record.k === "e" || record.k === "n") return record.s === "w" ? "walk" : "idle";
     if (record.k !== "a") return "idle";
-    if (record.s === "d") return "death";
+    if (shownS(record, now) === "d") return "death";
     if (record.s === "a" || now < (record.attackUntil || 0)) return "attack";
     return record.s === "w" ? "walk" : "idle";
   }
@@ -204,13 +220,14 @@ export function createActorPresentation(options = {}) {
       instanceId: record.id, entityKind: "enemy", targetKind: "enemy", action: "attack", prompt: "Aanvallen",
       // Fase 5: een sterkere heet "Sterke …", is iets groter en heeft (zolang het staat) een schild boven zijn naam.
       displayName: (record.el ? "Sterke " : "") + def.displayName, x: pose.x, y: pose.y, z: pose.z,
-      elite: record.el === true, shield: record.sh === true && status === "alive",
+      elite: record.el === true, shield: (holding(record, now) ? record.hold.sh : record.sh) === true && status === "alive",
+      shieldPoints: status === "alive" ? Number(holding(record, now) ? record.hold.sv : record.sv) || 0 : 0,
       // Kevin 10-11: sterkte-cijfer voor de naam (1 = gewoon, 200 % = 2, 500 % = 5).
       strength: Math.max(1, Math.round((Number(record.st) || 100) / 100)),
       range: ability ? ability.rangeMm / 1000 : 2.8, radius: def.radiusMm / 1000,
       // "dying" blijft zichtbaar (neervalanimatie); pas "dead" verbergt de vijand.
       available: status !== "dead", alive: status !== "dead", status,
-      healthCurrent: record.hp, healthMax: record.hm,
+      healthCurrent: holding(record, now) ? record.hold.hp : record.hp, healthMax: record.hm,
       modelAssetId: def.modelAssetId || "", modelScale: (def.modelScaleBp ? def.modelScaleBp / 10000 : 1) * (record.el ? 1.2 : 1),
       actorClips: { idle: def.idleClip || "", walk: def.walkClip || "", attack: def.attackClip || "", death: def.deathClip || "" },
       actorTarget: true
@@ -248,6 +265,11 @@ export function createActorPresentation(options = {}) {
       if (typeof runtime.setRuntimeTargetAnimation === "function") runtime.setRuntimeTargetAnimation(record.id, animationOf(record, now));
       if (record.dyingUntil && now >= record.dyingUntil) {
         record.dyingUntil = 0;
+        finishedDying = true;
+      }
+      // Kevin 30-11: de klap is er: levensbalk en neervallen bijwerken.
+      if (record.hold && now >= record.hold.until) {
+        record.hold = null;
         finishedDying = true;
       }
     }
@@ -312,5 +334,5 @@ export function createActorPresentation(options = {}) {
     return (record.k === "e" || record.k === "n" ? defs.npcs?.[record.d] : record.k === "r" ? defs.resources?.[record.d] : defs.archetypes?.[record.d])?.displayName || "";
   }
 
-  return { applySnapshot, applyEvent, targets, targetById, frame, clear, escortNpcIds, walkerNpcIds, walkerPose, npcChatter, walkerSounds, nameOf, assetUrl, ability, debug: () => ({ buildId, records: records.size, hasDefinitions: Boolean(defs) }) };
+  return { applySnapshot, applyEvent, holdFor, targets, targetById, frame, clear, escortNpcIds, walkerNpcIds, walkerPose, npcChatter, walkerSounds, nameOf, assetUrl, ability, debug: () => ({ buildId, records: records.size, hasDefinitions: Boolean(defs) }) };
 }

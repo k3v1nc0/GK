@@ -19000,6 +19000,8 @@ function resolveChunkDebugCenter(policy) {
         action: String(target.action || ""), selected: target.selected === true, available: target.available !== false,
         // Fase 5: schild-icoon boven de naam van een sterkere vijand of baas.
         shield: target.shield === true,
+        // Kevin 30-11: het blauwe schild over de rode levensbalk (deel van de maximale levens).
+        shieldHealth: target.shield === true && Number(target.healthMax) > 0 ? Math.max(0, Math.min(1, (Number(target.shieldPoints) || 0) / Number(target.healthMax))) : 0,
         // Stap 8: een begeleide NPC toont zijn levens onder zijn naam. Kevin 10-11: elke vijand ook, met zijn sterkte-cijfer ervoor.
         health: (target.escort === true || target.entityKind === "enemy") && Number(target.healthMax) > 0 ? Math.max(0, Math.min(1, Number(target.healthCurrent) / Number(target.healthMax))) : null,
         healthCurrent: (target.escort === true || target.entityKind === "enemy") && Number(target.healthMax) > 0 ? Math.max(0, Math.round(Number(target.healthCurrent) || 0)) : null,
@@ -20138,6 +20140,16 @@ function resolveChunkDebugCenter(policy) {
     if (to) addCombatFxMesh(shapes.flash, options.tone === "heal" ? 0x9dffb0 : 0xfff1c4, now + travel, 260, "flash", to, to);
     requestRender("combat-fx");
     return true;
+  }
+  // Kevin 30-11: hoeveel ms na het moment van de klap hij echt bij het doel is (ring: tot de hartslag er is; spreuk/schot: vliegtijd).
+  function combatImpactMs(options = {}) {
+    const ring = clamp(num(options.ringRadius, 0), 0, 50);
+    if (ring > 0) {
+      const center = combatFxPoint(options.pulseFrom || options.from);
+      const point = combatFxPoint(options.to);
+      return center && point ? pulseReachMs(center, point, ring) : 0;
+    }
+    return options.style === "cast" ? 260 : options.style === "shot" ? 170 : 0;
   }
   // Hartslag: de ring groeit snel en remt af (ease-out); hoe lang hij erover doet tot een vijand op afstand d.
   const COMBAT_PULSE_MS = 420;
@@ -22879,6 +22891,7 @@ function resolveChunkDebugCenter(policy) {
     setRuntimeTargetPose: setRuntimeTargetPose,
     setRuntimeTargetAnimation: setRuntimeTargetAnimation,
     playCombatFx: playCombatFx,
+    combatImpactMs: combatImpactMs,
     playLevelUpFx: playLevelUpFx,
     showDangerZone: showDangerZone,
     hideDangerZone: hideDangerZone,

@@ -2829,7 +2829,7 @@ export class Node03RuntimeService {
       cooldownMs: Math.max(100, safeInteger(ability.cooldownMs, 1500)),
       stop: plan.killed,
       message: what + (plan.killed ? plan.label + " verslagen." : plan.label + " geraakt voor " + plan.damage + "."
-        + (plan.shieldBreak ? " Schild gebroken!" : plan.shieldUp ? " (schild)" : ""))
+        + (plan.shieldBreak ? " Schild gebroken!" : plan.shieldUp ? " (schild -" + plan.shieldDamage + ")" : ""))
         + (hits.length > 1 ? " +" + (hits.length - 1) + " in de buurt geraakt." : "") + professionTexts(grants),
       hitCount: hits.length,
       events,

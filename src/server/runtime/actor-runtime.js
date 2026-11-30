@@ -486,6 +486,7 @@ export class ActorRuntime {
       // Fase 5: het gebroken schild komt terug.
       if (actor.shieldDownUntilMs && nowMs >= actor.shieldDownUntilMs) {
         actor.shieldDownUntilMs = 0;
+        actor.shieldHp = null;
         actor.rev += 1;
         this.emitEvent({ e: "shield", id: actor.id, up: true }, actor.x, actor.z, actor);
       }
@@ -1207,6 +1208,7 @@ export class ActorRuntime {
     const chance = Number(spawn.eliteChancePct) || 0;
     actor.elite = !actor.group && !actor.escort && chance > 0 && Math.random() * 100 < chance;
     actor.shieldDownUntilMs = 0;
+    actor.shieldHp = null;
     actor.slam = null;
     actor.nextSlamAtMs = 0;
     this.setStrength(actor);
@@ -1240,7 +1242,21 @@ export class ActorRuntime {
   shieldRules() {
     const combat = this.combatSettings || {};
     const autoPct = Number.isFinite(Number(combat.shieldAutoPct)) ? Math.max(0, Math.min(100, Number(combat.shieldAutoPct))) : 25;
-    return { autoPct, backMs: Math.max(1000, (Number(combat.shieldBackS) || 15) * 1000) };
+    // Kevin 30-11: het schild is een blauwe balk (zoveel % van de levens) die eerst leeg moet; vak 2/3 hakt er harder in.
+    const sizePct = Number.isFinite(Number(combat.shieldSizePct)) ? Math.max(1, Math.min(500, Number(combat.shieldSizePct))) : 30;
+    const skillPct = Number.isFinite(Number(combat.shieldSkillPct)) ? Math.max(0, Math.min(1000, Number(combat.shieldSkillPct))) : 200;
+    return { autoPct, sizePct, skillPct, backMs: Math.max(1000, (Number(combat.shieldBackS) || 15) * 1000) };
+  }
+
+  // Hoeveel punten het schild heeft als het vol is, en hoeveel er nu nog over zijn (null = vol).
+  shieldMaxOf(actor) {
+    return Math.max(1, Math.round((actor.hpMax || 1) * this.shieldRules().sizePct / 100));
+  }
+
+  shieldPoints(actor, nowMs = this.lastStepAtMs) {
+    if (!this.shieldUp(actor, nowMs)) return 0;
+    const max = this.shieldMaxOf(actor);
+    return actor.shieldHp === null || actor.shieldHp === undefined ? max : Math.max(0, Math.min(max, actor.shieldHp));
   }
 
   // Fase 5: zit er een muur of obstakel tussen aanvaller en doel? Alleen op het moment van gebruik (gemeten).
@@ -1339,9 +1355,25 @@ export class ActorRuntime {
     if (factorPct !== 100) damage = Math.max(1, Math.round(damage * factorPct / 100));
     const shieldUp = this.shieldUp(actor, ctx.nowMs);
     const rules = this.shieldRules();
-    // Schild: de auto-aanval doet maar een deel; een vaardigheid (vak 2/3) breekt het.
-    if (shieldUp && auto) damage = Math.max(rules.autoPct > 0 ? 1 : 0, Math.round(damage * rules.autoPct / 100));
-    const shieldBreak = shieldUp && !auto;
+    // Kevin 30-11: schild = blauwe balk die eerst leeg moet. Vak 1 doet autoPct van zijn schade aan het schild, vak 2/3
+    // skillPct. Gaat het schild kapot, dan gaat wat er over is naar de levens. Daarna komt het na een tijd vol terug.
+    const shieldMax = shieldUp ? this.shieldMaxOf(actor) : 0;
+    let shieldAfter = shieldUp ? this.shieldPoints(actor, ctx.nowMs) : 0;
+    let shieldDamage = 0;
+    let shieldBreak = false;
+    if (shieldAfter > 0) {
+      const onShield = Math.round(damage * (auto ? rules.autoPct : rules.skillPct) / 100);
+      if (onShield < shieldAfter) {
+        shieldDamage = onShield;
+        shieldAfter -= onShield;
+        damage = 0;
+      } else {
+        shieldDamage = shieldAfter;
+        damage = Math.round(damage * (1 - shieldAfter / onShield));
+        shieldAfter = 0;
+        shieldBreak = true;
+      }
+    }
     const hpAfter = Math.max(0, actor.hp - damage);
     const killed = hpAfter === 0;
     const rewards = [];
@@ -1359,7 +1391,7 @@ export class ActorRuntime {
     return {
       kind: "attack", instanceId: actor.id, actorId: actor.def.actorId, x: actor.x, z: actor.z, spawnKey: actor.spawnKey, occurrence: actor.occurrence, playerId: ctx.playerId,
       damage, hpAfter, killed, respawnAtMs: killed ? ctx.nowMs + (actor.group ? QUEST_CORPSE_MS : scaledRespawnMs(actor.def.respawnMs, this.respawnRatePct)) : null, rewards, buildId: this.buildId, label: this.labelOf(actor),
-      auto, abilityId: ability.abilityId || null, shieldUp, shieldBreak, shieldBackMs: rules.backMs,
+      auto, abilityId: ability.abilityId || null, shieldUp, shieldBreak, shieldBackMs: rules.backMs, shieldAfter, shieldMax, shieldDamage,
       questSpawn: actor.group ? { groupId: actor.group.id, questId: actor.group.questId, spawnId: actor.group.spawnId } : null
     };
   }
@@ -1472,7 +1504,8 @@ export class ActorRuntime {
     if (!actor || actor.occurrence !== plan.occurrence || actor.state === "dead") return;
     actor.hp = plan.hpAfter;
     // Fase 5: een vaardigheid brak het schild; het komt na een tijdje terug (step).
-    if (plan.shieldBreak && !plan.killed) actor.shieldDownUntilMs = nowMs + plan.shieldBackMs;
+    if (plan.shieldBreak && !plan.killed) { actor.shieldDownUntilMs = nowMs + plan.shieldBackMs; actor.shieldHp = null; }
+    else if (plan.shieldUp && !plan.killed) actor.shieldHp = plan.shieldAfter;
     actor.contributors.add(plan.playerId);
     actor.rev += 1;
     if (plan.killed) {
@@ -1492,7 +1525,8 @@ export class ActorRuntime {
       return;
     }
     this.emitEvent(Object.assign({ e: "hit", id: actor.id, by: plan.playerId, amount: plan.damage, hp: actor.hp, ab: plan.abilityId, sk: plan.auto === false ? 1 : 0,
-      sh: plan.shieldUp && !plan.shieldBreak ? 1 : 0, sb: plan.shieldBreak ? 1 : 0 }, splash ? { sp: 1 } : null), actor.x, actor.z, actor);
+      sh: plan.shieldUp && !plan.shieldBreak ? 1 : 0, sb: plan.shieldBreak ? 1 : 0 }, plan.shieldUp && !plan.shieldBreak ? { sv: plan.shieldAfter } : null,
+      plan.shieldDamage > 0 ? { sa: plan.shieldDamage } : null, splash ? { sp: 1 } : null), actor.x, actor.z, actor);
     // Werkbank Fase 10: een wild dier slaat niet terug maar rent weg van wie hem sloeg.
     if (actor.def.behavior === "flee") {
       actor.fleeFromId = plan.playerId; actor.fleeUntilMs = nowMs + FLEE_MS; actor.fleeRepickAtMs = 0;
@@ -1531,7 +1565,7 @@ export class ActorRuntime {
     if (entry.waitClip && s === "i") out.c = entry.waitClip;
     // Kevin 10-11: hoeveel sterker (x100), voor het cijfer voor de naam (200 % = 2).
     if ((entry.strength || 1) !== 1) out.st = Math.round(entry.strength * 100);
-    if (entry.state !== "dead" && this.shieldUp(entry, nowMs)) out.sh = 1;
+    if (entry.state !== "dead" && this.shieldUp(entry, nowMs)) { out.sh = 1; out.sv = this.shieldPoints(entry, nowMs); }
     // Fase 6: de rode cirkel van een groepsbaas die nu loopt ([x, z, straal, ms tot de klap]), ook voor wie net (opnieuw) verbindt.
     if (entry.slam && entry.state !== "dead") out.sl = [entry.slam.x, entry.slam.z, entry.slam.r, Math.max(0, Math.round(entry.slam.atMs - nowMs))];
     return out;
