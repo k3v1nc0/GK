@@ -270,3 +270,17 @@ test("Kevin 30-11: grootte en terugkomen van het schild per vijand; 0 s = komt n
   assert.equal(CANONICAL_KINDS.combat_settings.fields.shieldSkillPct.max, 100);
   assert.equal(CANONICAL_KINDS.combat_settings.fields.shieldBackS.ui.retired, true, "oude instelling verborgen");
 });
+
+test("Kevin 30-11: teruggelopen naar zijn plek = schild weer vol, ook bij 0 s", () => {
+  const { runtime, actor } = shieldRuntime();
+  actor.def = Object.assign({}, actor.def, { shieldBackS: 0 });
+  actor.shieldGone = true;
+  actor.shieldHp = null;
+  actor.patrol = [];
+  actor.home = { x: actor.x, z: actor.z };
+  actor.state = "return";
+  runtime.stepActor(actor, 5000, new Map(), [], { left: 100 }, []);
+  assert.equal(actor.state, "idle");
+  assert.equal(runtime.shieldUp(actor, 5000), true, "schild weer terug");
+  assert.equal(runtime.shieldPoints(actor, 5000), 60, "en vol");
+});

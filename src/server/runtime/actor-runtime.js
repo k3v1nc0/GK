@@ -724,6 +724,13 @@ export class ActorRuntime {
       if (Math.hypot(actor.x - actor.home.x, actor.z - actor.home.z) <= HOME_REACHED_M) {
         actor.state = "idle";
         actor.hp = actor.hpMax; // terug thuis = weer heel (geen "aan de lijn trekken"-exploit)
+        // Kevin 30-11: niet afgemaakt en teruggelopen = ook het schild weer vol (ook als het anders niet terugkomt).
+        const shieldWasDown = actor.shieldGone === true || Boolean(actor.shieldDownUntilMs);
+        actor.shieldGone = false;
+        actor.shieldDownUntilMs = 0;
+        actor.shieldHp = null;
+        actor.rev += 1;
+        if (shieldWasDown && this.shielded(actor)) this.emitEvent({ e: "shield", id: actor.id, up: true }, actor.x, actor.z, actor);
         actor.contributors.clear();
         actor.path = [];
         if (!actor.patrol.length && Number.isFinite(actor.homeRy)) { actor.ry = actor.homeRy; actor.rev += 1; }
