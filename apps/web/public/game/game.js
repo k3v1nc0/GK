@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261130-u3h3";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261130-u2c";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261130-u3";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
@@ -8,7 +8,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
-import { createGkHud } from "./hud/gk-hud.js?v=20261130-u3h3";
+import { createGkHud } from "./hud/gk-hud.js?v=20261130-u2c";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -42,6 +42,7 @@ let gkHud = null;
 let gkHudPixels = 1; // Instellingen > Scherpte (0.7 / 1 / 1.5 / 2)
 let gkHudLamps = 0; // Instellingen > Lampen tegelijk (0 = alle)
 let gkHudRealLamps = 3; // Instellingen > Echte lampen (0-4)
+let gkHudFeet = 15; // Instellingen > Voeten op de grond (meter, 0 = uit)
 const gkHudDebug = { on: false, slot: null };
 const gkHudCache = { assets: null, assetMap: new Map(), modulesSource: null, modules: null, targetsAt: 0, targets: [] };
 
@@ -12409,6 +12410,7 @@ function ensureRuntime(world) {
     if (typeof state.runtime.setPlayerPixelRatio === "function") state.runtime.setPlayerPixelRatio(gkHudPixels);
     if (typeof state.runtime.setLampLimit === "function") state.runtime.setLampLimit(gkHudLamps);
     if (typeof state.runtime.setRealLampCount === "function") state.runtime.setRealLampCount(gkHudRealLamps);
+    if (typeof state.runtime.setFootIkRange === "function") state.runtime.setFootIkRange(gkHudFeet);
   }
   return state.runtime;
 }
@@ -15529,6 +15531,10 @@ function ensureGkHud() {
     setLampLimit: function (value) {
       gkHudLamps = Math.max(0, Math.round(Number(value) || 0));
       if (state.runtime && typeof state.runtime.setLampLimit === "function") state.runtime.setLampLimit(gkHudLamps);
+    },
+    setFootIk: function (value) {
+      gkHudFeet = Math.max(0, Math.min(30, Math.round(Number(value) || 0)));
+      if (state.runtime && typeof state.runtime.setFootIkRange === "function") state.runtime.setFootIkRange(gkHudFeet);
     },
     setRealLamps: function (value) {
       gkHudRealLamps = Math.max(0, Math.min(4, Math.round(Number(value) || 0)));

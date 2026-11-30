@@ -25,7 +25,8 @@ import {
   resolveWalkabilitySource,
   createWalkabilityIndex,
   isPointBlockedBySurface,
-  ensureEdgeField
+  ensureEdgeField,
+  groundHeightAt
 } from "./movement-kernel.js";
 import { terrainHeightAt } from "./terrain.js";
 import { minimapTileSignatures } from "./minimap-tile-sigs.js?v=20261124-bake1";
@@ -8950,11 +8951,15 @@ function resolveChunkDebugCenter(policy) {
     frameTiming.shouldAnimateSurfaces = shouldAnimateSurfaces;
     let sectionStart = performance.now();
     if (shouldAnimateModels) {
+      if (mode === "game") pickFootIk(time);
       for (const record of animationMixers.values()) {
         const root = record.root;
         if (root?.visible === false || root?.parent?.visible === false) continue;
+        // U2c: eerst de benen terug zoals de animatie ze had (geen opstapelen bij botten zonder animatiespoor).
+        if (record.legs?.saved) restoreLegs(record.legs);
         record.mixer.update(animationDelta);
         if (record.feet) settleFeet(record, animationDelta);
+        if (record.legs !== null && mode === "game") footIkFor(record, animationDelta);
       }
     }
     if (shouldAnimateSurfaces) updateSurfaceAnimation(time);
@@ -15602,6 +15607,155 @@ function resolveChunkDebugCenter(policy) {
     record.root.position.y = num(record.feetBaseY, 0) - record.feetSink;
   }
 
+  // Kevin 30-11 (U2c): voeten op hellingen. Na de animatie zoekt de game de grondhoogte onder elke voet (dezelfde
+  // hoogtekaart als het lopen: terrein, brug, vloer). De heup zakt tot de laagste voet de grond raakt, het andere been buigt
+  // (2-botten-IK: knie en heup) en de voet kantelt een beetje mee. Alleen modellen met Mixamo-benen, alleen characters
+  // dichtbij (Instellingen > Spelbeeld > Voeten op de grond, standaard 15 m, 0 = uit) en hooguit 8 tegelijk; jezelf altijd.
+  const FOOT_IK_MAX = 8;
+  const FOOT_IK_STEP_M = 0.35;
+  const FOOT_IK_SKIP = new Set(["run", "roll", "death", "stunned"]);
+  const footIk = { range: 15, picked: new Set(), pickedAt: -Infinity };
+  const ikV = Array.from({ length: 10 }, function () { return new THREE.Vector3(); });
+  const ikQ = Array.from({ length: 4 }, function () { return new THREE.Quaternion(); });
+  const IK_UP = new THREE.Vector3(0, 1, 0);
+  function setFootIkRange(value) {
+    footIk.range = rendererProfile?.software === true ? 0 : clamp(Math.round(num(value, 15)), 0, 30);
+    footIk.pickedAt = -Infinity;
+  }
+  // Wie krijgt voeten op de grond: jij altijd, de rest binnen het bereik, dichtstbij eerst (2x per seconde opnieuw).
+  function pickFootIk(time) {
+    if (time - footIk.pickedAt < 500) return;
+    footIk.pickedAt = time;
+    footIk.picked.clear();
+    if (!(footIk.range > 0)) return;
+    const center = player.root ? player.root.position : camera.position;
+    const near = [];
+    for (const record of animationMixers.values()) {
+      if (legChainFor(record) === null) continue;
+      if (record.owner === player.root) { footIk.picked.add(record); continue; }
+      const at = record.owner?.position;
+      if (!at || record.owner.visible === false) continue;
+      const d = Math.hypot(at.x - center.x, at.z - center.z);
+      if (d <= footIk.range) near.push({ record, d });
+    }
+    near.sort(function (a, b) { return a.d - b.d; });
+    for (const entry of near) {
+      if (footIk.picked.size >= FOOT_IK_MAX) break;
+      footIk.picked.add(entry.record);
+    }
+  }
+  function legChainFor(record) {
+    if (record.legs !== undefined) return record.legs;
+    const bones = new Map();
+    record.root.traverse(function (child) { if (child.isBone) bones.set(child, child.name); });
+    const find = function (wanted) {
+      for (const [bone, name] of bones) if (boneNameMatches(name, wanted)) return bone;
+      return null;
+    };
+    const hips = find("Hips");
+    const sides = ["Left", "Right"].map(function (side) { return { up: find(side + "UpLeg"), low: find(side + "Leg"), foot: find(side + "Foot") }; });
+    const ok = hips && hips.parent && sides.every(function (side) { return side.up && side.low && side.foot && side.low.parent === side.up && side.foot.parent === side.low; });
+    record.legs = ok ? { hips, sides, saved: null, weight: 0 } : null;
+    return record.legs;
+  }
+  function saveLegs(legs) {
+    if (!legs.saved) legs.saved = { hips: new THREE.Vector3(), q: [0, 1, 2, 3, 4, 5].map(function () { return new THREE.Quaternion(); }) };
+    legs.saved.hips.copy(legs.hips.position);
+    legs.sides.forEach(function (side, index) {
+      legs.saved.q[index * 3].copy(side.up.quaternion);
+      legs.saved.q[index * 3 + 1].copy(side.low.quaternion);
+      legs.saved.q[index * 3 + 2].copy(side.foot.quaternion);
+    });
+    legs.saved.on = true;
+  }
+  function restoreLegs(legs) {
+    if (!legs.saved.on) return;
+    legs.hips.position.copy(legs.saved.hips);
+    legs.sides.forEach(function (side, index) {
+      side.up.quaternion.copy(legs.saved.q[index * 3]);
+      side.low.quaternion.copy(legs.saved.q[index * 3 + 1]);
+      side.foot.quaternion.copy(legs.saved.q[index * 3 + 2]);
+    });
+    legs.saved.on = false;
+  }
+  // Wereld-positie en -draaiing uit matrixWorld (na root.updateMatrixWorld(true) vers; geen extra klim naar boven).
+  function ikPos(bone, out) { return out.setFromMatrixPosition(bone.matrixWorld); }
+  function ikQuat(object, out) { object.matrixWorld.decompose(ikV[8], out, ikV[9]); return out; }
+  // Draai een bot in wereld-ruimte (q eerst) en zet het terug als lokale draaiing.
+  function rotateBoneWorld(bone, q) {
+    ikQuat(bone, ikQ[1]);
+    ikQuat(bone.parent, ikQ[2]);
+    ikQ[1].premultiply(q);
+    bone.quaternion.copy(ikQ[2].invert().multiply(ikQ[1]));
+    bone.updateMatrixWorld(true);
+  }
+  function footGroundDelta(x, z, base) {
+    const d = num(groundHeightAt(null, x, z, base), base) - base;
+    // Rand van een brug, muur of klif: die voet doet niet mee (anders hangt het been in de diepte).
+    return Number.isFinite(d) && Math.abs(d) <= FOOT_IK_STEP_M + 0.1 ? clamp(d, -FOOT_IK_STEP_M, FOOT_IK_STEP_M) : 0;
+  }
+  function footIkFor(record, dt) {
+    const legs = record.legs === undefined ? legChainFor(record) : record.legs;
+    if (!legs) return;
+    const want = footIk.picked.has(record) && !FOOT_IK_SKIP.has(record.currentState) ? 1 : 0;
+    legs.weight += (want - legs.weight) * Math.min(1, num(dt, 0) * 8);
+    if (legs.weight < 0.01) { legs.weight = 0; return; }
+    const weight = legs.weight;
+    saveLegs(legs);
+    const root = record.root;
+    root.updateMatrixWorld(true);
+    const center = ikPos(root, ikV[0]);
+    const base = num(groundHeightAt(null, center.x, center.z, center.y), center.y);
+    for (const side of legs.sides) {
+      ikPos(side.foot, ikV[1]);
+      side.delta = footGroundDelta(ikV[1].x, ikV[1].z, base) * weight;
+      side.animQ = ikQuat(side.foot, side.animQ || new THREE.Quaternion());
+    }
+    const drop = Math.min(0, legs.sides[0].delta, legs.sides[1].delta);
+    // De voorkant van het model: een gestrekt been buigt met de knie naar voren.
+    const back = ikV[7].setFromMatrixColumn(root.matrixWorld, 2).normalize().negate();
+    if (drop < 0) {
+      ikPos(legs.hips, ikV[1]);
+      ikV[1].y += drop;
+      legs.hips.position.copy(legs.hips.parent.worldToLocal(ikV[1]));
+      legs.hips.updateMatrixWorld(true);
+    }
+    for (const side of legs.sides) {
+      const raise = side.delta - drop;
+      const a = ikPos(side.up, ikV[1]);
+      const b = ikPos(side.low, ikV[2]);
+      const c = ikPos(side.foot, ikV[3]);
+      if (raise > 0.002) {
+        const target = ikV[4].copy(c);
+        target.y += raise;
+        const lenAB = a.distanceTo(b);
+        const lenBC = b.distanceTo(c);
+        const lenAT = clamp(a.distanceTo(target), Math.abs(lenAB - lenBC) + 0.001, lenAB + lenBC - 0.001);
+        const ba = ikV[5].copy(a).sub(b).normalize();
+        const bc = ikV[6].copy(c).sub(b).normalize();
+        const current = Math.acos(clamp(ba.dot(bc), -1, 1));
+        const wanted = Math.acos(clamp((lenAB * lenAB + lenBC * lenBC - lenAT * lenAT) / (2 * lenAB * lenBC), -1, 1));
+        const axis = ikV[0].copy(ba).cross(bc);
+        if (axis.lengthSq() < 1e-8) axis.copy(ba).cross(back);
+        axis.normalize();
+        rotateBoneWorld(side.low, ikQ[0].setFromAxisAngle(axis, wanted - current));
+        ikPos(side.foot, c);
+        ikPos(side.up, a);
+        rotateBoneWorld(side.up, ikQ[0].setFromUnitVectors(c.sub(a).normalize(), target.sub(a).normalize()));
+      }
+      // Voet: de stand uit de animatie, een beetje gekanteld naar de helling eronder.
+      ikPos(side.foot, c);
+      const step = 0.15;
+      const hx = footGroundDelta(c.x - step, c.z, base) - footGroundDelta(c.x + step, c.z, base);
+      const hz = footGroundDelta(c.x, c.z - step, base) - footGroundDelta(c.x, c.z + step, base);
+      const normal = ikV[4].set(hx / (2 * step), 1, hz / (2 * step)).normalize();
+      ikQ[3].identity().slerp(ikQ[0].setFromUnitVectors(IK_UP, normal), 0.6 * weight);
+      ikQuat(side.low, ikQ[2]);
+      side.foot.quaternion.copy(ikQ[2].invert().multiply(ikQ[3].multiply(side.animQ)));
+      side.foot.updateMatrixWorld(true);
+    }
+  }
+
   function loadModelInto(root, assetId, worldData, onReady, options = {}) {
     const asset = assetById(worldData, assetId);
     if (!asset?.sourcePath) return;
@@ -15637,6 +15791,7 @@ function resolveChunkDebugCenter(policy) {
         animationMixers.set(root, {
           mixer: mixer,
           root: clone,
+          owner: root,
           actions: new Map(),
           currentAction: null,
           currentClipName: null,
@@ -22859,6 +23014,7 @@ function resolveChunkDebugCenter(policy) {
     setViewInset: setViewInset,
     setPlayerPixelRatio: setPlayerPixelRatio,
     setLampLimit: setLampLimit,
+    setFootIkRange: setFootIkRange,
     setRealLampCount: setRealLampCount,
     getPlayerState: getPlayerState,
     getCameraGroundBasis: getCameraGroundBasis,
