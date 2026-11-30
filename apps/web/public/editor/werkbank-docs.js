@@ -10,7 +10,7 @@ import { cleanXpCurve, xpCostAt, xpTotals } from "../shared/level-math.js";
 import { areaCenterMm, areaCirclePointsMm, areaRectPointsMm, areaSoort, convertAreaSoort } from "../shared/area-soorten.js?v=20261123-muur14";
 import { QUEST_START_MODES, hasOwnSteps, objectiveText, questGraphIssues, questStartIssues, questStartMode, requirementText, stepsFromSimple } from "../shared/quest-graph.js?v=20261110-fase5";
 import { openQuestBuilder } from "./quest-builder.js?v=20261110-fase5";
-import { ATTACH_POINTS, attachPointDef, attachPointForItem } from "../shared/equipment-attach.js?v=20261125-u1a";
+import { ATTACH_POINTS, attachPointDef, attachPointForItem, normalizeBodyHides } from "../shared/equipment-attach.js?v=20261130-u3";
 
 const DOC_MIME = "application/x-gk-doc";
 
@@ -706,6 +706,26 @@ export function createDocBench(options = {}) {
     }
     if (!attachPointForItem(doc.body)) {
       wrap.append(el("div", { class: "wbdNote", text: "Dit item heeft geen wapenhand of andere hand als plek. Kies bij 📍 Waar op het lichaam een punt (anders past het in de rechterhand)." }));
+    }
+    // U3 (30-11): een harnasstuk buigt mee met het lijf. Geen G/R/T; wel kiezen welke stukken van het lijf weg moeten.
+    if (fit && fit.wear) {
+      if (fit.failed) wrap.append(el("div", { class: "wbdNote", text: "⚠️ Dit uiterlijk kon niet laden." }));
+      else if (!fit.ready) wrap.append(el("div", { class: "wbdNote", text: "Laden…" }));
+      else {
+        if (fit.wearMissing) wrap.append(el("div", { class: "wbdNote", text: "⚠️ Dit model buigt niet mee: het heeft geen skelet met dezelfde botnamen als het lijf. Exporteer het stuk samen met het skelet (Selected Objects)." }));
+        else wrap.append(el("div", { class: "wbdNote", text: "🦺 Harnasstuk: buigt mee met het lijf. Schuiven of draaien is niet nodig." }));
+        const hides = normalizeBodyHides(doc.body?.bodyHides);
+        if (fit.parts.length) {
+          wrap.append(el("div", { class: "wbdNote", text: "🙈 Verbergt van het lijf (klik aan of uit):" }));
+          wrap.append(el("div", { class: "wbdInline", title: "Welke stukken van het lijf weg moeten als je dit draagt" }, fit.parts.map((tag) => {
+            const on = hides.includes(tag);
+            const button = el("button", { type: "button", class: "wbdChoice" + (on ? " active" : ""), text: (on ? "🙈 " : "") + tag });
+            button.addEventListener("click", () => bench.onBodyFit?.("hide", tag));
+            return button;
+          })));
+        } else wrap.append(el("div", { class: "wbdNote", text: "Dit uiterlijk is 1 stuk: er valt niets te verbergen. Knip het lijf in Blender in stukken (Man_Borst, Man_Benen...)." }));
+      }
+      return fieldRow("bodyFit", BODY_FIT_FIELD, wrap, true);
     }
     if (fit) {
       const target = (value, label) => {

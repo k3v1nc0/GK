@@ -33,7 +33,7 @@ const ITEM_FIELD_TO_RUNTIME = {
 };
 // Uitrusting U1b (25-11): hoe een item aan het lichaam hangt (blok 👕 Aan het lichaam); de game leest dezelfde namen.
 const ITEM_BODY_NUMBERS = ["bodyX", "bodyY", "bodyZ", "bodyRotX", "bodyRotY", "bodyRotZ"];
-const ITEM_BODY_KEYS = ["bodyModelAssetId", "bodyPoint", "bodyScaleBp"].concat(ITEM_BODY_NUMBERS);
+const ITEM_BODY_KEYS = ["bodyModelAssetId", "bodyPoint", "bodyScaleBp", "bodyHides"].concat(ITEM_BODY_NUMBERS);
 export const CANONICAL_ITEM_RUNTIME_KEYS = ["id", "worldModelScale", "visualStackable", "light"].concat(Object.values(ITEM_FIELD_TO_RUNTIME), ITEM_BODY_KEYS);
 
 // Zet een canoniek item om naar de vorm die node03 uit catalogs.items leest. Velden die Canoniek kent
@@ -70,6 +70,8 @@ export function runtimeItemFromCanonical(item, legacy = null) {
   if (typeof item.bodyPoint === "string" && item.bodyPoint && item.bodyPoint !== "auto") runtime.bodyPoint = item.bodyPoint;
   for (const key of ITEM_BODY_NUMBERS) if (Number.isFinite(item[key]) && item[key] !== 0) runtime[key] = item[key];
   if (Number.isInteger(item.bodyScaleBp) && item.bodyScaleBp > 0 && item.bodyScaleBp !== 10000) runtime.bodyScaleBp = item.bodyScaleBp;
+  // U3 (30-11): harnasstuk verbergt stukken van het lijf (bijv. ["borst"]).
+  if (Array.isArray(item.bodyHides) && item.bodyHides.length) runtime.bodyHides = item.bodyHides.filter((tag) => typeof tag === "string" && tag).slice(0, 16);
   // L3 (26-11): licht in de hand (fakkel). De game hangt de vlam aan het item als je het draagt.
   const light = lightOf(item, ITEM_LIGHT_DEFAULTS);
   if (light) runtime.light = light;

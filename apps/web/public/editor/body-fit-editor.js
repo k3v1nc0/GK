@@ -5,8 +5,13 @@
 // Wat je verschuift: 🗡️ het item (velden van het item) of ✋ het punt van dit uiterlijk (Klasse > Bevestigpunten,
 // geldt voor alle items op dat uiterlijk).
 import {
-  attachPointDef, attachPointForItem, bodyModelForItem, cleanPointEntry, itemBodyOffset, itemOffsetFields, lookPointEntry, pointOffset
-} from "../shared/equipment-attach.js?v=20261125-u1a";
+  WEAR_POINT, attachPointDef, attachPointForItem, bodyModelForItem, cleanPointEntry, itemBodyOffset, itemOffsetFields, lookPointEntry,
+  normalizeBodyHides, pointOffset
+} from "../shared/equipment-attach.js?v=20261130-u3";
+
+// U3 (30-11): een harnasstuk buigt mee met het lijf (geen punt, geen G/R/T); het verbergt stukken van het lijf.
+const isWear = (body) => attachPointForItem(body) === WEAR_POINT;
+const hidesOf = (body) => normalizeBodyHides(body?.bodyHides);
 
 // L3 (26-11): geeft het item licht (blok 💡 Licht), dan brandt de vlam ook bij Passen. Beginwaarden zoals een item
 // (ITEM_LIGHT_DEFAULTS op de server): vlam 0,4 m boven je hand.
@@ -80,6 +85,10 @@ export function createBodyFitEditor(deps) {
 
   function hint(prefix = "") {
     if (!fit) return;
+    if (fit.wear) {
+      deps.setStatus("🧍 Passen · " + (prefix ? prefix + " · " : "") + "🦺 harnasstuk op het lijf (buigt mee) · klik in het paneel welke stukken van het lijf weg moeten · Esc = klaar", "");
+      return;
+    }
     const doc = itemDoc();
     const def = attachPointDef(itemPoint(doc?.body));
     const what = fit.target === "point" ? "✋ punt " + (def?.name || "") + " van dit uiterlijk (alle items)" : fit.target === "flame" ? "🔥 de vlam" : "🗡️ het item";
@@ -112,11 +121,14 @@ export function createBodyFitEditor(deps) {
     fit.failed = false;
     fit.shownItemModel = itemAssetId;
     fit.shownLight = lightLook(doc.body);
+    fit.shownWear = isWear(doc.body);
+    fit.wear = fit.shownWear;
     if (fit.target === "flame" && doc.body?.light !== true) fit.target = "item";
     const started = rt.setBodyFitPreview({
       lookAssetId: fit.lookAssetId, itemAssetId, idleClip: idleClipFor(fit.lookAssetId),
-      pointKey: now.pointKey, boneName: now.entry.bone || "", point: now.point, item: now.item, position, light: lightSpec(doc.body),
-      flameAxes: fit.target === "flame",
+      pointKey: now.pointKey, boneName: now.entry.bone || "", point: now.point, item: now.item, position,
+      light: fit.wear ? null : lightSpec(doc.body), flameAxes: fit.target === "flame",
+      wear: fit.wear, hides: hidesOf(doc.body),
       onReady: (info) => {
         if (!fit) return;
         fit.ready = Boolean(info?.ready);
@@ -124,6 +136,8 @@ export function createBodyFitEditor(deps) {
         fit.bones = info?.bones || [];
         fit.bone = info?.bone || "";
         fit.boneMissing = Boolean(info?.boneMissing);
+        fit.parts = info?.parts || [];
+        fit.wearMissing = Boolean(info?.wearMissing);
         publish();
         deps.rerender();
         if (fit.failed) deps.setStatus("🧍 Dit uiterlijk kon niet laden.", "error");
@@ -147,9 +161,10 @@ export function createBodyFitEditor(deps) {
     const look = choices.find((entry) => entry.assetId === lookAssetId) || choices[0];
     if (!look) { deps.setStatus("🧍 Er is nog geen uiterlijk: zet eerst een model bij een Klasse > Uiterlijk.", "error"); return; }
     session = null;
-    fit = { itemKey, lookAssetId: look.assetId, target: fit?.itemKey === itemKey ? fit.target : "item", bones: [], bone: "", boneMissing: false, ready: false, failed: false };
+    fit = { itemKey, lookAssetId: look.assetId, target: fit?.itemKey === itemKey ? fit.target : "item", bones: [], bone: "", boneMissing: false, ready: false, failed: false,
+      parts: [], wear: false, wearMissing: false };
+    if (!show()) fit = null;
     publish();
-    if (!show()) { fit = null; publish(); }
     deps.rerender();
     hint("laden…");
   }
@@ -216,6 +231,19 @@ export function createBodyFitEditor(deps) {
     try { await deps.save(doc, body, "Item · 🔥 vlam " + label); } finally { saving = false; shownRevision = revisionKey(); }
   }
 
+  // U3: een stuk van het lijf aan/uit bij Verbergt van het lijf (klik op de knop bij 🧍 Passen).
+  async function toggleHide(tag) {
+    const doc = itemDoc();
+    if (!doc || !tag) return;
+    const list = hidesOf(doc.body);
+    const next = list.includes(tag) ? list.filter((entry) => entry !== tag) : list.concat([tag]);
+    const body = Object.assign({}, doc.body, { bodyHides: next.length ? next : null });
+    runtime()?.updateBodyFitPreview?.({ hides: next });
+    saving = true;
+    try { await deps.save(doc, body, "Item · 🙈 verbergt " + (next.join(", ") || "niets")); } finally { saving = false; shownRevision = revisionKey(); }
+    deps.rerender();
+  }
+
   async function saveItem(offset, label) {
     const doc = itemDoc();
     if (!doc) return;
@@ -235,13 +263,14 @@ export function createBodyFitEditor(deps) {
     const now = currentOffsets();
     const doc = itemDoc();
     // Een ander model in de hand of ander licht (aan/uit, kleur, reikwijdte...): opnieuw laden; anders alleen verschuiven.
-    if (bodyModelForItem(doc.body) !== fit.shownItemModel || lightLook(doc.body) !== fit.shownLight) { show(); return; }
-    rt.updateBodyFitPreview?.({ pointKey: now.pointKey, boneName: now.entry.bone || "", point: now.point, item: now.item, flame: now.flame });
+    if (bodyModelForItem(doc.body) !== fit.shownItemModel || lightLook(doc.body) !== fit.shownLight || isWear(doc.body) !== fit.shownWear) { show(); return; }
+    rt.updateBodyFitPreview?.({ pointKey: now.pointKey, boneName: now.entry.bone || "", point: now.point, item: now.item, flame: now.flame, hides: hidesOf(doc.body) });
     shownRevision = revisionKey();
   }
 
   function beginSession(mode) {
     if (!fit?.ready) { hint("nog aan het laden"); return; }
+    if (fit.wear) { hint("een harnasstuk buigt mee met het lijf: G/R/T is niet nodig"); return; }
     if (mode === "scale" && fit.target === "point") { hint("T werkt alleen voor het item"); return; }
     if (mode !== "move" && fit.target === "flame") { hint("bij de vlam alleen G (schuiven)"); return; }
     const pointer = deps.lastPointer() || { clientX: 0, clientY: 0 };
@@ -334,7 +363,7 @@ export function createBodyFitEditor(deps) {
   }
 
   return {
-    looks, start, stop: () => stop(true), setTarget, setBone, sync, handleKeyDown, handlePointerMove, handlePointerDown,
+    looks, start, stop: () => stop(true), setTarget, setBone, toggleHide, sync, handleKeyDown, handlePointerMove, handlePointerDown,
     isSaving: () => saving,
     active: () => Boolean(fit)
   };

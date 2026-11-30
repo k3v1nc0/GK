@@ -36,7 +36,7 @@ import { createSkyLayer } from "./sky-render.js?v=20261120-sky2";
 import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=20261123-muur14";
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
-import { attachToBone, boneNames, detachFromBone, findAttachBone, setAttachOffsets } from "./equipment-attach.js?v=20261125-u1c";
+import { WEAR_POINT, attachToBone, bodyPartTags, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, wearOnBody } from "./equipment-attach.js?v=20261130-u3";
 export {
   effectiveGroundBounds,
   effectiveWorldGroundBounds,
@@ -9987,6 +9987,7 @@ function resolveChunkDebugCenter(policy) {
     if (!bodyFit) return;
     bodyFit.alive = false;
     if (bodyFit.lamp) removeHandLamp(bodyFit.lamp);
+    if (bodyFit.worn) takeOffBody(bodyFit.worn);
     if (bodyFit.axes) { bodyFit.axes.geometry?.dispose?.(); bodyFit.axes.material?.dispose?.(); }
     // De modellen delen geometrie en materiaal met de cache (SkeletonUtils.clone): alleen weghalen, niet opruimen.
     if (bodyFit.group?.parent) bodyFit.group.parent.remove(bodyFit.group);
@@ -10005,6 +10006,13 @@ function resolveChunkDebugCenter(policy) {
     if (state.attach) { detachFromBone(state.attach); state.attach = null; }
     if (state.lamp) { removeHandLamp(state.lamp); state.lamp = null; }
     if (state.axes) { state.axes.geometry?.dispose?.(); state.axes.material?.dispose?.(); state.axes = null; }
+    if (state.worn) { takeOffBody(state.worn); state.worn = null; }
+    // U3 (30-11): een harnasstuk buigt mee met het lijf (geen punt, geen G/R/T) en verbergt de stukken eronder.
+    if (state.spec.wear) {
+      state.bone = null;
+      if (state.wearGltf) state.worn = wearOnBody(THREE, state.character, state.wearGltf.scene, state.spec.hides || [], true);
+      return;
+    }
     const bone = findAttachBone(state.character, state.spec.pointKey, state.spec.boneName || "");
     state.bone = bone;
     // Geen bot (een model zonder skelet): dan hangt het item aan het model zelf.
@@ -10029,8 +10037,12 @@ function resolveChunkDebugCenter(policy) {
   function bodyFitInfo() {
     const state = bodyFit;
     if (!state) return null;
+    const wear = state.spec.wear === true;
     return { ready: Boolean(state.character), failed: state.failed === true, bones: state.bones.slice(), bone: state.bone?.name || "",
-      boneMissing: Boolean(state.character) && !state.bone };
+      boneMissing: Boolean(state.character) && !wear && !state.bone,
+      // U3: de stukken van het lijf (knoppen Verbergt) en of het harnas echt meebuigt (model met skelet).
+      parts: state.character ? bodyPartTags(state.character) : [], wear,
+      wearMissing: wear && Boolean(state.character) && !(state.worn?.meshes?.length) };
   }
 
   // spec: { lookAssetId, itemAssetId, idleClip, pointKey, boneName, point: {x,y,z,rx,ry,rz}, item: {x,y,z,rx,ry,rz,s},
@@ -10079,7 +10091,8 @@ function resolveChunkDebugCenter(policy) {
         group.add(character);
         state.character = character;
         state.bones = boneNames(character);
-        if (itemGltf?.scene) {
+        if (itemGltf?.scene && spec.wear) state.wearGltf = itemGltf;
+        else if (itemGltf?.scene) {
           state.model = SkeletonUtils.clone(itemGltf.scene);
           state.model.traverse(function (child) {
             child.userData = child.userData || {};
@@ -10109,7 +10122,9 @@ function resolveChunkDebugCenter(policy) {
       if (state.lamp) state.lamp.offset = { x: state.spec.light.x, y: state.spec.light.height, z: state.spec.light.z };
     }
     if (!state.character) return bodyFitInfo();
-    if (rehang) rebuildBodyFitAttach();
+    if (state.spec.wear) {
+      if (patch.hides !== undefined && state.worn) hideBodyParts(state.character, state.worn, state.spec.hides || []);
+    } else if (rehang) rebuildBodyFitAttach();
     else setAttachOffsets(state.attach, state.spec.point, state.spec.item);
     syncBodyFitFlameAxes();
     requestRender("body-fit");
@@ -10259,6 +10274,7 @@ function resolveChunkDebugCenter(policy) {
     if (!state) return;
     state.alive = false;
     for (const attach of state.attaches) {
+      if (attach.wear) { takeOffBody(attach); continue; }
       if (attach.lamp) removeHandLamp(attach.lamp);
       detachFromBone(attach);
     }
@@ -10277,6 +10293,11 @@ function resolveChunkDebugCenter(policy) {
       if (!record) continue;
       const hang = function (gltf) {
         if (!applied.alive || !gltf?.scene) return;
+        if (entry.wear || entry.pointKey === WEAR_POINT) {
+          applied.attaches.push(wearOnBody(THREE, clone, gltf.scene, entry.hides || [], castShadow === true));
+          requestRender("player-gear");
+          return;
+        }
         const model = SkeletonUtils.clone(gltf.scene);
         model.traverse(function (child) {
           child.userData = child.userData || {};
@@ -15906,6 +15927,28 @@ function resolveChunkDebugCenter(policy) {
     return false;
   }
 
+  // Kevin 30-11: "Automatisch" bij Attack, Cast, Block, Roll, Hit, Stunned en Death zoekt de animatie op naam
+  // (bijv. Man_Attack, Man_Hit). Op losse woorden in de naam (dus "White" is geen "hit" en "Troll" geen "roll").
+  const ACTION_CLIP_WORDS = Object.freeze({
+    attack: ["attack", "slash", "swing", "strike", "punch", "stab", "chop"],
+    cast: ["cast", "spell", "magic"],
+    block: ["block", "guard", "parry"],
+    roll: ["roll", "dodge", "evade"],
+    hit: ["hit", "hurt", "damage", "impact"],
+    stunned: ["stunned", "stun", "dizzy", "daze"],
+    death: ["death", "die", "dead", "dying"]
+  });
+  function autoActionClipName(clips, state) {
+    const words = ACTION_CLIP_WORDS[state];
+    if (!words || !Array.isArray(clips)) return null;
+    const tokens = (name) => String(name || "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    for (const word of words) {
+      const hit = clips.find((clip) => tokens(clip?.name).some((token) => token.startsWith(word)));
+      if (hit) return String(hit.name).trim();
+    }
+    return null;
+  }
+
   function resolveClipNameForState(root, clips, stateName, assetMetadata) {
     // Werkbank Fase 10 (Kevin 16-11): "clip:<naam>" = precies die animatie (bijv. op een routepunt); onbekend = stilstaan.
     if (String(stateName || "").startsWith("clip:")) {
@@ -15918,7 +15961,7 @@ function resolveChunkDebugCenter(policy) {
     // status leek te passen; daardoor werd bijv. Walk = "Archer Run" alsnog hardcoded "Archer Walk".
     const explicitClip = data.actorClips && data.actorClips[state] ? findClipName(clips, data.actorClips[state]) : null;
     if (explicitClip) return explicitClip;
-    if (state === "attack" || state === "death") return resolveClipNameForState(root, clips, "idle", assetMetadata);
+    if (ACTION_CLIP_WORDS[state]) return autoActionClipName(clips, state) || resolveClipNameForState(root, clips, "idle", assetMetadata);
     const defaultName = String(assetMetadata?.defaultAnimation || "").trim();
     const firstName = String(clips[0]?.name || "").trim() || null;
     const pick = function (preferredName, desiredState = state) {
@@ -16043,11 +16086,15 @@ function resolveChunkDebugCenter(policy) {
     const root = animationRootForKey(id);
     const stateKey = String(stateName || "").trim().toLowerCase();
     if (root?.userData?.deathAnimationHeld && stateKey !== "death") return false;
+    // Geraakt: alleen als je stilstaat en niet zelf al slaat (anders schuif je weg met een schrik-animatie).
+    if (root && stateKey === "hit" && ((root.userData.movementAnimationState && root.userData.movementAnimationState !== "idle")
+      || (Number(root.userData.actionAnimationUntil) || 0) > performance.now())) return false;
     if (root && stateKey === "death") root.userData.deathAnimationHeld = true;
     const configured = root?.userData?.actorClips?.[stateKey];
     const record = root ? animationMixers.get(root) : null;
-    if (!root || !configured || !record) return false;
-    const clipName = findClipName(record.clips, configured);
+    if (!root || !record) return false;
+    // Gekozen in het vakje wint; "Automatisch" = op naam zoeken (Kevin 30-11).
+    const clipName = (configured ? findClipName(record.clips, configured) : null) || autoActionClipName(record.clips, stateKey);
     const clip = clipName ? record.clips.find((entry) => String(entry?.name || "").trim() === clipName) : null;
     if (!clip) return false;
     const hold = options.hold === true || stateKey === "death";
@@ -18349,6 +18396,11 @@ function resolveChunkDebugCenter(policy) {
       record.root.rotation.y = position.rotationY * DEG_TO_RAD;
       if (record.root.userData.remotePlayerLabelText !== record.displayName) {
         updateRemotePlayerNameplate(record.root, record.displayName);
+      }
+      // Kevin 30-11: een andere speler die doodging en weer loopt of terug-teleporteert (opnieuw beginnen) staat weer op.
+      if (record.root.userData.deathAnimationHeld && (record.moving || nextState.teleport === true)) {
+        record.root.userData.deathAnimationHeld = false;
+        record.root.userData.actionAnimationUntil = 0;
       }
       if (String(nextState.animationState || "").trim()) {
         playAnimationState(record.root, record.animationState, 0.08);

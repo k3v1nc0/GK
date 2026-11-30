@@ -26,7 +26,7 @@ import { PORTAL_KINDS } from "./kinds/portal.js";
 import { DOORWAY_KINDS } from "./kinds/doorway.js";
 import { PROFESSION_KINDS, itemProfessionFields } from "./kinds/profession.js";
 import { effectFields } from "./kinds/effect-fields.js";
-import { ATTACH_POINTS, ATTACH_POINT_KEYS } from "../../../apps/web/public/shared/equipment-attach.js";
+import { ATTACH_POINTS, ATTACH_POINT_KEYS, WEAR_POINT } from "../../../apps/web/public/shared/equipment-attach.js";
 import { AREA_SETTING_SPECS, AREA_SOORT_ORDER, AREA_SOORTEN, areaSettingsIssues, areaSoort } from "./kinds/area.js";
 import { questSpawnsShapeIssues, questStartShapeIssues, questStepsShapeIssues } from "../../../apps/web/public/shared/quest-graph.js";
 
@@ -177,12 +177,16 @@ export const CANONICAL_KINDS = {
       // uit de uitrustingsplek (wapenhand = rechterhand, andere hand = linkerhand). De game toont het vanaf U1b.
       bodyModelAssetId: { type: "asset", assetType: "model", required: false, maxLength: 160, audience: "client", label: "Model in de hand",
         ui: ui("🗡️", "asset", "werkbank", { group: BODY_GROUP }), default: null,
-        help: help("Het 3D-model als je het item draagt (in de hand of op de rug). Leeg = hetzelfde model als op de grond.", "Meestal leeg laten; alleen een ander model als de grondversie anders is (bijv. een opgerolde mantel).", "Je ziet het verkeerde model in de hand → sleep hier een ander model op.") },
-      bodyPoint: { type: "select", required: false, options: ["auto"].concat(ATTACH_POINT_KEYS),
-        optionIcons: Object.assign({ auto: "✨" }, Object.fromEntries(ATTACH_POINTS.map((point) => [point.key, point.icon]))),
-        optionLabels: Object.assign({ auto: "Vanzelf (uit de plek)" }, Object.fromEntries(ATTACH_POINTS.map((point) => [point.key, point.name]))),
+        help: help("Het 3D-model als je het item draagt (in de hand, op de rug of als harnasstuk op het lijf). Leeg = hetzelfde model als op de grond. Een harnasstuk is een glb met het stuk en het skelet van het lijf (zelfde botnamen).", "Wapens: meestal leeg laten. Harnas: het stuk uit Blender (bijv. Man_IJzer_Borst.glb).", "Je ziet het verkeerde model → sleep hier een ander model op.") },
+      bodyPoint: { type: "select", required: false, options: ["auto"].concat(ATTACH_POINT_KEYS, [WEAR_POINT]),
+        optionIcons: Object.assign({ auto: "✨", [WEAR_POINT]: "🦺" }, Object.fromEntries(ATTACH_POINTS.map((point) => [point.key, point.icon]))),
+        optionLabels: Object.assign({ auto: "Vanzelf (uit de plek)", [WEAR_POINT]: "Op het lijf (harnas, buigt mee)" }, Object.fromEntries(ATTACH_POINTS.map((point) => [point.key, point.name]))),
         audience: "client", label: "Waar op het lichaam", ui: ui("📍", "select", "werkbank", { group: BODY_GROUP }), default: "auto",
-        help: help("Aan welk punt van het lichaam het item hangt. Vanzelf: wapenhand = rechterhand, andere hand = linkerhand.", "Vanzelf, behalve voor iets op de rug of de heup.", "Item zit in de verkeerde hand → kies hier de andere hand.") },
+        help: help("Aan welk punt van het lichaam het item hangt. Vanzelf: wapenhand = rechterhand, andere hand = linkerhand; hoofd, borst, handen, benen en voeten = op het lijf (buigt mee met het skelet).", "Vanzelf, behalve voor iets op de rug of de heup.", "Item zit in de verkeerde hand → kies hier de andere hand. Harnas zweeft of staat stil → het model mist het skelet.") },
+      // U3 (30-11): welke stukken van het lijf weg moeten als je dit harnasstuk draagt (anders prikt het lijf erdoor).
+      bodyHides: { type: "tagList", required: false, maxItems: 16, audience: "client", label: "Verbergt van het lijf",
+        ui: ui("🙈", "tags", "werkbank", { group: BODY_GROUP }), default: null,
+        help: help("Welke stukken van het lijf verdwijnen als je dit draagt. Het woord na de laatste _ in Blender telt: borst verbergt Man_Borst en Vrouw_Borst.", "Klik de stukken aan bij 🧍 Passen. Borstharnas: borst. Handschoenen: handen. Een helm meestal niets.", "Het lijf prikt door het harnas → zet dat stuk hier aan. Er zit een gat → zet het stuk uit.") },
       bodyX: bodyMove("Schuiven (X)", "🔴", "rode"),
       bodyY: bodyMove("Schuiven (Y)", "🟢", "groene"),
       bodyZ: bodyMove("Schuiven (Z)", "🔵", "blauwe"),

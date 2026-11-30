@@ -14,7 +14,10 @@ export const ATTACH_POINTS = Object.freeze([
 ]);
 export const ATTACH_POINT_KEYS = Object.freeze(ATTACH_POINTS.map((point) => point.key));
 
-const SLOT_POINT = Object.freeze({ main_hand: "right_hand", off_hand: "left_hand" });
+// U2a/U3 (30-11): een harnasstuk (hoofd, borst, handen, benen, voeten) hangt niet aan één bot maar buigt mee met het
+// hele lijf: het stuk heeft zelf het skelet (zelfde botnamen) en de game bindt het aan de botten van het character.
+export const WEAR_POINT = "body";
+const SLOT_POINT = Object.freeze({ main_hand: "right_hand", off_hand: "left_hand", head: WEAR_POINT, chest: WEAR_POINT, hands: WEAR_POINT, legs: WEAR_POINT, feet: WEAR_POINT });
 const DEG = Math.PI / 180;
 const num = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
 
@@ -25,7 +28,7 @@ export function attachPointDef(key) {
 // Welk punt een item gebruikt: het eigen veld "Waar op het lichaam", anders vanzelf uit de uitrustingsplek.
 export function attachPointForItem(item) {
   const own = String(item?.bodyPoint || "auto");
-  if (own !== "auto" && ATTACH_POINT_KEYS.includes(own)) return own;
+  if (own !== "auto" && (ATTACH_POINT_KEYS.includes(own) || own === WEAR_POINT)) return own;
   const slot = String(item?.equipSlot || item?.equipmentSlotRef || "").replace(/^equipment_slot\./, "");
   return SLOT_POINT[slot] || null;
 }
@@ -33,6 +36,43 @@ export function attachPointForItem(item) {
 // Het model aan het lichaam: eigen model, anders het model op de grond.
 export function bodyModelForItem(item) {
   return String(item?.bodyModelAssetId || item?.worldModelAssetId || "").trim() || null;
+}
+
+// U2a (30-11): het lijf in stukken. Een stuk heet in Blender bijv. "Man_Borst"; het woord na de laatste _ is het stuk
+// ("borst"). Zo verbergt "borst" op een item Man_Borst en Vrouw_Borst. Een losse naam zonder _ telt helemaal.
+export function bodyPartTag(name) {
+  const parts = String(name || "").toLowerCase().split(/[_\s]+/).filter(Boolean);
+  while (parts.length > 1 && /^\d+$/.test(parts[parts.length - 1])) parts.pop();
+  return (parts[parts.length - 1] || "").replace(/\.\d+$/, "").replace(/[^a-z0-9.:-]/g, "");
+}
+
+// Wat een item verbergt (veld "Verbergt van het lijf"): netjes, kleine letters, zonder dubbele.
+export function normalizeBodyHides(value) {
+  const out = [];
+  for (const entry of Array.isArray(value) ? value : []) {
+    const tag = bodyPartTag(entry);
+    if (tag && !out.includes(tag)) out.push(tag);
+  }
+  return out.slice(0, 16);
+}
+
+export function bodyPartHidden(name, hides) {
+  const list = Array.isArray(hides) ? hides : [];
+  if (!list.length) return false;
+  const tag = bodyPartTag(name);
+  const full = String(name || "").toLowerCase();
+  return list.some((entry) => entry === tag || entry === full);
+}
+
+// De stukken van een lijf (meshes met een naam), voor de knoppen bij 🧍 Passen.
+export function bodyPartTags(root) {
+  const out = [];
+  root?.traverse?.((object) => {
+    if (!object.isMesh || object.userData?.gkWear || object.userData?.gkGear) return;
+    const tag = bodyPartTag(object.name);
+    if (tag && !out.includes(tag)) out.push(tag);
+  });
+  return out;
 }
 
 export function boneNames(root) {
@@ -162,6 +202,11 @@ export function gearFromItems(itemIds, items, lookPoints = null) {
     const pointKey = attachPointForItem(item);
     const assetId = bodyModelForItem(item);
     if (!pointKey || !assetId) continue;
+    // U3 (30-11): een harnasstuk buigt mee met het lijf en verbergt de stukken eronder.
+    if (pointKey === WEAR_POINT) {
+      out.push({ itemId: String(itemId), assetId, pointKey, wear: true, hides: normalizeBodyHides(item.bodyHides) });
+      continue;
+    }
     const entry = lookPoints && typeof lookPoints === "object" && lookPoints[pointKey] && typeof lookPoints[pointKey] === "object" ? lookPoints[pointKey] : {};
     const row = { itemId: String(itemId), assetId, pointKey, boneName: typeof entry.bone === "string" ? entry.bone : "", point: pointOffset(entry), item: itemBodyOffset(item) };
     // L3 (26-11): geeft het item licht (fakkel), dan brandt de vlam in de hand.
@@ -169,4 +214,70 @@ export function gearFromItems(itemIds, items, lookPoints = null) {
     out.push(row);
   }
   return out.sort((a, b) => (a.pointKey + a.itemId).localeCompare(b.pointKey + b.itemId));
+}
+
+// U2a/U3 (30-11): een harnasstuk (eigen glb met het stuk en hetzelfde skelet) buigt mee met het lijf. We maken een
+// nieuwe SkinnedMesh met dezelfde geometrie en hetzelfde materiaal als de cache (niets gekopieerd) en binden hem aan
+// de botten van het character, op naam. Zijn de botten precies gelijk (zelfde Mixamo-lijf), dan delen ze ook het
+// skelet: de botten worden dan 1 keer per beeld uitgerekend. Daarna gaan de stukken van het lijf eronder uit
+// (veld Verbergt van het lijf), zodat er niets doorheen prikt. Geeft { wear, meshes, hidden } terug.
+// THREE komt van de aanroeper (dit bestand importeert geen three).
+export function wearOnBody(THREE, character, sourceScene, hides = [], castShadow = false) {
+  const worn = { wear: true, meshes: [], hidden: [] };
+  if (!character || !sourceScene) return worn;
+  const bones = new Map();
+  const nodes = new Map();
+  let body = null;
+  character.traverse(function (child) {
+    // Wat al aan het lijf hangt (wapen, ander harnas) telt niet mee.
+    if (child.userData?.gkGear) return;
+    if (child.name && !nodes.has(child.name)) nodes.set(child.name, child);
+    if (child.isBone && child.name && !bones.has(child.name)) bones.set(child.name, child);
+    if (!body && child.isSkinnedMesh && child.skeleton) body = child;
+  });
+  if (!body) return worn;
+  const boneList = Array.from(bones.values());
+  const findBone = (name) => bones.get(name) || boneList.find((bone) => boneNameMatches(bone.name, name) || boneNameMatches(name, bone.name)) || null;
+  sourceScene.updateMatrixWorld(true);
+  sourceScene.traverse(function (source) {
+    if (!source.isSkinnedMesh || !source.skeleton) return;
+    const mapped = source.skeleton.bones.map((bone) => findBone(bone?.name));
+    if (!mapped.length || mapped.some((bone) => !bone)) return;
+    const shared = body.skeleton.bones.length === mapped.length && mapped.every((bone, index) => bone === body.skeleton.bones[index]);
+    const skeleton = shared ? body.skeleton : new THREE.Skeleton(mapped, source.skeleton.boneInverses.map((matrix) => matrix.clone()));
+    const mesh = new THREE.SkinnedMesh(source.geometry, source.material);
+    mesh.name = source.name;
+    mesh.userData = { runtimeAlive: true, runtimeResourcesShared: true, gkGear: true, gkWear: true };
+    // Niet aanklikbaar en de camera botst er niet tegen: het hoort bij het character.
+    mesh.raycast = function () {};
+    mesh.castShadow = castShadow === true || body.castShadow === true;
+    mesh.receiveShadow = body.receiveShadow;
+    mesh.frustumCulled = body.frustumCulled;
+    mesh.position.copy(source.position);
+    mesh.quaternion.copy(source.quaternion);
+    mesh.scale.copy(source.scale);
+    const parent = (source.parent?.name && nodes.get(source.parent.name)) || body.parent || character;
+    parent.add(mesh);
+    mesh.bind(skeleton, source.bindMatrix.clone());
+    worn.meshes.push(mesh);
+  });
+  if (worn.meshes.length) hideBodyParts(character, worn, hides);
+  return worn;
+}
+
+export function hideBodyParts(character, worn, hides) {
+  for (const mesh of worn.hidden) mesh.visible = true;
+  worn.hidden = [];
+  if (!character || !Array.isArray(hides) || !hides.length) return;
+  character.traverse(function (child) {
+    if (!child.isMesh || child.userData?.gkWear || child.userData?.gkGear || !child.visible) return;
+    if (bodyPartHidden(child.name, hides)) { child.visible = false; worn.hidden.push(child); }
+  });
+}
+
+export function takeOffBody(worn) {
+  for (const mesh of worn.meshes) mesh.parent?.remove(mesh);
+  for (const mesh of worn.hidden) mesh.visible = true;
+  worn.meshes = [];
+  worn.hidden = [];
 }

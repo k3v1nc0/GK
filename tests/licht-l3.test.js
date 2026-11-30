@@ -37,7 +37,7 @@ test("game: gear-regel draagt het licht mee", () => {
   assert.match(runtime, /if \(lampRecords\.length\) followHandLamps\(\);\n {4}if \(gpuFrameTimer\) gpuFrameTimer\.begin\(\);/, "vlak voor het tekenen de hand volgen");
   assert.match(runtime, /lit\.push\(\{ record, d: record\.own \? -1 : dx \* dx \+ dz \* dz \}\);/, "eigen fakkel gaat voor");
   assert.match(runtime, /if \(state\.spec\.light\) state\.lamp = addHandLamp\(state\.attach, state\.spec\.light, true, state\.character\);/, "ook bij Passen");
-  assert.match(fs.readFileSync("apps/web/public/editor/body-fit-editor.js", "utf8"), /light: lightSpec\(doc\.body\),/);
+  assert.match(fs.readFileSync("apps/web/public/editor/body-fit-editor.js", "utf8"), /light: fit\.wear \? null : lightSpec\(doc\.body\),/);
 });
 
 test("editor: bij 🧍 Passen ook 🔥 de vlam apart verschuiven (G, X/Y/Z), opslaan in Vlam X / Hoogte vlam / Vlam Z", () => {

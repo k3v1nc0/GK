@@ -29,7 +29,9 @@ test("klasse: bevestigpunten per uiterlijk worden gecontroleerd", () => {
 test("punt en model van een item: vanzelf uit de plek", () => {
   assert.equal(attachPointForItem({ equipSlot: "equipment_slot.main_hand" }), "right_hand");
   assert.equal(attachPointForItem({ equipSlot: "equipment_slot.off_hand" }), "left_hand");
-  assert.equal(attachPointForItem({ equipSlot: "equipment_slot.chest" }), null);
+  // U3 (30-11): hoofd, borst, handen, benen en voeten = harnas op het lijf (buigt mee).
+  assert.equal(attachPointForItem({ equipSlot: "equipment_slot.chest" }), "body");
+  assert.equal(attachPointForItem({ equipSlot: "equipment_slot.ring" }), null);
   assert.equal(attachPointForItem({ equipSlot: "equipment_slot.main_hand", bodyPoint: "back" }), "back");
   assert.equal(bodyModelForItem({ worldModelAssetId: "asset.grond" }), "asset.grond");
   assert.equal(bodyModelForItem({ worldModelAssetId: "asset.grond", bodyModelAssetId: "asset.hand" }), "asset.hand");

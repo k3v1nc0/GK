@@ -17,7 +17,7 @@ test("build: alleen wat afwijkt gaat mee naar het item in de game", () => {
   assert.equal(runtimeItemFromCanonical({ itemId: "item.schild", displayName: "Schild", bodyPoint: "back", bodyScaleBp: 8000 }).bodyPoint, "back");
 });
 
-test("game: wapenhand en andere hand hangen aan de handen, de rest (nog) niet", () => {
+test("game: wapenhand en andere hand hangen aan de handen, borst als harnas op het lijf (U3), ring niet", () => {
   const items = {
     "item.bijl": { id: "item.bijl", equipmentSlotRef: "equipment_slot.main_hand", worldModelAssetId: "asset.bijl", bodyRotZ: 90 },
     "item.schild": { id: "item.schild", equipmentSlotRef: "equipment_slot.off_hand", worldModelAssetId: "asset.schild" },
@@ -26,9 +26,10 @@ test("game: wapenhand en andere hand hangen aan de handen, de rest (nog) niet", 
   };
   const gear = gearFromItems(["item.schild", "item.borst", "item.bijl", "item.ring", "item.weg"], items, { right_hand: { bone: "mixamorigRightHand", x: 0.01 } });
   assert.deepEqual(gear.map((entry) => [entry.itemId, entry.pointKey, entry.assetId, entry.boneName]),
-    [["item.schild", "left_hand", "asset.schild", ""], ["item.bijl", "right_hand", "asset.bijl", "mixamorigRightHand"]]);
-  assert.equal(gear[1].point.x, 0.01);
-  assert.equal(gear[1].item.rz, 90);
+    [["item.borst", "body", "asset.borst", undefined], ["item.schild", "left_hand", "asset.schild", ""], ["item.bijl", "right_hand", "asset.bijl", "mixamorigRightHand"]]);
+  assert.equal(gear[0].wear, true);
+  assert.equal(gear[2].point.x, 0.01);
+  assert.equal(gear[2].item.rz, 90);
   assert.deepEqual(gearFromItems(["item.bijl", "item.schild"], items), gearFromItems(["item.schild", "item.bijl"], items));
   assert.deepEqual(gearFromItems([], items), []);
 });
