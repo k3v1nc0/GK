@@ -564,7 +564,11 @@ export function createGkHud(api) {
     return { slot, btn, label, cd, icon, sig: "" };
   }
   const slotUi = { 2: slotButton(2), 3: slotButton(3) };
-  const actions = h("div", { class: "gkActions" }, [bagAct, doBtn, slotUi[3].btn, slotUi[2].btn, attackBtn]);
+  // U3b (Kevin 1-12): telefoon: schild-knop vasthouden = blokken, rol-knop = rollen (pc: Q en Spatie).
+  const blockBtn = h("button", { type: "button", class: "gkAct gkAct--block", "data-act": "block", title: "Blokken: vasthouden (Q)" }, [ico("round-shield"), h("span", { class: "gkKey", text: "Q" })]);
+  const rollCd = h("em", { class: "gkActCd", hidden: true });
+  const rollBtn = h("button", { type: "button", class: "gkAct gkAct--roll", "data-act": "roll", title: "Rollen (Spatie)" }, [ico("leather-boot"), rollCd, h("span", { class: "gkKey", text: "␣" })]);
+  const actions = h("div", { class: "gkActions" }, [bagAct, rollBtn, blockBtn, doBtn, slotUi[3].btn, slotUi[2].btn, attackBtn]);
   // Kevin 7-11: ongelezen chat als getal op de tas (het losse chat-icoontje linksonder is weg).
   const bagUnread = h("span", { class: "gkChatUnread", hidden: true });
   const bagBtn = h("button", { type: "button", class: "gkBagBtn", title: "Tas (B)" }, [h("i", { "data-act": "bag" }, [ico("knapsack"), bagUnread]), h("em", { "data-act": "grow", text: "‹", title: "Iconen tonen" })]);
@@ -2383,6 +2387,13 @@ export function createGkHud(api) {
     const autoLeft = Math.max(0, num(ui.autoReadyAt) - now);
     attackCd.hidden = autoLeft <= 0;
     if (autoLeft > 0) attackCd.textContent = cdText(autoLeft);
+    // U3b: schild-knop licht op zolang je blokt; de rol-knop telt zijn wachttijd af.
+    const moves = typeof api.moveState === "function" ? api.moveState() : null;
+    blockBtn.classList.toggle("gkOn", Boolean(moves?.blocking));
+    const rollLeft = Math.max(0, num(moves?.rollWaitMs));
+    rollCd.hidden = rollLeft <= 0;
+    if (rollLeft > 0) rollCd.textContent = cdText(rollLeft);
+    rollBtn.classList.toggle("gkIdle", rollLeft > 0 || Boolean(moves?.stunned));
   }
   // Onder 3 s met één cijfer achter de komma (1.2), daarboven hele seconden.
   function cdText(ms) {
@@ -5924,6 +5935,7 @@ export function createGkHud(api) {
         else { ui.botsWipeArmed = Date.now(); renderSheet(); setTimeout(function () { if (ui.botsWipeArmed && Date.now() - ui.botsWipeArmed >= 5000) { ui.botsWipeArmed = 0; renderSheet(); } }, 5100); }
         break;
       case "attack": attack(); break;
+      case "roll": if (typeof api.roll === "function") api.roll(); break;
       case "heal": heal(); break;
       case "skill": useSlot(Number(id)); break;
       case "skill-put": putSkill(Number(el.dataset.slot), id); break;
@@ -6307,6 +6319,21 @@ export function createGkHud(api) {
   // Kevin 1-12 (mobiel): aanvalsknoppen werken meteen bij aanraken, ook terwijl je andere duim de joystick of het
   // lopen vasthoudt (een tik met een tweede vinger geeft op een telefoon vaak geen klik). De klik daarna telt niet nog eens.
   const PRESS_ACTS = {
+    // U3b: blokken zolang de vinger op de knop ligt.
+    block: function (el, event) {
+      if (typeof api.setBlock !== "function") return;
+      api.setBlock(true);
+      const pointerId = event.pointerId;
+      const release = function (up) {
+        if (up.pointerId !== pointerId) return;
+        window.removeEventListener("pointerup", release, true);
+        window.removeEventListener("pointercancel", release, true);
+        api.setBlock(false);
+      };
+      window.addEventListener("pointerup", release, true);
+      window.addEventListener("pointercancel", release, true);
+    },
+    roll: function () { if (typeof api.roll === "function") api.roll(); },
     attack: function () { attack(); },
     skill: function (el) { useSlot(Number(el.dataset.id || 0)); },
     do: function () { interact(); }
@@ -6317,7 +6344,7 @@ export function createGkHud(api) {
     if (!el || !root.contains(el) || el.disabled || !PRESS_ACTS[el.dataset.act]) return false;
     event.preventDefault();
     ui.pressedAct = { el, at: performance.now() };
-    PRESS_ACTS[el.dataset.act](el);
+    PRESS_ACTS[el.dataset.act](el, event);
     return true;
   }
   function onPointerDown(event) {

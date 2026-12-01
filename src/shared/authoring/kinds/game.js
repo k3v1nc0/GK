@@ -60,6 +60,8 @@ const CLASS_GROW_GROUP = "📈 Groeit per level";
 const SCALE_GROUP = "⚖️ Schaling: oud gebied blijft een gevecht";
 const SCALE_ON = Object.freeze({ key: "levelScaling", is: [true] });
 const SHIELD_GROUP = "🛡️ Schild van sterkere vijanden";
+// U3b (Kevin 1-12): blokken en rollen zoals ESO, zonder extra balk (alleen een wachttijd op rollen).
+const MOVE_GROUP = "🤸 Blokken en rollen";
 // Werkbank Fase 10: een model dat rondjes vliegt (vogels, draak).
 const FLY_GROUP = "🦅 Vliegen";
 const FLY_ON = Object.freeze({ key: "fly", is: [true] });
@@ -573,6 +575,16 @@ export const GAME_KINDS = {
         help("Hoeveel procent van zijn schade een vaardigheid (vak 2 of 3) aan het blauwe schild doet.", "100 %: met een vaardigheid is het schild snel weg (vak 1 doet maar een deel).", "Vak 2/3 maakt geen verschil → hoger, of vak 1 lager.")),
       shieldBackS: int("Schild komt terug na (oud)", "⏳", 15, 1, 600, "instellingen", { range: [1, 120], unit: "s", group: SHIELD_GROUP, retired: true },
         help("Na hoeveel seconden het gebroken schild terugkomt.", "10-20 seconden: lang genoeg om met vak 1 flink schade te doen.", "Het schild is er bijna nooit → korter. Spelers moeten steeds vak 2 drukken → langer.")),
+      blockPct: int("Blokken: minder schade", "🛡️", 60, 0, 100, "instellingen", { range: [0, 100], unit: "%", group: MOVE_GROUP },
+        help("Hoeveel minder schade je krijgt zolang je blokt (pc: Q vasthouden, telefoon: de schild-knop vasthouden). Blokkend word je ook niet verdoofd.", "50-70 %: blokken loont, maar je wint er niet mee.", "Blokken voelt nutteloos → hoger. Spelers blokken en winnen alles → lager.")),
+      blockSpeedPct: int("Blokken: loopsnelheid", "🐢", 50, 10, 100, "instellingen", { range: [10, 100], unit: "%", group: MOVE_GROUP, more: true },
+        help("Hoe snel je loopt terwijl je blokt, in procent van gewoon lopen. Zolang je blokt sla je ook niet vanzelf.", "40-60 %.", "Blokkend wegrennen is te makkelijk → lager.")),
+      rollDistanceM: int("Rollen: afstand", "🤸", 3, 1, 10, "instellingen", { range: [1, 8], unit: "m", group: MOVE_GROUP },
+        help("Hoe ver je rolt (pc: Spatie, telefoon: de rol-knop). Je rolt de kant op die je loopt; sta je stil, dan naar achteren. Nooit door muren of water.", "3 m: net uit een klap of een rode cirkel.", "Je komt niet uit de cirkel van een baas → verder.")),
+      rollMs: int("Rollen: duur (niet te raken)", "⚡", 400, 150, 1500, "instellingen", { range: [150, 1000], unit: "ms", group: MOVE_GROUP, more: true },
+        help("Hoe lang de rol duurt. Zolang je rolt raakt geen klap je.", "300-500 ms.", "Rollen is te sterk (alles ontwijken) → korter of de wachttijd langer.")),
+      rollCooldownS: int("Rollen: wachttijd", "⏳", 3, 0, 30, "instellingen", { range: [0, 15], unit: "s", group: MOVE_GROUP },
+        help("Hoe lang je moet wachten voor je weer kunt rollen. De rol-knop telt het af.", "2-4 seconden: genoeg om een grote klap te ontwijken, niet elke klap.", "Spelers rollen door elk gevecht heen → langer.")),
       // Fase 6: schaling zoals ESO. Tegen een vijand telt iedereen als het level van die vijand (klasse-stats op dat level,
       // uitrusting naar verhouding). De levensbalk blijft je eigen balk; de server rekent schade en genezing om.
       levelScaling: toggle("Schaling aan", "⚖️", true, "instellingen",

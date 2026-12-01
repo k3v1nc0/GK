@@ -118,6 +118,13 @@ export const ACTOR_KINDS = {
       shieldBackS: { type: "integer", required: false, min: 0, max: 600, audience: "server", label: "Schild komt terug na",
         ui: ui("⏳", "slider", "werkbank", { step: 5, unit: "s", range: [0, 600], more: true }), default: 15,
         help: help("Na hoeveel seconden het kapotte schild weer vol is. 0 = het komt niet terug (pas weer als de vijand opnieuw verschijnt).", "10-30 s voor een baas die je steeds opnieuw moet openbreken. 0 voor één keer breken.", "Spelers moeten steeds opnieuw het schild slopen → langer of 0.") },
+      // U3b (Kevin 1-12): deze vijand kan je even verdoven (niet lopen of aanvallen). Blokken of rollen voorkomt het.
+      stunChancePct: { type: "integer", required: false, min: 0, max: 100, audience: "server", label: "Verdooft: kans per klap",
+        ui: ui("💫", "slider", "werkbank", { step: 5, unit: "%", range: [0, 100], more: true }), default: 0,
+        help: help("Hoe groot de kans is dat een klap van deze vijand je even verdooft: je kunt dan niet lopen of aanvallen. Blokken of rollen voorkomt het.", "0 % voor gewone vijanden, 10-30 % voor een sterke of een baas.", "Spelers staan steeds stil → lager. Blokken heeft geen nut → hoger (blokken voorkomt het).") },
+      stunMs: { type: "integer", required: false, min: 200, max: 10000, audience: "server", label: "Verdooft: hoe lang",
+        ui: ui("⏱️", "slider", "werkbank", { step: 100, unit: "ms", range: [200, 5000], more: true }), default: 1500,
+        help: help("Hoe lang je verdoofd bent.", "1000-2000 ms.", "Verdoofd voelt oneerlijk → korter.") },
       behavior: { type: "select", required: true, options: ACTOR_BEHAVIORS.slice(), optionIcons: { aggressive: "😠", defensive: "🙂", flee: "🐇" }, optionLabels: { aggressive: "Valt aan", defensive: "Alleen terug", flee: "Wild dier (rent weg)" }, audience: "server", label: "Gedrag",
         ui: ui("🧠", "select", "werkbank"), default: "aggressive",
         help: help("Valt de vijand je zelf aan, alleen als jij eerst slaat, of is het een wild dier dat nooit aanvalt en wegrent?", "Valt aan voor gevaarlijke plekken, Alleen terug voor dieren bij het startpunt, Wild dier voor een hert of konijn (rent weg als je dichterbij komt dan 'Ziet je op' of als je hem slaat).", "Beginners worden steeds aangevallen → Alleen terug. Een hert vecht terug → kies Wild dier.") },

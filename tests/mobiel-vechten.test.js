@@ -19,6 +19,7 @@ test("mobiel: tikken op de vijand waar je al tegen vecht = weglopen", () => {
 
 test("mobiel: tas bovenaan de knoppenkolom, niet tussen de aanvallen", () => {
   const css = fs.readFileSync("apps/web/public/game/hud/gk-hud.css", "utf8");
-  assert.match(css, /grid-template-areas: "bag" "s3" "s2" "do" "atk";/);
-  assert.match(css, /\[data-actionbag="1"\] \.gkActions \{ grid-template-areas: "\. bag" "s3 s2" "do atk"; \}/);
+  // U3b: tas bovenaan; schild en rol in een kolom links van Doen en Aanval.
+  assert.match(css, /grid-template-areas: "\. bag" "\. s3" "\. s2" "rol do" "blk atk";/);
+  assert.match(css, /\[data-actionbag="1"\] \.gkActions \{ grid-template-areas: "\. \. bag" "rol s3 s2" "do blk atk"; \}/);
 });

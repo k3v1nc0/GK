@@ -8,7 +8,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
-import { createGkHud } from "./hud/gk-hud.js?v=20261201-mobiel";
+import { createGkHud } from "./hud/gk-hud.js?v=20261201-u3b";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -370,6 +370,18 @@ function handleActorMessage(message) {
     return true;
   }
   if (message.e === "sound") { playActorPointSound(message); return true; }
+  // U3b: een andere speler blokt of rolt.
+  if (message.e === "pmove") { handlePlayerMoveFx(message); return true; }
+  // U3b: ontweken (rollend): geen schade, geen schrik; alleen een woordje boven je hoofd.
+  if (message.e === "attack" && message.dg === 1 && message.target) {
+    state.runtime?.playActionAnimation?.(String(message.id), "attack", {});
+    if (gkHud) gkHud.worldFloat(String(message.target) === String(state.player?.id || "") ? "self" : "player:" + message.target, "Ontweken", "skill");
+    return true;
+  }
+  if (message.e === "attack" && Number(message.st) > 0 && message.target) {
+    if (String(message.target) === String(state.player?.id || "")) applyOwnStun(message.st);
+    else showRemoteStun(message.target, message.st);
+  }
   // Fase 6: de grote klap van een groepsbaas. Eerst de rode cirkel (slam), dan de klap (slamhit); verslagen = cirkel weg.
   if (message.e === "slam") {
     if (message.off === 1) state.runtime?.hideDangerZone?.(String(message.id), false);
@@ -400,7 +412,7 @@ function handleActorMessage(message) {
   } else if (message.e === "attack" && message.target && state.runtime && typeof state.runtime.playCombatFx === "function") {
     const target = String(message.target);
     state.runtime.playCombatFx({ from: String(message.id), to: target === state.player?.id ? "self" : target.startsWith("actor:") ? target : "player:" + target,
-      style: "slash", tone: "damage", targetAnimation: message.defeated ? "death" : "hit" });
+      style: "slash", tone: "damage", targetAnimation: message.defeated ? "death" : message.bl === 1 || Number(message.st) > 0 ? "none" : "hit" });
   }
   // Kevin 10-11: word je aangevallen en sla je zelf nog niemand, dan sla je vanzelf terug.
   if (message.e === "attack" && message.target && String(message.target) === String(state.player?.id || "") && !message.defeated) retaliateAgainst(String(message.id));
@@ -7731,6 +7743,11 @@ async function runNode03Action(action, targetId, extra = {}) {
     return;
   }
   if (!action || state.node03.actionInFlight) return;
+  // U3b: verdoofd = niets doen; zelf aanvallen stopt het blokken.
+  if (normalizedAction === "attack" && extra.autoSwing !== true) {
+    if (stunActive()) return;
+    if (playerMoveState.blocking) setBlocking(false);
+  }
   const currentTarget = node03TargetWithClientRange(node03TargetById(targetId));
   if (normalizedAction === "attack" && extra.autoSwing !== true && currentTarget?.available !== false && currentTarget?.action === "attack") {
     startAutoAttack(targetId);
@@ -7949,6 +7966,98 @@ function stopAutoAttack(message) {
   if (message) showGameHudDialogueNotice(message, { title: "Melding" });
 }
 
+// ---------- U3b (Kevin 1-12): blokken, rollen en verdoofd ----------
+// Pc: Q vasthouden = blokken, Spatie = rollen. Telefoon: de schild- en de rol-knop. De server beslist (player-moves.js);
+// de game rekent alvast vooruit met dezelfde regels (combat_rules.moves) en speelt Block, Roll en Stunned af.
+const playerMoveState = { blocking: false, rollUntil: 0, rollX: 0, rollZ: 0, rollSpeed: 0, rollReadyAt: 0, stunUntil: 0, rolling: false, stunned: false };
+function moveRules() {
+  const project = state.gameProject || state.gameWorld?.gameProject || null;
+  const rules = project?.playerRules?.byType?.combat_rules?.[0]?.moves || {};
+  return { blockSpeedPct: num(rules.blockSpeedPct, 50), rollDistanceM: num(rules.rollDistanceM, 3), rollMs: num(rules.rollMs, 400), rollCooldownMs: num(rules.rollCooldownMs, 3000) };
+}
+function rollActive(now = performance.now()) { return now < playerMoveState.rollUntil; }
+function stunActive(now = performance.now()) { return now < playerMoveState.stunUntil; }
+function sendPlayerMove(type, payload) {
+  if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return false;
+  try { state.ws.send(JSON.stringify({ type, payload })); return true; } catch { return false; }
+}
+function setBlocking(on) {
+  const next = on === true && isMmoGameplayReady() && !isNode03Defeated() && !stunActive() && !rollActive();
+  if (playerMoveState.blocking === next) return false;
+  playerMoveState.blocking = next;
+  sendPlayerMove("player:block", { on: next });
+  if (next) state.runtime?.playActionAnimation?.("self", "block", { hold: true, priority: 2 });
+  else state.runtime?.clearActionAnimation?.("self");
+  if (gkHud) gkHud.render();
+  return true;
+}
+// Rollen: de kant op die je loopt; sta je stil, dan naar achteren.
+function startRoll() {
+  const now = performance.now();
+  if (!isMmoGameplayReady() || isNode03Defeated() || stunActive(now) || rollActive(now)) return false;
+  if (now < playerMoveState.rollReadyAt) return false;
+  const rules = moveRules();
+  let dir = hasMovementInput() ? currentMoveVector() : null;
+  if (!dir || Math.hypot(dir.x, dir.z) < 0.01) {
+    const facing = num(state.runtime?.getPlayerState?.()?.rotationY, 0) * Math.PI / 180;
+    dir = { x: -Math.sin(facing), z: -Math.cos(facing) };
+  }
+  const length = Math.hypot(dir.x, dir.z) || 1;
+  if (playerMoveState.blocking) setBlocking(false);
+  playerMoveState.rollX = dir.x / length;
+  playerMoveState.rollZ = dir.z / length;
+  playerMoveState.rollSpeed = rules.rollDistanceM * 1000 / Math.max(150, rules.rollMs);
+  playerMoveState.rollUntil = now + rules.rollMs;
+  playerMoveState.rollReadyAt = now + rules.rollMs + rules.rollCooldownMs;
+  playerMoveState.rolling = true;
+  sendPlayerMove("player:roll", { dx: Math.round(playerMoveState.rollX * 1000) / 1000, dz: Math.round(playerMoveState.rollZ * 1000) / 1000 });
+  state.runtime?.playActionAnimation?.("self", "roll", { priority: 3 });
+  if (!state.lastFrameAt) state.lastFrameAt = now;
+  noteLocalControlStart(false, "roll");
+  sendInputState({ force: true });
+  if (gkHud) gkHud.render();
+  return true;
+}
+// Elke frame: rol of verdoving voorbij = weer gewoon lopen (of stilstaan).
+function settlePlayerMoves(now) {
+  if (playerMoveState.rolling && !rollActive(now)) {
+    playerMoveState.rolling = false;
+    playerMoveState.rollUntil = 0;
+    if (hasMovementInput()) sendInputState({ force: true });
+    else clearMovementInput("roll-end", { finalPointerTarget: localStopPointForServer() });
+  }
+  if (playerMoveState.stunned && !stunActive(now)) {
+    playerMoveState.stunned = false;
+    state.runtime?.clearActionAnimation?.("self");
+  }
+}
+// Een vijand verdooft je: even niet lopen, aanvallen of blokken.
+function applyOwnStun(ms) {
+  const duration = Math.max(200, Math.min(10000, num(ms, 1500)));
+  playerMoveState.stunUntil = Math.max(playerMoveState.stunUntil, performance.now() + duration);
+  playerMoveState.stunned = true;
+  if (playerMoveState.blocking) setBlocking(false);
+  clearMovementInput("stunned", { finalPointerTarget: localStopPointForServer() });
+  state.runtime?.playActionAnimation?.("self", "stunned", { hold: true, priority: 3 });
+}
+// Wat een andere speler doet (of de server terugmeldt): de animatie bij hem.
+function handlePlayerMoveFx(message) {
+  const mine = String(message.id) === String(state.player?.id || "");
+  if (mine) return;
+  const key = "player:" + message.id;
+  if (message.k === "block") {
+    if (message.on) state.runtime?.playActionAnimation?.(key, "block", { hold: true, priority: 2 });
+    else state.runtime?.clearActionAnimation?.(key);
+  } else if (message.k === "roll") {
+    state.runtime?.playActionAnimation?.(key, "roll", { priority: 3 });
+  }
+}
+function showRemoteStun(target, ms) {
+  const key = "player:" + target;
+  state.runtime?.playActionAnimation?.(key, "stunned", { hold: true, priority: 3 });
+  window.setTimeout(() => state.runtime?.clearActionAnimation?.(key), Math.max(200, Math.min(10000, num(ms, 1500))));
+}
+
 // Volg de actuele actorpositie; beperk routeberekeningen voor bewegende doelen.
 function updateAutoAttackFollow(now) {
   const auto = state.node03.autoAttack;
@@ -8024,13 +8133,16 @@ function autoAttackSwing() {
   if (isNode03Defeated()) { stopAutoAttack(); return; }
   const target = autoAttackTarget();
   if (!target) { stopAutoAttack(); return; }
-  if (target.inRange === false || state.node03.actionInFlight) { scheduleAutoAttack(120); return; }
+  // U3b: blokken, rollen of verdoofd = even niet slaan (het doel blijft).
+  if (target.inRange === false || state.node03.actionInFlight || playerMoveState.blocking || rollActive() || stunActive()) { scheduleAutoAttack(150); return; }
   runNode03Action("attack", auto.targetId, { skipMoveToTarget: true, autoSwing: true });
 }
 
 // Vak 2 of 3: bij schade gaat de vaardigheid naar je auto-aanval-doel of de aangeklikte vijand (anders kiest de server);
 // bij genezen naar het gekozen teamlid (of de server kiest de meest gewonde).
 function useSkillSlot(slot, targetId, kind, info = {}) {
+  if (stunActive()) return "stunned";
+  if (playerMoveState.blocking) setBlocking(false);
   let target = targetId || null;
   if (kind !== "heal" && !target) {
     const selected = String(state.node03.selectedTargetId || "");
@@ -12538,6 +12650,8 @@ function clickMoveArrivalRadius() {
 
 function hasMovementInput() {
   if (isNode03Defeated()) return false;
+  if (rollActive()) return true;
+  if (stunActive()) return false;
   if (hasKeyboardMovementInput()) return true;
   return state.pointer.active && state.pointer.moved && (state.pointer.target || state.pointer.lastHoldVector);
 }
@@ -12676,6 +12790,9 @@ function startClickToMoveTarget(worldX, worldZ, source = null, options = {}) {
 }
 
 function currentMoveVector() {
+  // U3b: rollen gaat de rolrichting op, verdoofd staat stil.
+  if (rollActive()) return { x: playerMoveState.rollX, z: playerMoveState.rollZ };
+  if (stunActive()) return { x: 0, z: 0 };
   const basis = state.runtime && typeof state.runtime.getCameraGroundBasis === "function"
     ? state.runtime.getCameraGroundBasis()
     : null;
@@ -12752,7 +12869,8 @@ function currentSpeed() {
   const player = state.gameWorld?.player || {};
   const moveSpeed = Math.max(0.1, num(player.moveSpeed, 6));
   const sprintMultiplier = Math.min(10, Math.max(1, num(player.sprintMultiplier, 1.6)));
-  const maximum = moveSpeed * (sprintActive() ? sprintMultiplier : 1);
+  if (rollActive()) return playerMoveState.rollSpeed;
+  const maximum = moveSpeed * (sprintActive() ? sprintMultiplier : 1) * (playerMoveState.blocking ? moveRules().blockSpeedPct / 100 : 1);
   const auto = state.node03.autoAttack;
   if (!auto.following || !auto.matchingSpeed || !state.pointer.active || hasKeyboardMovementInput()
     || isPointerHoldActive() || state.pointer.route?.length > 1) return maximum;
@@ -13457,6 +13575,11 @@ function handleSocketMessage(raw) {
   if (message.type === "mmo:bootstrap") {
     applyMmoBootstrap(message);
     markWsConnected();
+    return;
+  }
+  // U3b: de server zegt nee tegen een rol (wachttijd, verdoofd): niet verder rollen; de server-positie geldt.
+  if (message.type === "player:move_denied") {
+    playerMoveState.rollUntil = 0;
     return;
   }
   if (message.type === "player:input_ignored") {
@@ -14185,6 +14308,7 @@ function stepMovement(now) {
   }
 
   resumePointerMovementAfterInteraction();
+  settlePlayerMoves(now);
   updateAutoAttackFollow(now);
 
   // Ook zonder loopinput moet het gesprek de wachtstand van de NPC blijven vernieuwen.
@@ -14366,6 +14490,9 @@ function bindKeyboardControls() {
       event.preventDefault();
       return;
     }
+    // U3b: Q vasthouden = blokken, Spatie = rollen.
+    if (event.code === "KeyQ") { event.preventDefault(); if (!event.repeat) setBlocking(true); return; }
+    if (event.code === "Space") { event.preventDefault(); if (!event.repeat) startRoll(); return; }
     // Fase 5: toetsen 1, 2 en 3 regelt de HUD (vak 1 auto-aanval, vak 2 en 3 vaardigheden); hier alleen: niet bij verslagen.
     const hotbarSlot = /^(Digit|Numpad)[1-3]$/.test(String(event.code || "")) ? 1 : -1;
     const sprintKey = event.code === "ShiftLeft" || event.code === "ShiftRight";
@@ -14415,6 +14542,7 @@ function bindKeyboardControls() {
     }
   });
   window.addEventListener("keyup", function (event) {
+    if (event.code === "KeyQ") { setBlocking(false); return; }
     const sprintKey = event.code === "ShiftLeft" || event.code === "ShiftRight";
     const movementKey = event.code === "KeyW" || event.code === "ArrowUp"
       || event.code === "KeyS" || event.code === "ArrowDown"
@@ -15476,6 +15604,13 @@ function ensureGkHud() {
     assetUrl: gkHudAssetUrl,
     playerPortrait: function () { return gkPlayerPortrait; },
     matePortrait: gkMatePortrait,
+    // U3b: blokken (telefoon-knop vasthouden), rollen en de stand voor de knoppen.
+    setBlock: function (on) { setBlocking(on === true); },
+    roll: function () { startRoll(); },
+    moveState: function () {
+      const now = performance.now();
+      return { blocking: playerMoveState.blocking, stunned: stunActive(now), rollWaitMs: Math.max(0, playerMoveState.rollReadyAt - now) };
+    },
     npcFaceUrl: function (targetRef) {
       const npcId = String(targetRef || "").replace(/^target\.npc\./, "");
       const entity = (state.gameWorld?.entities || []).find(function (candidate) { return candidate && candidate.id === "npc_entity." + npcId; });

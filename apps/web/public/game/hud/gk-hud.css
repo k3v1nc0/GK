@@ -208,6 +208,11 @@
 .gkAct.gkAct--do { width: var(--gk-btn2); height: var(--gk-btn2); border-color: #3c9cff; background: radial-gradient(circle at 50% 35%, #163a66, #0b1424 72%);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6), inset 0 0 12px rgba(70, 163, 255, 0.35); }
 .gkAct.gkAct--bag { width: var(--gk-btn2); height: var(--gk-btn2); border-color: #c9a24a; background: radial-gradient(circle at 50% 35%, #33415e, #121a2c 72%); display: none; }
+/* U3b (Kevin 1-12): schild (vasthouden = blokken) en rol, alleen op een aanraakscherm (pc: Q en Spatie). */
+.gkAct.gkAct--block, .gkAct.gkAct--roll { width: var(--gk-btn2); height: var(--gk-btn2); border-color: #8fa3bf; background: radial-gradient(circle at 50% 35%, #34404f, #11161e 72%);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6), inset 0 0 12px rgba(170, 190, 220, 0.3); touch-action: none; }
+.gkAct.gkAct--block.gkOn { border-color: #8fd0ff; box-shadow: 0 0 14px rgba(120, 190, 255, 0.8), inset 0 0 14px rgba(120, 190, 255, 0.55); }
+@media (hover: hover) and (pointer: fine) { .gkAct.gkAct--block, .gkAct.gkAct--roll { display: none; } }
 .gkAct.gkIdle { filter: saturate(0.35) brightness(0.75); }
 .gkAct:active { transform: scale(0.94); }
 .gkAct.gkFlash { animation: gkPress 0.22s ease-out; }
@@ -1040,7 +1045,9 @@
 /* Telefoon rechtop: één smalle kolom rechtsonder. Zo blijft links daarvan een vaste
    strook vrij voor quest en feed; die hoeven nooit boven de actieknoppen te schuiven. */
 /* Kevin 1-12: de tas staat niet meer tussen de aanvallen, maar los bovenaan (met wat ruimte eronder). */
-.gkHud[data-orient="port"] .gkActions { display: grid; grid-template-columns: auto; grid-template-areas: "bag" "s3" "s2" "do" "atk"; gap: 8px; align-items: center; justify-items: center; }
+.gkHud[data-orient="port"] .gkActions { display: grid; grid-template-columns: auto auto; grid-template-areas: ". bag" ". s3" ". s2" "rol do" "blk atk"; gap: 8px; align-items: center; justify-items: center; }
+.gkHud[data-orient="port"] .gkActions > .gkAct--block { grid-area: blk; }
+.gkHud[data-orient="port"] .gkActions > .gkAct--roll { grid-area: rol; }
 .gkHud[data-orient="port"] .gkActions > .gkAct--bag { grid-area: bag; margin-bottom: 14px; }
 .gkHud[data-orient="port"] .gkActions > .gkAct--do { grid-area: do; }
 .gkHud[data-orient="port"] .gkActions > .gkAct--attack { grid-area: atk; }
@@ -1048,8 +1055,8 @@
 .gkHud[data-orient="port"] .gkActions > .gkAct--skill[data-id="3"] { grid-area: s3; }
 /* Past de verticale kolom niet onder de HUD, dan eerst 2×2 voordat de knoppen
    kleiner worden. Met de tas zichtbaar is een derde rij onvermijdelijk. */
-.gkHud[data-orient="port"][data-actioncompact="1"] .gkActions { grid-template-columns: repeat(2, auto); grid-template-areas: "s3 s2" "do atk"; }
-.gkHud[data-orient="port"][data-actioncompact="1"][data-actionbag="1"] .gkActions { grid-template-areas: ". bag" "s3 s2" "do atk"; }
+.gkHud[data-orient="port"][data-actioncompact="1"] .gkActions { grid-template-columns: repeat(3, auto); grid-template-areas: "rol s3 s2" "do blk atk"; }
+.gkHud[data-orient="port"][data-actioncompact="1"][data-actionbag="1"] .gkActions { grid-template-areas: ". . bag" "rol s3 s2" "do blk atk"; }
 /* De naamjes boven de knoppen zouden over de bovenste rij vallen; de naam staat al boven het doel in de wereld. */
 .gkHud[data-orient="port"] .gkActions .gkActLabel { display: none; }
 

@@ -6,6 +6,7 @@ import { buildWalkabilityIndex, groundHeightAt, localMovementSource, resolveMove
 import { mmoNetworkPresetValues } from "../shared/node-types.js";
 import { createWorldClock } from "./runtime/world-clock.js";
 import { ActorRuntime } from "./runtime/actor-runtime.js";
+import { PlayerMoves } from "./runtime/player-moves.js";
 import { VitalsRuntime } from "./runtime/vitals-runtime.js";
 import { PartyRuntime } from "./runtime/party-runtime.js";
 import { ChatRuntime } from "./runtime/chat-runtime.js";
@@ -993,8 +994,11 @@ export class MmoService {
         .map((id) => this.connectionsById.get(id)).filter((connection) => connection && !connection.closed),
       send: (connection, payload) => send(connection.ws, payload),
       // Quest Builder stap 5: quest-vijanden voor de groep zien alleen de leden van die groep.
-      partyOf: (playerId) => (this.partyRuntime ? this.partyRuntime.partyIdFor(playerId) : null)
+      partyOf: (playerId) => (this.partyRuntime ? this.partyRuntime.partyIdFor(playerId) : null),
+      // U3b: blokken, rollen en verdoofd van spelers (minder schade, mis, verdoven).
+      moves: () => this.playerMoves
     });
+    this.playerMoves = new PlayerMoves({ rules: () => this.actorRuntime?.combatSettings || null, now: () => nowMs() });
     // Healing (2-11): regeneratie en tijdelijke effecten van spelers, 1x per seconde in dezelfde worldtick.
     this.vitalsRuntime = new VitalsRuntime({
       db: this.db,
@@ -3191,7 +3195,12 @@ export class MmoService {
     const radius = Math.max(0.05, num(worldContext.world?.player?.collisionRadius, 0.5));
     const currentPosition = { x: num(state.x, 0), y: num(state.y, 0), z: num(state.z, 0) };
     const dtSeconds = clamp(Number(tickDeltaMs || WORLD_TICK_MS) / 1000, 0.01, 0.1);
-    const input = inputState?.input || {};
+    // U3b: verdoofd = stilstaan, rollen = snel de rolrichting op (geen padvolgen), blokken = langzamer.
+    const moveRule = this.playerMoves ? this.playerMoves.movement(state.player_id) : null;
+    const rawInput = inputState?.input || {};
+    const input = moveRule?.stunned ? Object.assign({}, rawInput, { stop: true, pointerTarget: null })
+      : moveRule?.roll ? Object.assign({}, rawInput, { stop: false, moveX: moveRule.roll.x, moveZ: moveRule.roll.z, pointerTarget: null })
+        : rawInput;
     const moveX = clamp(num(input.moveX, 0), -1, 1);
     const moveZ = clamp(num(input.moveZ, 0), -1, 1);
     const pointerTarget = normalizePointerTarget(input.pointerTarget || null);
@@ -3216,10 +3225,11 @@ export class MmoService {
       directionX /= magnitude;
       directionZ /= magnitude;
     }
-    const speed = baseSpeed * (input?.sprint === true ? sprintMultiplier : 1);
+    const speed = moveRule?.roll ? moveRule.roll.speed
+      : baseSpeed * (input?.sprint === true ? sprintMultiplier : 1) * (moveRule?.speedFactor || 1);
     const solids = this.solidsForPlayer(worldContext, state.player_id);
     const pathQueue = this.pathQueueByPlayerId ? this.pathQueueByPlayerId.get(String(state.player_id || "")) || null : null;
-    const pathMode = Boolean(pathQueue && (pathQueue.points.length > 0 || pathQueue.active));
+    const pathMode = !moveRule?.roll && !moveRule?.stunned && Boolean(pathQueue && (pathQueue.points.length > 0 || pathQueue.active));
     let resolved;
     if (pathMode) {
       // Padvolgen: loop de tussenpunten van de client af, zonder bochten af te snijden. Per tick hooguit
@@ -3634,7 +3644,35 @@ export class MmoService {
   }
 
   // Fase 05: een vijand versloeg de speler; zelfde stop als bij legacy-vergelding.
+  // U3b: blokken aan/uit of een rol starten; iedereen in de buurt (ook jijzelf) krijgt een "pmove" voor de animatie.
+  handlePlayerMove(connection, payload, roll) {
+    const playerId = connection.player?.id;
+    if (!playerId || this.isPlayerDefeatedForMovement(playerId)) return;
+    let fx;
+    if (roll) {
+      const result = this.playerMoves.startRoll(playerId, payload.dx, payload.dz);
+      if (!result.ok) {
+        const denied = { ok: false, reason: result.reason, readyInMs: result.readyInMs || 0 };
+        send(connection.ws, eventMessage("player:move_denied", denied, this.stampServerPayload(connection.worldId, denied)));
+        return;
+      }
+      fx = { k: "roll", ms: result.ms, dx: result.dx, dz: result.dz, sp: Math.round(result.speed * 100) / 100, cd: result.cooldownMs };
+    } else {
+      const result = this.playerMoves.setBlock(playerId, payload.on === true);
+      if (!result) return;
+      fx = { k: "block", on: result.on, sp: result.speedPct };
+    }
+    this.emitPlayerMove(connection.worldId, playerId, fx);
+  }
+
+  emitPlayerMove(worldId, playerId, fx) {
+    const state = this.getWorldPlayerStates(worldId, [playerId])[0] || null;
+    if (!state || !this.actorRuntime) return;
+    this.actorRuntime.emitEvent(Object.assign({ e: "pmove", id: playerId, target: playerId }, fx), Number(state.x) || 0, Number(state.z) || 0);
+  }
+
   stopPlayerForDefeat(playerId, worldId) {
+    this.playerMoves?.clear(playerId);
     this.setPlayerDefeatedForMovement(playerId, true);
     const current = this.playerStateCache.get(this.getPlayerStateCacheKey(playerId, worldId));
     if (!current) return null;
@@ -4013,6 +4051,11 @@ export class MmoService {
     }
     if (message.type === "friend:add" || message.type === "friend:accept" || message.type === "friend:remove") {
       try { this.friendsRuntime.handle(connection, message); } catch (error) { console.error("[vrienden] mislukt:", error.message); }
+      return;
+    }
+    // U3b (Kevin 1-12): blokken (knop vasthouden) en rollen. De server beslist en vertelt het iedereen in de buurt.
+    if (message.type === "player:block" || message.type === "player:roll") {
+      try { this.handlePlayerMove(connection, message.payload || {}, message.type === "player:roll"); } catch (error) { console.error("[blok/rol] mislukt:", error.message); }
       return;
     }
     if (message.type === "npc:talk") {

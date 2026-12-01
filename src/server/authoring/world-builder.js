@@ -5,6 +5,7 @@
 //                       └─► buildRuntimeWorld() : + items, pickups, vlakken, obstakels uit dezelfde build
 //
 // De uitkomst heeft precies het formaat dat de game (world-runtime.js) en de spelserver (mmo/node03) al lezen.
+import { moveRulesOf } from "../runtime/player-moves.js";
 import { CANONICAL_KINDS } from "../../shared/authoring/kinds.js";
 import { transformModelCollision } from "../model-collision.js";
 import { applyCanonicalBuild, EDITOR_DOC_PREFIX } from "./runtime-overlay.js";
@@ -1076,7 +1077,9 @@ function withGame(world, source, options) {
       levelScaling: combat.levelScaling !== false, levelDiffPct: Number.isFinite(Number(combat.levelDiffPct)) ? Number(combat.levelDiffPct) : 3,
       levelDiffMaxPct: Number.isFinite(Number(combat.levelDiffMaxPct)) ? Number(combat.levelDiffMaxPct) : 20,
       // Fase 7: de knoppen van Instellingen > Balans (XP-tempo en Terugkomen).
-      xpRatePct: balance.xpRatePct, respawnRatePct: balance.respawnRatePct }],
+      xpRatePct: balance.xpRatePct, respawnRatePct: balance.respawnRatePct,
+      // U3b: blokken en rollen (de game rekent hiermee vooruit, de server beslist).
+      moves: moveRulesOf(combat) }],
     // Groep (MMO) (3-11): Instellingen > Groep. Zonder kaart de standaard; server en game lezen dit.
     // Fase 8: geldregels (winkelprijzen, terugkopen, marktbelasting, craftkosten).
     economy_rules: [Object.assign({ id: "rules.economy" }, economy)],

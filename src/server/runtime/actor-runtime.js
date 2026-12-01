@@ -131,6 +131,16 @@ export function isResourceInstanceId(id) {
 
 // host: { db, canonicalBuild(), worldContext(), spatial(), playerStates(worldId), isOnline(pid, wid), isDefeated(pid),
 //         connections(worldId) -> [{ id, player: { id }, ws }], send(connection, payload), partyOf(playerId)? }
+// U3b: wat de speler deed tegen de klap (voor het getal en de animatie in de game).
+function moveMarks(outcome) {
+  if (!outcome) return null;
+  if (outcome.dodged) return { dg: 1 };
+  const marks = {};
+  if (outcome.blocked) marks.bl = 1;
+  if (outcome.stunMs) marks.st = outcome.stunMs;
+  return marks;
+}
+
 export class ActorRuntime {
   constructor(host) {
     this.host = host;
@@ -1124,16 +1134,29 @@ export class ActorRuntime {
     const outcome = this.hitPlayer(actor, target.id, ability, 100);
     // Fase 6: wie de klappen opvangt, doet mee (ook zonder zelf te slaan).
     if (outcome) actor.contributors.add(target.id);
-    this.emitEvent({ e: "attack", id: actor.id, target: target.id, amount: outcome?.damage ?? null, remainingHealth: outcome?.remainingHealth ?? null, defeated: outcome?.defeated === true }, actor.x, actor.z, actor);
+    this.emitEvent(Object.assign({ e: "attack", id: actor.id, target: target.id, amount: outcome?.damage ?? null, remainingHealth: outcome?.remainingHealth ?? null, defeated: outcome?.defeated === true }, moveMarks(outcome)), actor.x, actor.z, actor);
     if (outcome?.defeated && !this.retarget(actor, playerList)) this.startReturn(actor);
   }
 
   // Eén klap van een vijand op een speler (powerPct = deel van zijn gewone kracht). node03 rekent de schade uit en schrijft hem weg.
+  // U3b (Kevin 1-12): rollend = mis (geen schade), blokkend = minder schade en nooit verdoofd; anders kan de vijand
+  // (Verdooft: kans per klap) je even verdoven. Het event krijgt dg (dodge), bl (geblokt) of st (verdoofd ms) mee.
   hitPlayer(actor, playerId, ability, powerPct) {
     if (!this.bridge || typeof this.bridge.applyActorHit !== "function") return null;
+    const moves = typeof this.host.moves === "function" ? this.host.moves() : null;
+    const guard = moves ? moves.guard(playerId) : null;
+    if (guard?.rolling) return { damage: 0, dodged: true, remainingHealth: null, defeated: false };
+    const pct = powerPct * (guard ? guard.damagePct : 100) / 100;
     try {
-      return this.bridge.applyActorHit({ worldId: this.worldId, playerId, actorId: actor.id, label: actor.def.displayName, ability,
-        attackPower: Math.round((Number(actor.def.attackPower) || 0) * (actor.strength || 1) * powerPct / 100), level: this.levelOf(actor) });
+      const outcome = this.bridge.applyActorHit({ worldId: this.worldId, playerId, actorId: actor.id, label: actor.def.displayName, ability,
+        attackPower: Math.round((Number(actor.def.attackPower) || 0) * (actor.strength || 1) * pct / 100), level: this.levelOf(actor) });
+      if (!outcome) return outcome;
+      if (guard?.blocking) outcome.blocked = true;
+      const chance = Number(actor.def.stunChancePct) || 0;
+      if (moves && chance > 0 && !outcome.defeated && !guard?.blocking && Math.random() * 100 < chance) {
+        outcome.stunMs = moves.stun(playerId, Number(actor.def.stunMs) || 1500);
+      }
+      return outcome;
     } catch (error) {
       console.error("[actors] aanval op speler mislukt:", error.message);
       return null;
@@ -1184,7 +1207,7 @@ export class ActorRuntime {
       const outcome = this.hitPlayer(actor, player.id, ability, rules.powerPct);
       if (!outcome) continue;
       actor.contributors.add(player.id);
-      this.emitEvent({ e: "attack", id: actor.id, target: player.id, amount: outcome.damage, remainingHealth: outcome.remainingHealth, defeated: outcome.defeated === true, sl: 1 }, actor.x, actor.z, actor);
+      this.emitEvent(Object.assign({ e: "attack", id: actor.id, target: player.id, amount: outcome.damage, remainingHealth: outcome.remainingHealth, defeated: outcome.defeated === true, sl: 1 }, moveMarks(outcome)), actor.x, actor.z, actor);
     }
   }
 
