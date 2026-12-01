@@ -389,6 +389,11 @@ function serveStatic(req, res, url) {
   if (pathname.startsWith("/assets/terrain/") && /^[0-9a-f]{40}\.(bin|png)$/.test(pathname.slice("/assets/terrain/".length))) {
     return serveFile(res, safePath(assetsRoot, pathname.slice("/assets/".length)), "public, max-age=31536000, immutable", req);
   }
+  // Kevin 1-12: een asset kan vervangen worden onder dezelfde naam, dus modellen, plaatjes en thumbnails altijd even
+  // navragen ("nog hetzelfde?" = een lege 304, goedkoop); anders ziet de browser tot 5 minuten het oude bestand.
+  if (pathname.startsWith("/assets/uploads/") || pathname.startsWith("/assets/thumbnails/")) {
+    return serveFile(res, safePath(assetsRoot, pathname.slice("/assets/".length)), "no-cache", req);
+  }
   if (pathname.startsWith("/assets/")) return serveFile(res, safePath(assetsRoot, pathname.slice("/assets/".length)), "public, max-age=300", req);
   if (pathname.startsWith("/vendor/three/")) {
     if (!fs.existsSync(vendorRoot)) return sendText(res, 503, "Three.js dependency ontbreekt. Run npm install.");
@@ -925,9 +930,10 @@ async function handleApi(req, res, url) {
         name: multipart.fields.name,
         category: multipart.fields.category,
         assetType: multipart.fields.assetType,
+        replace: multipart.fields.replace === "1",
         file: multipart.files.file
       });
-      return sendJson(res, 201, { ok: true, asset: result.asset, assets: assetService.list(), timings: result.timings });
+      return sendJson(res, result.replaced ? 200 : 201, { ok: true, asset: result.asset, replaced: result.replaced === true, assets: assetService.list(), timings: result.timings });
     }
     const assetUsageMatch = url.pathname.match(/^\/api\/assets\/([^/]+)\/usage$/);
     if (req.method === "GET" && assetUsageMatch) {

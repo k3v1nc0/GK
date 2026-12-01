@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261201-portret";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261201-metaal";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261130-u3";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";

@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues } from "./node-types.js?v=20261106-perf1";
 import { previewTokenText } from "./token-preview.js?v=20261106-perf1";
 import {
@@ -282,7 +283,7 @@ function disposeObject(object, options = {}) {
       for (const material of materials) {
         if (disposeTextures) {
           for (const value of Object.values(material)) {
-            if (value && typeof value.dispose === "function" && value.isTexture && !disposedTextures.has(value)) {
+            if (value && typeof value.dispose === "function" && value.isTexture && !disposedTextures.has(value) && value.userData?.gkShared !== true) {
               disposedTextures.add(value);
               value.dispose();
             }
@@ -15576,8 +15577,63 @@ function resolveChunkDebugCenter(policy) {
     const next = worldData?.render?.colorStyle === "filmic" ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping;
     if (renderer.toneMapping !== next) { renderer.toneMapping = next; requestRender("color-style"); }
   }
+  // Kevin 1-12: metaal (Principled BSDF Metallic) was in de game veel donkerder dan in Blender, want metaal
+  // weerkaatst de omgeving en de game had er geen. Alleen metalen materialen krijgen een kleine nep-kamer om te
+  // weerkaatsen (1x gemaakt, gedeeld); de rest van de wereld blijft precies hetzelfde. Kaart Wereld:
+  // Metaal: helderheid (0-300 %) en Metaal: glans (0-200 %). Volgt dag en nacht, net als het licht overal.
+  const metalMaterials = new Set();
+  const metalLook = { light: 1, shine: 1 };
+  let metalEnv = null;
+  let metalEnvTarget = null;
+  function metalEnvTexture() {
+    if (metalEnv) return metalEnv;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    metalEnvTarget = pmrem.fromScene(room, 0.04);
+    metalEnv = metalEnvTarget.texture;
+    metalEnv.userData.gkShared = true;
+    room.dispose();
+    pmrem.dispose();
+    return metalEnv;
+  }
+  function metalLevel() { return metalLook.light * (indoorCfg ? Math.min(1, indoorCfg.light) : daylightLevel); }
+  function tuneMetal(material) {
+    if (!material?.isMeshStandardMaterial || !(material.metalness >= 0.05)) return;
+    if (!metalMaterials.has(material)) {
+      const base = Number(material.userData?.gkMetalRough);
+      material.userData.gkMetalRough = Number.isFinite(base) ? base : material.roughness;
+      metalMaterials.add(material);
+      material.addEventListener("dispose", forgetMetal);
+      material.envMap = metalEnvTexture();
+      material.needsUpdate = true;
+    }
+    material.envMapIntensity = metalLevel();
+    material.roughness = clamp(material.userData.gkMetalRough * (2 - metalLook.shine), 0.02, 1);
+  }
+  function forgetMetal(event) {
+    metalMaterials.delete(event.target);
+    event.target.removeEventListener("dispose", forgetMetal);
+  }
+  function tuneMetalIn(object) {
+    object?.traverse?.(function (child) {
+      if (!child.isMesh) return;
+      if (Array.isArray(child.material)) for (const material of child.material) tuneMetal(material);
+      else tuneMetal(child.material);
+    });
+  }
+  function applyMetalLook(worldData) {
+    const render = worldData?.render || {};
+    const light = clamp(num(render.metalLight, 100), 0, 300) / 100;
+    const shine = clamp(num(render.metalShine, 100), 0, 200) / 100;
+    if (light === metalLook.light && shine === metalLook.shine) return;
+    metalLook.light = light;
+    metalLook.shine = shine;
+    for (const material of metalMaterials) tuneMetal(material);
+    requestRender("metal-look");
+  }
   function addLights(worldData) {
     applyColorStyle(worldData);
+    applyMetalLook(worldData);
     const policy = currentShadowPolicy();
     if (stableSunShadowController?.setPolicy) stableSunShadowController.setPolicy(policy);
     for (const light of worldData?.lights || []) {
@@ -15606,8 +15662,9 @@ function resolveChunkDebugCenter(policy) {
   function ensureModelRecord(asset, worldData) {
     if (!asset?.sourcePath) return null;
     let record = modelCache.get(asset.id);
-    if (record) return record;
-    record = { status: "loading", gltf: null, waiters: [] };
+    // Kevin 1-12: een vervangen asset (zelfde id, nieuw bestand) laadt opnieuw zodra de wereld opnieuw opbouwt.
+    if (record && (!asset.sha256 || record.sha === asset.sha256)) return record;
+    record = { status: "loading", gltf: null, waiters: [], sha: asset.sha256 || null };
     modelCache.set(asset.id, record);
     const startedAt = performance.now();
     if (debugWarningsVisibleInCurrentMode()) {
@@ -15618,6 +15675,7 @@ function resolveChunkDebugCenter(policy) {
         record.status = "ready";
         record.gltf = gltf;
         record.gltf.animations = normalizeAnimations(gltf.animations);
+        tuneMetalIn(gltf.scene);
         if (debugWarningsVisibleInCurrentMode()) {
           console.info("[timing] GLTFLoader load end asset=" + asset.id + " " + timingMs(startedAt) + "ms");
         }
@@ -15949,6 +16007,7 @@ function resolveChunkDebugCenter(policy) {
       }
       const material = child.material.clone();
       applySmoothShadingToMaterial(material, smoothShading);
+      tuneMetal(material);
       templates.push({
         name: String(child.name || "").trim(),
         geometry: child.geometry.clone(),
@@ -22537,6 +22596,8 @@ function resolveChunkDebugCenter(policy) {
     dracoLoader.dispose();
     waterLayer.dispose();
     skyLayer.dispose();
+    metalEnvTarget?.dispose();
+    metalMaterials.clear();
     rejectFrameProfileWaiters(new Error("runtime destroyed"));
     stopRenderLoop("destroy");
     viewportPanSession = null;
@@ -22866,6 +22927,8 @@ function resolveChunkDebugCenter(policy) {
     applyWindowLights();
     for (const light of ambientLights) light.intensity = num(light.userData.baseIntensity, 0) * (indoorCfg ? indoorCfg.light : daylightLevel);
     for (const light of directionalLights) light.intensity = num(light.userData.baseIntensity, light.intensity) * daylightLevel * (indoorCfg ? indoorCfg.sun : 1);
+    const metal = metalLevel();
+    for (const material of metalMaterials) material.envMapIntensity = metal;
   }
 
   // Binnenruimtes (22-11): in een deelgebied met 🏠 Binnen staan lucht, wolken en mist van

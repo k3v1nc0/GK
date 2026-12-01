@@ -617,6 +617,7 @@ export class AssetService {
         throw error;
       }
       if (this.assetNameExists(name)) {
+        if (input.replace === true) return await this.replaceUploadInPlace({ name, assetType, ext, originalFileName, file, startedAt });
         const error = new Error("Assetnaam bestaat al.");
         error.status = 409;
         throw error;
@@ -692,6 +693,66 @@ export class AssetService {
     } finally {
       logTiming("server importUpload end", startedAt);
     }
+  }
+
+  // Kevin 1-12: hetzelfde bestand opnieuw in de bibliotheek slepen = de bestaande asset vervangen. Zelfde id en
+  // zelfde bestandspad: elke plek in de editor en de game (ook een al gemaakte build) gebruikt zo het nieuwe bestand.
+  async replaceUploadInPlace({ name, assetType, ext, originalFileName, file, startedAt }) {
+    const row = this.db.prepare("SELECT * FROM asset_library WHERE lower(name) = lower(?) LIMIT 1").get(name);
+    const currentExt = path.extname(row?.source_path || "").toLowerCase();
+    if (!row || row.asset_type !== assetType || currentExt !== ext) {
+      const error = new Error("\"" + name + "\" bestaat al als ander soort bestand (" + (currentExt || row?.asset_type || "?") + "). Vervangen kan alleen met hetzelfde soort; geef het bestand anders een andere naam.");
+      error.status = 409;
+      throw error;
+    }
+    const sourceFilePath = safeUploadFilePath(this.assetsDir, row.source_path);
+    if (!sourceFilePath) {
+      const error = new Error("Assetbronbestand ontbreekt.");
+      error.status = 500;
+      throw error;
+    }
+    const metadata = {
+      importedAt: now(),
+      sha256: crypto.createHash("sha256").update(file.data).digest("hex"),
+      contentType: file.contentType || "",
+      format: ext.slice(1),
+      thumbnailStartedAt: null,
+      thumbnailFinishedAt: null,
+      thumbnailDurationMs: null,
+      thumbnailError: null
+    };
+    // Eerst controleren (een kapotte GLB vervangt niets), dan pas het bestand overschrijven.
+    if (assetType === "model") Object.assign(metadata, metadataFromGlb(file.data), { thumbnailStatus: this.skipModelThumbnails ? "skipped" : "pending" });
+    fs.mkdirSync(path.dirname(sourceFilePath), { recursive: true });
+    const temporaryFilePath = sourceFilePath + ".vervang.tmp";
+    fs.writeFileSync(temporaryFilePath, file.data);
+    fs.renameSync(temporaryFilePath, sourceFilePath);
+    let thumbnailPath = assetType === "model" && !this.skipModelThumbnails ? null : row.thumbnail_path;
+    let thumbnailDurationMs = null;
+    if (assetType === "image" || assetType === "texture") {
+      try {
+        const sourceStem = path.basename(row.source_path, currentExt);
+        const thumbnailResult = await generateImageThumbnail({ assetsDir: this.assetsDir, thumbnailStem: thumbnailStemForAsset(sourceStem, row.id), sourceFilePath });
+        thumbnailPath = thumbnailResult.thumbnailPath;
+        thumbnailDurationMs = thumbnailResult.durationMs;
+        Object.assign(metadata, thumbnailReadyMetadata(thumbnailResult));
+      } catch (error) {
+        metadata.thumbnailStatus = "failed";
+        metadata.thumbnailError = shortThumbnailErrorMessage(error.message || "Thumbnail mislukt.");
+      }
+    } else if (assetType !== "model") {
+      metadata.thumbnailStatus = "skipped";
+    }
+    this.db.prepare("UPDATE asset_library SET thumbnail_path = ?, original_filename = ?, mime_type = ?, size_bytes = ?, sha256 = ?, metadata_json = ?, updated_at = ? WHERE id = ?")
+      .run(thumbnailPath, originalFileName, file.contentType || "", file.data.length, metadata.sha256, JSON.stringify(metadata), now(), row.id);
+    if (thumbnailPath !== row.thumbnail_path) this.updateStoredAssetPaths(row.id, row.source_path, thumbnailPath);
+    if (assetType === "model" && !this.skipModelThumbnails) this.enqueueThumbnailJob({ assetId: row.id });
+    const totalServerMs = timingNumber(startedAt);
+    return {
+      asset: this.get(row.id),
+      replaced: true,
+      timings: { importUploadMs: totalServerMs, thumbnailMs: thumbnailDurationMs, totalServerMs: totalServerMs }
+    };
   }
 
   saveMinimapBake(input, graphRepository) {

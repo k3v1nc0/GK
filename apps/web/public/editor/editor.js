@@ -1,4 +1,4 @@
-import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261201-portret";
+import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261201-metaal";
 import { edgeBetweenPoints, editClosedEdges } from "./walkable-edge-tools.js?v=20261031-randen1";
 import { createTerrainEditor } from "./terrain-editor.js?v=20261124-zoek1";
 import { createEditorSearch, TERRAIN_TOOL_FOR_KIND } from "./editor-search.js?v=20261130-u3h4";
@@ -17441,7 +17441,7 @@ function workbenchThumbnail(asset, fallback = "GLB") {
   thumb.className = "workbenchThumb";
   if (asset?.thumbnailPath) {
     const img = document.createElement("img");
-    img.src = asset.thumbnailPath;
+    img.src = assetThumbSrc(asset);
     img.alt = asset.name || "Thumbnail";
     img.loading = "lazy";
     thumb.appendChild(img);
@@ -18690,7 +18690,7 @@ function docRelationTile(doc, options = {}) {
   const asset = assetId ? assetById(assetId) : null;
   if (asset?.thumbnailPath) {
     const img = document.createElement("img");
-    img.src = asset.thumbnailPath;
+    img.src = assetThumbSrc(asset);
     img.alt = "";
     img.loading = "lazy";
     picture.appendChild(img);
@@ -31013,7 +31013,7 @@ function buildAssetCard(asset) {
       ghost.className = "assetDragGhost";
       if (asset.thumbnailPath) {
         const img = document.createElement("img");
-        img.src = asset.thumbnailPath;
+        img.src = assetThumbSrc(asset);
         ghost.appendChild(img);
       } else {
         ghost.textContent = asset.name;
@@ -31061,7 +31061,7 @@ function buildAssetCard(asset) {
   thumb.className = "assetThumb";
   if (asset.thumbnailPath) {
     const img = document.createElement("img");
-    img.src = asset.thumbnailPath;
+    img.src = assetThumbSrc(asset);
     img.alt = asset.name;
     img.draggable = false;
     thumb.appendChild(img);
@@ -31229,12 +31229,36 @@ if (el.assetUploadDetails) {
   });
 }
 
+// Na vervangen heeft de thumbnail hetzelfde pad: ?v= met de inhoud, anders toont de browser het oude plaatje.
+function assetThumbSrc(asset) {
+  const version = String(asset?.sha256 || "").slice(0, 12);
+  return asset.thumbnailPath + (version ? "?v=" + version : "");
+}
+
+// Kevin 1-12: een bestand met een naam die al in de bibliotheek staat = 1x vragen voor alles: vervangen of overslaan.
+// Vervangen houdt dezelfde asset (zelfde id), dus overal in de editor en de game waar hij ligt komt het nieuwe bestand.
+function existingAssetForFile(file) {
+  const name = assetNameFromFile(file).trim().toLowerCase();
+  return name ? state.assets.find(function (asset) { return String(asset.name || "").trim().toLowerCase() === name; }) || null : null;
+}
+
 async function uploadDroppedAssets(files) {
   if (state.assetUploadBusy) return;
-  const fileList = Array.from(files || []).filter(function (file) {
+  let fileList = Array.from(files || []).filter(function (file) {
     return file && file.name;
   });
   if (!fileList.length) return;
+  const existing = fileList.filter(function (file) { return inferAssetTypeFromFile(file) && existingAssetForFile(file); });
+  let replaceExisting = false;
+  if (existing.length) {
+    const names = existing.slice(0, 12).map(function (file) { return "• " + assetNameFromFile(file); });
+    if (existing.length > 12) names.push("• ... en nog " + (existing.length - 12));
+    replaceExisting = window.confirm((existing.length === 1 ? "Deze asset bestaat al:" : "Deze " + existing.length + " assets bestaan al:") + "\n" + names.join("\n")
+      + "\n\nOK = alles vervangen (overal in de editor en de game waar ze gebruikt worden)\nAnnuleren = deze overslaan, alleen nieuwe uploaden");
+    if (!replaceExisting) fileList = fileList.filter(function (file) { return !existing.includes(file); });
+    if (!fileList.length) { setStatus("Niets geüpload: alle bestanden bestonden al.", "info"); return; }
+  }
+  let replacedCount = 0;
   if (assetUploadProgressTimer) clearTimeout(assetUploadProgressTimer);
   const startedAt = performance.now();
   let successCount = 0;
@@ -31279,12 +31303,14 @@ async function uploadDroppedAssets(files) {
       formData.append("name", assetNameFromFile(file));
       formData.append("category", "uncategorized");
       formData.append("assetType", assetType);
+      if (replaceExisting && existing.includes(file)) formData.append("replace", "1");
       formData.append("file", file);
       try {
         const response = await postAssetImport(formData);
         const data = response.data || {};
         const imported = applyImportedAssetData(data);
         successCount += 1;
+        if (data.replaced) replacedCount += 1;
         if (imported.awaitingThumbnail) {
           pendingThumbnailCount += 1;
           lastPendingAssetId = imported.newAsset && imported.newAsset.id ? String(imported.newAsset.id) : lastPendingAssetId;
@@ -31311,7 +31337,8 @@ async function uploadDroppedAssets(files) {
     }
     const totalClientMs = Math.round((performance.now() - startedAt) * 10) / 10;
     const summaryParts = [];
-    if (successCount) summaryParts.push(successCount + " geüpload");
+    if (successCount - replacedCount) summaryParts.push((successCount - replacedCount) + " geüpload");
+    if (replacedCount) summaryParts.push(replacedCount + " vervangen");
     if (failedCount) summaryParts.push(failedCount + " mislukt");
     if (!summaryParts.length) summaryParts.push("Geen geldige bestanden");
     const summary = summaryParts.join(", ");
@@ -31330,6 +31357,8 @@ async function uploadDroppedAssets(files) {
       lastAssetId: lastPendingAssetId
     });
     setStatus(finalMessage, failedCount ? "error" : "success");
+    // Vervangen: de 3D-view opnieuw opbouwen, dan laadt elk vervangen model het nieuwe bestand.
+    if (replacedCount) refreshViewportForDocs();
     logTiming("client drop upload end", startedAt, "count=" + fileList.length + " total=" + totalClientMs + "ms");
   }
 }

@@ -124,6 +124,13 @@ export const WORLD_KINDS = {
         optionLabels: { neutral: "Zoals het plaatje", filmic: "Filmisch (zoals eerst)" }, audience: "client", label: "Kleuren",
         ui: ui("🎨", "select", "instellingen", { group: SUN_GROUP }), default: "neutral",
         help: help("Hoe de kleuren van je texturen en modellen in de 3D uitkomen.", "Zoals het plaatje: de kleuren lijken op Photoshop. Filmisch: wat donkerder en minder fel, zoals eerst.", "Kleuren te fel → Filmisch. Kleuren wijken af van Photoshop → Zoals het plaatje.") },
+      // Kevin 1-12: metaal (Principled BSDF Metallic) lichter of donkerder en glanzender of doffer, zoals in Blender.
+      metalLight: num("Metaal: helderheid", "🪙", 100, 0, 300, 5, "%",
+        help("Hoe licht metalen delen van je modellen zijn (in Blender: Metallic). Metaal weerkaatst zijn omgeving; 100 % lijkt op Blender. Volgt dag en nacht.", "80-150 %.", "Harnas en zwaarden te donker → hoger. Metaal lijkt te wit of te fel → lager."),
+        { group: SUN_GROUP }),
+      metalShine: num("Metaal: glans", "✨", 100, 0, 200, 5, "%",
+        help("Hoe glanzend metaal is. 100 % = zoals je het in Blender maakte (Roughness). Hoger = gladder en spiegelender, lager = doffer.", "100 %. Hoger voor gepoetst staal, lager voor oud ijzer.", "Metaal lijkt plastic of dof → hoger. Metaal lijkt een spiegel → lager."),
+        { group: SUN_GROUP }),
       shadowSharpness: { type: "select", required: false, options: ["low", "medium", "high"], optionIcons: { low: "🐢", medium: "🙂", high: "✨" },
         optionLabels: { low: "Laag (snelst)", medium: "Middel (zoals de editor)", high: "Hoog (scherpst)" }, audience: "client", label: "Scherpte van de schaduw",
         ui: ui("🔍", "select", "instellingen", { group: SUN_GROUP, when: SHADOWS_ON }), default: "low",
