@@ -109,7 +109,7 @@ test("game: ander botnaam-schema (mixamorig:) werkt, onbekende botten niet", () 
 
 test("runtime en editor: harnas in de game, bij anderen en bij 🧍 Passen", () => {
   const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
-  assert.match(runtime, /applied\.attaches\.push\(wearOnBody\(THREE, clone, gltf\.scene, entry\.hides \|\| \[\], castShadow === true\)\);/);
+  assert.match(runtime, /const worn = wearOnBody\(THREE, clone, gltf\.scene, entry\.hides \|\| \[\], castShadow === true\);[\s\S]{0,80}applied\.attaches\.push\(worn\);/);
   assert.match(runtime, /if \(attach\.wear\) \{ takeOffBody\(attach\); continue; \}/);
   assert.match(runtime, /state\.worn = wearOnBody\(THREE, state\.character, state\.wearGltf\.scene, state\.spec\.hides \|\| \[\], true\);/);
   assert.match(runtime, /parts: state\.character \? bodyPartTags\(state\.character\) : \[\]/);

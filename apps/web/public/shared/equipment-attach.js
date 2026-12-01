@@ -203,12 +203,17 @@ export function gearFromItems(itemIds, items, lookPoints = null) {
     const assetId = bodyModelForItem(item);
     if (!pointKey || !assetId) continue;
     // U3 (30-11): een harnasstuk buigt mee met het lijf en verbergt de stukken eronder.
+    // U4 (1-12): kleur op het lichaam (ijzer, staal, goud met hetzelfde model).
+    const tint = tintOfItem(item);
     if (pointKey === WEAR_POINT) {
-      out.push({ itemId: String(itemId), assetId, pointKey, wear: true, hides: normalizeBodyHides(item.bodyHides) });
+      const worn = { itemId: String(itemId), assetId, pointKey, wear: true, hides: normalizeBodyHides(item.bodyHides) };
+      if (tint) worn.tint = tint;
+      out.push(worn);
       continue;
     }
     const entry = lookPoints && typeof lookPoints === "object" && lookPoints[pointKey] && typeof lookPoints[pointKey] === "object" ? lookPoints[pointKey] : {};
     const row = { itemId: String(itemId), assetId, pointKey, boneName: typeof entry.bone === "string" ? entry.bone : "", point: pointOffset(entry), item: itemBodyOffset(item) };
+    if (tint) row.tint = tint;
     // L3 (26-11): geeft het item licht (fakkel), dan brandt de vlam in de hand.
     if (item.light && typeof item.light === "object") row.light = Object.assign({}, item.light);
     out.push(row);
@@ -273,6 +278,48 @@ export function hideBodyParts(character, worn, hides) {
     if (!child.isMesh || child.userData?.gkWear || child.userData?.gkGear || !child.visible) return;
     if (bodyPartHidden(child.name, hides)) { child.visible = false; worn.hidden.push(child); }
   });
+}
+
+// U4 (Kevin 1-12): kleur op het lichaam. Eén vorm voor veel items: een ijzeren en een stalen borst zijn hetzelfde model
+// met een andere kleur (item, blok 👕 Aan het lichaam). Alleen metaal = alleen materialen met Metallic (Blender) vanaf
+// 0,5, zodat leer en stof hun eigen kleur houden. Het gekleurde materiaal is een kopie die gedeeld wordt door iedereen
+// met hetzelfde item (cache van de aanroeper); het origineel in de cache blijft zoals het is.
+export const TINT_ON = Object.freeze(["none", "metal", "all"]);
+export function tintOfItem(item) {
+  const on = item?.bodyTintOn === "all" ? "all" : item?.bodyTintOn === "metal" ? "metal" : "";
+  const color = typeof item?.bodyTint === "string" && /^#[0-9a-f]{6}$/i.test(item.bodyTint) ? item.bodyTint.toLowerCase() : "";
+  if (!on || !color) return null;
+  const pct = Number.isFinite(Number(item.bodyTintPct)) ? Math.max(0, Math.min(100, Math.round(Number(item.bodyTintPct)))) : 100;
+  return pct > 0 ? { color, pct, on } : null;
+}
+export function tintKey(tint) {
+  return tint ? tint.color + "|" + tint.pct + "|" + tint.on : "";
+}
+
+// Gekleurde kopie → origineel, zodat opnieuw kleuren (of de kleur eraf halen) altijd vanaf het origineel gaat.
+const TINT_BASE = new WeakMap();
+export function tintedMaterial(THREE, material, tint, cache = null) {
+  const base = (material && TINT_BASE.get(material)) || material;
+  if (!base || !tint || !base.color) return base;
+  if (tint.on === "metal" && !(Number(base.metalness) >= 0.5)) return base;
+  const key = base.uuid + "|" + tintKey(tint);
+  const cached = cache?.get(key);
+  if (cached) return cached;
+  const out = base.clone();
+  out.color.multiply(new THREE.Color(1, 1, 1).lerp(new THREE.Color(tint.color), tint.pct / 100));
+  out.userData.gkTint = tintKey(tint);
+  TINT_BASE.set(out, base);
+  if (cache) cache.set(key, out);
+  return out;
+}
+// Kleurt alle meshes van een object (of een lijst meshes). tint = null haalt de kleur eraf.
+export function tintObject(THREE, target, tint, cache = null) {
+  const paint = (child) => {
+    if (!child?.isMesh || !child.material) return;
+    child.material = Array.isArray(child.material) ? child.material.map((material) => tintedMaterial(THREE, material, tint, cache)) : tintedMaterial(THREE, child.material, tint, cache);
+  };
+  if (Array.isArray(target)) target.forEach(paint);
+  else target?.traverse?.(paint);
 }
 
 export function takeOffBody(worn) {

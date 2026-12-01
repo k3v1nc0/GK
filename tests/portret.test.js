@@ -9,7 +9,7 @@ test("portret: eigen kloon uit de cache met uitrusting, Idle, 1 plaatje per vera
   assert.match(runtime, /if \(clone === player\.root\?\.userData\?\.gkModelClone\) schedulePlayerPortrait\(\);/);
   assert.match(runtime, /portraitTimer = window\.setTimeout\(capturePlayerPortrait, 400\);/);
   assert.match(runtime, /resolveClipNameForState\(player\.root, clips, "idle", built\.metadata\)/);
-  assert.match(runtime, /if \(entry\.wear \|\| entry\.pointKey === WEAR_POINT\) \{ wearOnBody\(THREE, model, gltf\.scene, entry\.hides \|\| \[\], false\); continue; \}/);
+  assert.match(runtime, /if \(entry\.wear \|\| entry\.pointKey === WEAR_POINT\) \{\n {8}const worn = wearOnBody\(THREE, model, gltf\.scene, entry\.hides \|\| \[\], false\);/);
   assert.match(runtime, /renderer\.setRenderTarget\(previousTarget\);/);
   assert.match(runtime, /if \(child\.isSkinnedMesh\) child\.skeleton\?\.dispose\(\);/);
 });

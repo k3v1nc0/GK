@@ -1,5 +1,5 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261201-team";
-import { gearFromItems } from "../shared/equipment-attach.js?v=20261130-u3";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261201-u4";
+import { gearFromItems } from "../shared/equipment-attach.js?v=20261201-u4";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
 import { shouldApplyServerPosition as shouldApplyServerRevision } from "../shared/revision-guard.js?v=20260708-mmo02-fix3";

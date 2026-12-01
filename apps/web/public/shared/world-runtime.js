@@ -38,7 +38,7 @@ import { createSkyLayer } from "./sky-render.js?v=20261120-sky2";
 import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=20261123-muur14";
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
-import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, wearOnBody } from "./equipment-attach.js?v=20261130-u3";
+import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, wearOnBody } from "./equipment-attach.js?v=20261201-u4";
 export {
   effectiveGroundBounds,
   effectiveWorldGroundBounds,
@@ -10022,10 +10022,13 @@ function resolveChunkDebugCenter(policy) {
     if (state.spec.wear) {
       state.bone = null;
       if (state.wearGltf) state.worn = wearOnBody(THREE, state.character, state.wearGltf.scene, state.spec.hides || [], true);
+      if (state.worn) tintGear(state.worn.meshes, state.spec.tint);
       return;
     }
     const bone = findAttachBone(state.character, state.spec.pointKey, state.spec.boneName || "");
     state.bone = bone;
+    // U4: kleur op het lichaam (null haalt hem eraf).
+    if (state.model) tintGear(state.model, state.spec.tint || null);
     // Geen bot (een model zonder skelet): dan hangt het item aan het model zelf.
     state.attach = attachToBone(THREE, state.character, bone || state.character, state.model, state.spec.point, state.spec.item);
     // L3: geeft het item licht, dan brandt de vlam ook bij 🧍 Passen (zo zet je Hoogte vlam goed).
@@ -10133,6 +10136,12 @@ function resolveChunkDebugCenter(policy) {
       if (state.lamp) state.lamp.offset = { x: state.spec.light.x, y: state.spec.light.height, z: state.spec.light.z };
     }
     if (!state.character) return bodyFitInfo();
+    // U4: kleur op het lichaam meteen zien terwijl je hem kiest.
+    if (patch.tint !== undefined) {
+      if (state.worn) tintGear(state.worn.meshes, state.spec.tint || null);
+      if (state.model) tintGear(state.model, state.spec.tint || null);
+      requestRender("body-fit");
+    }
     if (state.spec.wear) {
       if (patch.hides !== undefined && state.worn) hideBodyParts(state.character, state.worn, state.spec.hides || []);
     } else if (rehang) rebuildBodyFitAttach();
@@ -10281,6 +10290,17 @@ function resolveChunkDebugCenter(policy) {
   // gedeeld (cache + SkeletonUtils.clone). Een stevig model aan een bot trilt binnen niet: alleen de botten van een
   // vervormbaar lijf gaan als grote getallen naar de videokaart (zie Skeleton.update bovenaan).
   // Uitrusting U1c: hetzelfde voor andere spelers (setRemotePlayerVisualState). state = { clone, sig, attaches, alive }.
+  // U4 (Kevin 1-12): kleur op het lichaam. Het gekleurde materiaal is een gedeelde kopie (zelfde item = zelfde kopie),
+  // dus 20 spelers in staal kosten 1 materiaal extra. Metaal krijgt daarna dezelfde glans als de rest (tuneMetal).
+  const gearTintCache = new Map();
+  function tintGear(target, tint) {
+    if (!target) return;
+    tintObject(THREE, target, tint || null, gearTintCache);
+    if (!tint) return;
+    if (Array.isArray(target)) target.forEach(tuneMetalIn);
+    else tuneMetalIn(target);
+  }
+
   function releaseGear(state) {
     if (!state) return;
     state.alive = false;
@@ -10305,7 +10325,9 @@ function resolveChunkDebugCenter(policy) {
       const hang = function (gltf) {
         if (!applied.alive || !gltf?.scene) return;
         if (entry.wear || entry.pointKey === WEAR_POINT) {
-          applied.attaches.push(wearOnBody(THREE, clone, gltf.scene, entry.hides || [], castShadow === true));
+          const worn = wearOnBody(THREE, clone, gltf.scene, entry.hides || [], castShadow === true);
+          if (entry.tint) tintGear(worn.meshes, entry.tint);
+          applied.attaches.push(worn);
           requestRender("player-gear");
           if (clone === player.root?.userData?.gkModelClone) schedulePlayerPortrait();
           return;
@@ -10320,6 +10342,7 @@ function resolveChunkDebugCenter(policy) {
           child.raycast = function () {};
           if (child.isMesh) { child.castShadow = castShadow === true; child.receiveShadow = true; }
         });
+        if (entry.tint) tintGear(model, entry.tint);
         const bone = findAttachBone(clone, entry.pointKey, entry.boneName || "") || clone;
         const attach = attachToBone(THREE, clone, bone, model, entry.point, entry.item);
         // L3: een fakkel brandt in de hand (eigen speler: castShadow = true).
@@ -10370,9 +10393,15 @@ function resolveChunkDebugCenter(policy) {
     }
     const model = SkeletonUtils.clone(body.gltf.scene);
     for (const { entry, gltf } of gear) {
-      if (entry.wear || entry.pointKey === WEAR_POINT) { wearOnBody(THREE, model, gltf.scene, entry.hides || [], false); continue; }
+      if (entry.wear || entry.pointKey === WEAR_POINT) {
+        const worn = wearOnBody(THREE, model, gltf.scene, entry.hides || [], false);
+        if (entry.tint) tintGear(worn.meshes, entry.tint);
+        continue;
+      }
       const bone = findAttachBone(model, entry.pointKey, entry.boneName || "") || model;
-      attachToBone(THREE, model, bone, SkeletonUtils.clone(gltf.scene), entry.point, entry.item);
+      const item = SkeletonUtils.clone(gltf.scene);
+      if (entry.tint) tintGear(item, entry.tint);
+      attachToBone(THREE, model, bone, item, entry.point, entry.item);
     }
     const clips = Array.isArray(body.gltf.animations) ? body.gltf.animations : [];
     return { model, clips, metadata: asset.metadata || {} };
@@ -22647,6 +22676,8 @@ function resolveChunkDebugCenter(policy) {
     for (const url of lookPortraits.values()) URL.revokeObjectURL(url);
     lookPortraits.clear();
     metalMaterials.clear();
+    for (const material of gearTintCache.values()) material.dispose();
+    gearTintCache.clear();
     rejectFrameProfileWaiters(new Error("runtime destroyed"));
     stopRenderLoop("destroy");
     viewportPanSession = null;

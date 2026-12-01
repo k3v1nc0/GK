@@ -196,6 +196,19 @@ export const CANONICAL_KINDS = {
       bodyScaleBp: { type: "integer", required: false, min: 100, max: 100000, audience: "client", label: "Grootte aan het lichaam",
         ui: ui("📏", "slider", "werkbank", { step: 100, unit: "%", scale: 100, range: [1000, 40000], group: BODY_GROUP }), default: 10000,
         help: help("Hoe groot het item is als je het draagt. 100 % = zoals het model is gemaakt.", "Een zwaard is ongeveer 1 m, een schild 50-70 cm. Makkelijkst: 🧍 Passen en dan T.", "Wapen veel te groot of te klein in de hand → schuif hier of druk T bij 🧍 Passen.") },
+      // U4 (Kevin 1-12): kleur op het lichaam. Eén model voor veel items: ijzer, staal en goud zijn hetzelfde model met een
+      // andere kleur (elk gemaakt bij de smid met een eigen recept, Fase 9). De game kleurt een gedeelde kopie van het materiaal.
+      bodyTintOn: { type: "select", required: false, options: ["none", "metal", "all"],
+        optionIcons: { none: "⬜", metal: "🪙", all: "🎨" },
+        optionLabels: { none: "Niet kleuren (kleur uit Blender)", metal: "Alleen metaal (Metallic in Blender)", all: "Het hele stuk" },
+        audience: "client", label: "Kleuren", ui: ui("🎨", "select", "werkbank", { group: BODY_GROUP }), default: "none",
+        help: help("Kleurt het model als je het draagt. Zo maak je met 1 model meerdere items: een ijzeren en een stalen borst met dezelfde vorm en een andere kleur. Alleen metaal: leer en stof houden hun eigen kleur.", "Alleen metaal. Geef het metaal in Blender een eigen materiaal met Metallic op 1 en een lichtgrijze kleur.", "Het leer kleurt mee → kies Alleen metaal en geef het metaal in Blender een eigen materiaal. Er kleurt niets → Metallic in Blender staat onder 0,5.") },
+      bodyTint: { type: "color", required: false, audience: "client", label: "Kleur op het lichaam",
+        ui: ui("🖌️", "color", "werkbank", { group: BODY_GROUP, when: { key: "bodyTintOn", is: ["metal", "all"] } }), default: "#c8d2dc",
+        help: help("De kleur die over het model gaat. Hij mengt met de kleur uit Blender, dus het werkt het mooist op licht grijs of wit metaal.", "Staal licht blauwgrijs (#c8d2dc), ijzer donkergrijs (#8a8a8a), brons oranjebruin (#c08040), goud geel (#ffc845).", "Te donker → maak het metaal in Blender lichter of kies een lichtere kleur. Te glimmend of te dof → Instellingen > Zon en schaduw > Metaal.") },
+      bodyTintPct: { type: "integer", required: false, min: 0, max: 100, audience: "client", label: "Sterkte van de kleur",
+        ui: ui("💧", "slider", "werkbank", { step: 5, unit: "%", range: [0, 100], group: BODY_GROUP, more: true, when: { key: "bodyTintOn", is: ["metal", "all"] } }), default: 100,
+        help: help("Hoeveel van de kleur over het model gaat. 100 % = de hele kleur, 50 % = half de kleur uit Blender.", "100 %. Lager als het model al een mooie textuur heeft die je wilt blijven zien.", "De textuur verdwijnt onder de kleur → lager. Je ziet de kleur nauwelijks → hoger.") },
       // L3 (26-11): een fakkel of lantaarn die licht geeft in de hand; dezelfde velden als 💡 Licht op een model.
       ...lightFields("dit item", ITEM_LIGHT_DEFAULTS, true),
       // Stap 4 (HUD): eten en drinken. Met een waarde boven 0 krijgt het item in de tas de knop Gebruiken.

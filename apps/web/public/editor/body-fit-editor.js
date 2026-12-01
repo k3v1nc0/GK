@@ -6,8 +6,8 @@
 // geldt voor alle items op dat uiterlijk).
 import {
   WEAR_POINT, attachPointDef, attachPointForItem, bodyModelForItem, cleanPointEntry, itemBodyOffset, itemOffsetFields, lookPointEntry,
-  normalizeBodyHides, pointOffset
-} from "../shared/equipment-attach.js?v=20261130-u3";
+  normalizeBodyHides, pointOffset, tintOfItem
+} from "../shared/equipment-attach.js?v=20261201-u4";
 
 // U3 (30-11): een harnasstuk buigt mee met het lijf (geen punt, geen G/R/T); het verbergt stukken van het lijf.
 const isWear = (body) => attachPointForItem(body) === WEAR_POINT;
@@ -128,7 +128,7 @@ export function createBodyFitEditor(deps) {
       lookAssetId: fit.lookAssetId, itemAssetId, idleClip: idleClipFor(fit.lookAssetId),
       pointKey: now.pointKey, boneName: now.entry.bone || "", point: now.point, item: now.item, position,
       light: fit.wear ? null : lightSpec(doc.body), flameAxes: fit.target === "flame",
-      wear: fit.wear, hides: hidesOf(doc.body),
+      wear: fit.wear, hides: hidesOf(doc.body), tint: tintOfItem(doc.body),
       onReady: (info) => {
         if (!fit) return;
         fit.ready = Boolean(info?.ready);
@@ -264,7 +264,7 @@ export function createBodyFitEditor(deps) {
     const doc = itemDoc();
     // Een ander model in de hand of ander licht (aan/uit, kleur, reikwijdte...): opnieuw laden; anders alleen verschuiven.
     if (bodyModelForItem(doc.body) !== fit.shownItemModel || lightLook(doc.body) !== fit.shownLight || isWear(doc.body) !== fit.shownWear) { show(); return; }
-    rt.updateBodyFitPreview?.({ pointKey: now.pointKey, boneName: now.entry.bone || "", point: now.point, item: now.item, flame: now.flame, hides: hidesOf(doc.body) });
+    rt.updateBodyFitPreview?.({ pointKey: now.pointKey, boneName: now.entry.bone || "", point: now.point, item: now.item, flame: now.flame, hides: hidesOf(doc.body), tint: tintOfItem(doc.body) });
     shownRevision = revisionKey();
   }
 
