@@ -101,6 +101,9 @@ const DEFAULTS = { panel: null, tab: "bag", filter: "all", scroll: {}, item: nul
   realLamps: 3,
   // U2c (30-11): voeten op de grond voor characters tot zoveel meter (0 = uit).
   feet: 15,
+  // U5 (1-12): lijf + harnas samenvoegen (aan/uit om te vergelijken) en wapens/schaduw van anderen tot zoveel meter (0 = altijd).
+  merge: true,
+  gearRange: 40,
   // Camera-keuze (19-11): "" = zoals de game is ingesteld, of "top-down" / "third-person" (alleen als de maker dat toestaat).
   camera: "",
   // Healing (2-11): kleine zwevende getallen boven spelers en vijanden (aan/uit in Instellingen).
@@ -2004,6 +2007,17 @@ export function createGkHud(api) {
     return h("label", { class: "gkScaleControl", title: "Voeten op de grond" }, [
       h("input", { type: "range", min: 0, max: 30, step: 1, value, "data-foot-ik": "", "aria-label": "Voeten op de grond" }),
       h("output", { text: value ? value + " m" : "Uit" })
+    ]);
+  }
+  // U5 (1-12): wapens en schaduw van andere spelers tot zo ver weg (0-200 m, 0 = altijd).
+  function gearRangeValue() {
+    return Math.max(0, Math.min(200, Math.round(num(store.gearRange, 40))));
+  }
+  function gearRangeControl() {
+    const value = gearRangeValue();
+    return h("label", { class: "gkScaleControl", title: "Wapens van anderen tot" }, [
+      h("input", { type: "range", min: 0, max: 200, step: 10, value, "data-gear-range": "", "aria-label": "Wapens van anderen tot" }),
+      h("output", { text: value ? value + " m" : "Altijd" })
     ]);
   }
   function realLampValue() {
@@ -4082,6 +4096,13 @@ export function createGkHud(api) {
         realLampControl()]),
       h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Voeten op de grond", h("small", { text: "Elke voet op zijn eigen hoogte (bult, helling, trap) voor characters tot zo ver weg, hooguit 8 tegelijk. Lager is lichter voor de computer. 0 = uit." })]),
         footIkControl()]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Uitrusting samenvoegen", h("small", { text: "Lijf en harnas van een speler worden 1 geheel: veel lichter met veel spelers. Zet even uit om het verschil in FPS te zien (Draw in het meet-paneel)." })]),
+        h("div", { class: "gkSeg" }, [
+          h("button", { type: "button", class: store.merge !== false ? "gkOn" : null, "data-act": "merge", "data-id": "on" }, ["Aan"]),
+          h("button", { type: "button", class: store.merge === false ? "gkOn" : null, "data-act": "merge", "data-id": "off" }, ["Uit"])
+        ])]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Wapens van anderen tot", h("small", { text: "Verder weg zie je andere spelers zonder wapen en zonder schaduw. Lager is lichter voor de computer. 0 = altijd." })]),
+        gearRangeControl()]),
       h("div", { class: "gkRow" }, [ico("knapsack"), h("span", { text: "Grootte interface" }), interfaceScaleControl()]),
       h("div", { class: "gkRow" }, [ico("palette"), h("span", null, ["Kleur van de iconen", h("small", { text: "Kleur = elk icoon zijn eigen kleur." })]),
         h("div", { class: "gkSeg" }, ICON_COLORS.map(function (pair) {
@@ -4443,7 +4464,7 @@ export function createGkHud(api) {
   }
 
   function syncSettings() {
-    const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
+    const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.gearRange, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
       store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthPacketLoss, data().healthDefaults]);
     if (ui.sig.settings === signature) return;
     ui.sig.settings = signature;
@@ -4457,6 +4478,8 @@ export function createGkHud(api) {
     if (typeof api.setLampLimit === "function") api.setLampLimit(lampLimitValue());
     if (typeof api.setRealLamps === "function") api.setRealLamps(realLampValue());
     if (typeof api.setFootIk === "function") api.setFootIk(footIkValue());
+    if (typeof api.setGearMerge === "function") api.setGearMerge(store.merge !== false);
+    if (typeof api.setGearRange === "function") api.setGearRange(gearRangeValue());
     if (typeof api.setCameraMode === "function") api.setCameraMode(data().cameraChoice ? (store.camera || null) : null);
     api.setMusic(store.music);
     api.setDebug(Boolean(store.debug && data().isAdmin), debugSlot);
@@ -5917,6 +5940,7 @@ export function createGkHud(api) {
       case "fullscreen": toggleFullscreen(); break;
       case "icosize": store.icoSize = id; save(); render(); break;
       case "pixels": store.pixels = Number(id) || 1; save(); render(); break;
+      case "merge": store.merge = id !== "off"; if (typeof api.setGearMerge === "function") api.setGearMerge(store.merge); save(); render(); break;
       case "camera": store.camera = id === "top-down" || id === "third-person" ? id : ""; save(); render(); break;
       case "icocolor": store.icoColor = id; save(); render(); break;
       case "respawn": api.run03("respawn", null, {}); break;
@@ -6476,6 +6500,13 @@ export function createGkHud(api) {
       store.feet = Math.max(0, Math.min(30, Math.round(Number(event.target.value) || 0)));
       event.target.nextElementSibling.textContent = store.feet ? store.feet + " m" : "Uit";
       if (typeof api.setFootIk === "function") api.setFootIk(store.feet);
+      save();
+      return;
+    }
+    if (event.target.matches("[data-gear-range]")) {
+      store.gearRange = Math.max(0, Math.min(200, Math.round(Number(event.target.value) || 0)));
+      event.target.nextElementSibling.textContent = store.gearRange ? store.gearRange + " m" : "Altijd";
+      if (typeof api.setGearRange === "function") api.setGearRange(store.gearRange);
       save();
       return;
     }

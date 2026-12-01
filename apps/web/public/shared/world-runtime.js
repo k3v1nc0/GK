@@ -39,6 +39,7 @@ import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=2026
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
 import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, wearOnBody } from "./equipment-attach.js?v=20261201-u4";
+import { mergeCharacter, releaseMergedMesh, unmergeCharacter } from "./character-merge.js?v=20261201-u5";
 export {
   effectiveGroundBounds,
   effectiveWorldGroundBounds,
@@ -276,6 +277,8 @@ function disposeObject(object, options = {}) {
   const disposeMaterials = options.disposeMaterials !== false;
   const disposedTextures = new Set();
   object.traverse(function (child) {
+    // U5: een samengevoegd character deelt zijn vorm met andere spelers en zijn materialen met de cache.
+    if (child?.userData?.gkMergedMesh === true) { releaseMergedMesh(child); return; }
     const sharedRuntimeResources = child?.userData?.runtimeResourcesShared === true;
     if (disposeGeometry && !sharedRuntimeResources && child.geometry) child.geometry.dispose();
     if (disposeMaterials && !sharedRuntimeResources && child.material) {
@@ -8955,7 +8958,7 @@ function resolveChunkDebugCenter(policy) {
     frameTiming.shouldAnimateSurfaces = shouldAnimateSurfaces;
     let sectionStart = performance.now();
     if (shouldAnimateModels) {
-      if (mode === "game") pickFootIk(time);
+      if (mode === "game") { pickFootIk(time); updateGearDistance(time); }
       for (const record of animationMixers.values()) {
         const root = record.root;
         if (root?.visible === false || root?.parent?.visible === false) continue;
@@ -10301,8 +10304,64 @@ function resolveChunkDebugCenter(policy) {
     else tuneMetalIn(target);
   }
 
+  // U5 (Kevin 1-12): zuinig met 20 spelers in volle uitrusting. Na aantrekken voegen we lijf + harnas van een speler
+  // samen tot 1 vorm op 1 skelet (character-merge.js); stukken met hetzelfde plaatje = 1 tekenbeurt. Omkleden = eerst
+  // los, dan opnieuw. Spelers verder dan gearMerge.range: geen wapen in de hand en geen schaduw (Instellingen > Spelbeeld).
+  const gearMerge = { on: true, range: 40, pending: new Set(), timer: 0, checkedAt: -Infinity };
+  function scheduleMerge(clone) {
+    if (!clone || mode !== "game") return;
+    gearMerge.pending.add(clone);
+    if (!gearMerge.timer) gearMerge.timer = window.setTimeout(flushMerges, 40);
+  }
+  function flushMerges() {
+    gearMerge.timer = 0;
+    const clones = Array.from(gearMerge.pending);
+    gearMerge.pending.clear();
+    for (const clone of clones) {
+      if (!clone.parent || clone.userData?.runtimeAlive === false) continue;
+      if (gearMerge.on) mergeCharacter(THREE, clone);
+      else unmergeCharacter(clone);
+    }
+    gearMerge.checkedAt = -Infinity;
+    requestRender("gear-merge");
+  }
+  function playerClones() {
+    const list = [];
+    if (player.root?.userData?.gkModelClone) list.push(player.root.userData.gkModelClone);
+    for (const record of remotePlayers.values()) if (record.root?.userData?.gkModelClone) list.push(record.root.userData.gkModelClone);
+    return list;
+  }
+  function setGearMerge(on) {
+    const next = on !== false;
+    if (next === gearMerge.on) return;
+    gearMerge.on = next;
+    for (const clone of playerClones()) scheduleMerge(clone);
+  }
+  function setGearRange(value) {
+    gearMerge.range = clamp(Math.round(num(value, 40)), 0, 200);
+    gearMerge.checkedAt = -Infinity;
+  }
+  // 2x per seconde: andere spelers ver weg = wapen weg en geen schaduw; dichtbij = weer zoals het was.
+  function updateGearDistance(time) {
+    if (time - gearMerge.checkedAt < 500) return;
+    gearMerge.checkedAt = time;
+    const center = player.root ? player.root.position : camera.position;
+    for (const record of remotePlayers.values()) {
+      const clone = record.root?.userData?.gkModelClone;
+      if (!clone) continue;
+      const at = record.root.position;
+      const far = gearMerge.range > 0 && Math.hypot(at.x - center.x, at.z - center.z) > gearMerge.range;
+      for (const attach of record.gearState?.attaches || []) if (!attach.wear && attach.level) attach.level.visible = !far;
+      clone.traverse(function (child) {
+        if (!child.isMesh || (child.userData?.gkGear && !child.userData?.gkWear)) return;
+        child.castShadow = !far;
+      });
+    }
+  }
+
   function releaseGear(state) {
     if (!state) return;
+    if (state.clone) unmergeCharacter(state.clone);
     state.alive = false;
     for (const attach of state.attaches) {
       if (attach.wear) { takeOffBody(attach); continue; }
@@ -10317,7 +10376,8 @@ function resolveChunkDebugCenter(policy) {
     if (current && current.clone === clone && current.sig === sig) return current;
     releaseGear(current);
     const applied = { clone, sig, attaches: [], alive: Boolean(clone && clone.parent && entries.length) };
-    if (!applied.alive) return applied;
+    if (!applied.alive) { if (clone && clone.parent) scheduleMerge(clone); return applied; }
+    scheduleMerge(clone);
     for (const entry of entries) {
       const asset = assetById(world, entry.assetId);
       const record = asset?.sourcePath ? ensureModelRecord(asset, world) : null;
@@ -10325,9 +10385,12 @@ function resolveChunkDebugCenter(policy) {
       const hang = function (gltf) {
         if (!applied.alive || !gltf?.scene) return;
         if (entry.wear || entry.pointKey === WEAR_POINT) {
+          // U5: eerst los (verbergen kijkt naar wat zichtbaar is), daarna opnieuw samenvoegen.
+          unmergeCharacter(clone);
           const worn = wearOnBody(THREE, clone, gltf.scene, entry.hides || [], castShadow === true);
           if (entry.tint) tintGear(worn.meshes, entry.tint);
           applied.attaches.push(worn);
+          scheduleMerge(clone);
           requestRender("player-gear");
           if (clone === player.root?.userData?.gkModelClone) schedulePlayerPortrait();
           return;
@@ -22676,6 +22739,8 @@ function resolveChunkDebugCenter(policy) {
     for (const url of lookPortraits.values()) URL.revokeObjectURL(url);
     lookPortraits.clear();
     metalMaterials.clear();
+    window.clearTimeout(gearMerge.timer);
+    gearMerge.pending.clear();
     for (const material of gearTintCache.values()) material.dispose();
     gearTintCache.clear();
     rejectFrameProfileWaiters(new Error("runtime destroyed"));
@@ -23280,6 +23345,8 @@ function resolveChunkDebugCenter(policy) {
     setPlayerPixelRatio: setPlayerPixelRatio,
     setLampLimit: setLampLimit,
     setFootIkRange: setFootIkRange,
+    setGearMerge: setGearMerge,
+    setGearRange: setGearRange,
     lookPortrait: lookPortrait,
     setRealLampCount: setRealLampCount,
     getPlayerState: getPlayerState,
