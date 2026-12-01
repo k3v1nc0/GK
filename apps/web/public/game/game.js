@@ -8,7 +8,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
-import { createGkHud } from "./hud/gk-hud.js?v=20261201-team";
+import { createGkHud } from "./hud/gk-hud.js?v=20261201-mobiel";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -14509,7 +14509,10 @@ function handleGamePointerDown(event, source = "pointer") {
   const pickedNode03Target = state.runtime && typeof state.runtime.pickRuntimeTargetAt === "function"
     ? state.runtime.pickRuntimeTargetAt(event.clientX, event.clientY)
     : null;
-  if (pickedNode03Target?.instanceId && pickedNode03Target?.action) {
+  // Kevin 1-12 (mobiel): tikken of vasthouden op de vijand waar je al tegen vecht = weglopen, niet nog eens aanvallen.
+  // Een grote vijand naast je bedekt veel van het scherm; zo kun je toch van hem weg lopen.
+  const fightingPicked = event.pointerType === "touch" && Boolean(pickedNode03Target?.instanceId) && String(pickedNode03Target.instanceId) === String(state.node03.autoAttack.targetId || "");
+  if (pickedNode03Target?.instanceId && pickedNode03Target?.action && !fightingPicked) {
     activateRuntimeTarget(pickedNode03Target);
     return;
   }

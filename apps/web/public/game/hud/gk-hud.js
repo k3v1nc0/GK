@@ -1676,7 +1676,7 @@ export function createGkHud(api) {
     const bagVisible = visibleButtons.includes(bagAct);
     if (root.dataset.orient === "port" && visibleButtons.length >= 3) {
       const verticalWidth = Math.max(...visibleButtons.map(function (button) { return button.offsetWidth * zoom; }));
-      const verticalHeight = visibleButtons.reduce(function (sum, button) { return sum + button.offsetHeight * zoom; }, 0) + (visibleButtons.length - 1) * 8 * zoom;
+      const verticalHeight = visibleButtons.reduce(function (sum, button) { return sum + button.offsetHeight * zoom; }, 0) + (visibleButtons.length - 1) * 8 * zoom + (bagVisible ? 14 * zoom : 0);
       const verticalRoom = Math.max(0, area.bottom - edge - topLimitForWidth(verticalWidth));
       compact = verticalHeight > verticalRoom;
     }
@@ -5724,6 +5724,7 @@ export function createGkHud(api) {
     const el = event.target && typeof event.target.closest === "function" ? event.target.closest("[data-act]") : null;
     if (!el || !root.contains(el) || el.disabled) return;
     if (ui.dragJustEnded) { ui.dragJustEnded = false; return; }
+    if (ui.pressedAct?.el === el && performance.now() - ui.pressedAct.at < 5000) { ui.pressedAct = null; return; }
     const act = el.dataset.act;
     const id = el.dataset.id || "";
     const key = el.dataset.key || "";
@@ -6303,7 +6304,24 @@ export function createGkHud(api) {
     if (kind === "give") return giveTarget();
     return "";
   }
+  // Kevin 1-12 (mobiel): aanvalsknoppen werken meteen bij aanraken, ook terwijl je andere duim de joystick of het
+  // lopen vasthoudt (een tik met een tweede vinger geeft op een telefoon vaak geen klik). De klik daarna telt niet nog eens.
+  const PRESS_ACTS = {
+    attack: function () { attack(); },
+    skill: function (el) { useSlot(Number(el.dataset.id || 0)); },
+    do: function () { interact(); }
+  };
+  function pressAction(event) {
+    if (!event.pointerType || event.pointerType === "mouse") return false;
+    const el = event.target && typeof event.target.closest === "function" ? event.target.closest(".gkActions [data-act]") : null;
+    if (!el || !root.contains(el) || el.disabled || !PRESS_ACTS[el.dataset.act]) return false;
+    event.preventDefault();
+    ui.pressedAct = { el, at: performance.now() };
+    PRESS_ACTS[el.dataset.act](el);
+    return true;
+  }
   function onPointerDown(event) {
+    if (pressAction(event)) return;
     // MMO (3-11): naast het menu tikken = menu dicht; lang drukken op een teamlid = menu.
     if (event.target === menuShade) { event.preventDefault(); closeMenu(); return; }
     const mateEl = event.target && typeof event.target.closest === "function" ? event.target.closest("[data-mate]") : null;
