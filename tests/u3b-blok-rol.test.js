@@ -86,3 +86,12 @@ test("server: berichten player:block/roll, looptik gebruikt rol/verdoofd/blok; g
   assert.match(hud, /"data-act": "block", title: "Blokken: vasthouden \(Q\)"/);
   assert.match(hud, /roll: function \(\) \{ if \(typeof api\.roll === "function"\) api\.roll\(\); \},/);
 });
+
+test("protocol: server laat player:block en player:roll toe (anders sloot hij de verbinding)", async () => {
+  const { validateClientMessage } = await import("../apps/web/public/shared/protocol-v1.js");
+  const check = (message) => validateClientMessage(JSON.stringify(message));
+  assert.equal(check({ type: "player:block", payload: { on: true } }).ok, true);
+  assert.equal(check({ type: "player:roll", payload: { dx: 0.6, dz: -0.8 } }).ok, true);
+  assert.equal(check({ type: "player:roll", payload: { dx: 5, dz: 0 } }).ok, false);
+  assert.equal(check({ type: "player:block", payload: {} }).ok, false);
+});

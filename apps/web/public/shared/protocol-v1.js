@@ -44,7 +44,10 @@ export const CLIENT_MESSAGE_TYPES = Object.freeze([
   "friend:accept",
   "friend:remove",
   // Kevin 16-11: "ik praat met deze NPC" (een NPC die loopt blijft dan staan, alleen zolang je praat).
-  "npc:talk"
+  "npc:talk",
+  // U3b (Kevin 1-12): blokken (aan/uit) en rollen (richting). Zonder deze regels sloot de server de verbinding.
+  "player:block",
+  "player:roll"
 ]);
 
 const CLIENT_TYPE_SET = new Set(CLIENT_MESSAGE_TYPES);
@@ -120,6 +123,13 @@ export function validateClientMessage(raw) {
   }
   if (message.type === "npc:talk" && (typeof message.payload?.npcId !== "string" || message.payload.npcId.length > 160)) {
     return { ok: false, code: CLOSE_CODES.BAD_MESSAGE, reason: "invalid_npc" };
+  }
+  if (message.type === "player:block" && typeof message.payload?.on !== "boolean") {
+    return { ok: false, code: CLOSE_CODES.BAD_MESSAGE, reason: "invalid_move" };
+  }
+  if (message.type === "player:roll" && (!isFiniteNumber(message.payload?.dx) || !isFiniteNumber(message.payload?.dz)
+    || Math.abs(message.payload.dx) > 1.01 || Math.abs(message.payload.dz) > 1.01)) {
+    return { ok: false, code: CLOSE_CODES.BAD_MESSAGE, reason: "invalid_move" };
   }
   return { ok: true, message };
 }
