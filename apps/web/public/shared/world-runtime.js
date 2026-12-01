@@ -4943,6 +4943,7 @@ export function createGkWorldRuntime(canvas, options = {}) {
   let onModelLoadTiming = options.onModelLoadTiming || function () {};
   // Kevin 1-12: portret linksboven (blob-URL van een klein plaatje van jouw character met uitrusting, rust-houding).
   let onPlayerPortrait = typeof options.onPlayerPortrait === "function" ? options.onPlayerPortrait : null;
+  const onLookPortrait = typeof options.onLookPortrait === "function" ? options.onLookPortrait : null;
   const onBeforeRenderFrame = typeof options.onBeforeRenderFrame === "function" ? options.onBeforeRenderFrame : function () {};
   let onRenderFrame = typeof options.onRenderFrame === "function" ? options.onRenderFrame : function () {};
   const loadErrors = [];
@@ -10356,13 +10357,12 @@ function resolveChunkDebugCenter(policy) {
     portraitTimer = window.setTimeout(capturePlayerPortrait, 400);
   }
   // Een eigen kloon uit de cache (lijf + uitrusting), los van het poppetje in de wereld. null = nog aan het laden.
-  function buildPortraitModel() {
-    const assetId = player.root?.userData?.gkModelAssetId;
+  function buildPortraitModel(assetId, entries) {
     const asset = assetId ? assetById(world, assetId) : null;
     const body = asset?.sourcePath ? ensureModelRecord(asset, world) : null;
     if (body?.status !== "ready" || !body.gltf?.scene) return null;
     const gear = [];
-    for (const entry of playerGear.entries) {
+    for (const entry of entries || []) {
       const gearAsset = assetById(world, entry.assetId);
       const record = gearAsset?.sourcePath ? ensureModelRecord(gearAsset, world) : null;
       if (record?.status === "loading") return null;
@@ -10380,8 +10380,54 @@ function resolveChunkDebugCenter(policy) {
   function capturePlayerPortrait() {
     portraitTimer = 0;
     if (mode !== "game" || !onPlayerPortrait || !renderer) return;
-    const built = buildPortraitModel();
-    if (!built) return;
+    const built = buildPortraitModel(player.root?.userData?.gkModelAssetId, playerGear.entries);
+    if (built) renderPortrait(built, function (url) { if (onPlayerPortrait) onPlayerPortrait(url); });
+  }
+
+  // Kevin 1-12: teamgenoten en bots linksboven ook zoals ze er nu uitzien (uiterlijk + uitrusting, Idle). Zelfde
+  // tekening als je eigen portret; 1 plaatje per uiterlijk+uitrusting (bots met dezelfde spullen delen er 1), om de
+  // beurt getekend en bewaard (max 40), dus het kost alleen iets als iemand iets anders aantrekt.
+  const lookPortraits = new Map();
+  const lookPortraitQueue = new Map();
+  let lookPortraitTimer = 0;
+  const LOOK_PORTRAIT_MAX = 40;
+  function lookPortrait(assetId, entries, sig) {
+    if (mode !== "game" || !assetId) return null;
+    const key = String(assetId) + "|" + String(sig || "");
+    const known = lookPortraits.get(key);
+    if (known) return known;
+    if (!lookPortraitQueue.has(key)) lookPortraitQueue.set(key, { assetId: String(assetId), entries: Array.isArray(entries) ? entries : [], tries: 0 });
+    if (!lookPortraitTimer) lookPortraitTimer = window.setTimeout(drawNextLookPortrait, 250);
+    return null;
+  }
+  function drawNextLookPortrait() {
+    lookPortraitTimer = 0;
+    if (disposed || !renderer) return;
+    const next = lookPortraitQueue.entries().next().value;
+    if (!next) return;
+    const [key, job] = next;
+    lookPortraitQueue.delete(key);
+    const built = buildPortraitModel(job.assetId, job.entries);
+    if (built) {
+      renderPortrait(built, function (url) {
+        lookPortraits.set(key, url);
+        if (lookPortraits.size > LOOK_PORTRAIT_MAX) {
+          const oldest = lookPortraits.keys().next().value;
+          const oldUrl = lookPortraits.get(oldest);
+          lookPortraits.delete(oldest);
+          window.setTimeout(function () { URL.revokeObjectURL(oldUrl); }, 2000);
+        }
+        if (onLookPortrait) onLookPortrait();
+      });
+    } else if (job.tries < 20) {
+      // Model of uitrusting nog aan het laden: straks nog een keer (achteraan de rij).
+      job.tries += 1;
+      lookPortraitQueue.set(key, job);
+    }
+    if (lookPortraitQueue.size) lookPortraitTimer = window.setTimeout(drawNextLookPortrait, built ? 120 : 500);
+  }
+
+  function renderPortrait(built, done) {
     const { model, clips } = built;
     let mixer = null;
     try {
@@ -10449,7 +10495,7 @@ function resolveChunkDebugCenter(policy) {
       out.width = PORTRAIT_SIZE;
       out.height = PORTRAIT_SIZE;
       out.getContext("2d").drawImage(kit.big, 0, 0, PORTRAIT_SIZE, PORTRAIT_SIZE);
-      out.toBlob(function (blob) { if (blob && onPlayerPortrait) onPlayerPortrait(URL.createObjectURL(blob)); }, "image/png");
+      out.toBlob(function (blob) { if (blob) done(URL.createObjectURL(blob)); }, "image/png");
     } catch (error) {
       console.warn("[GK] portret mislukt", error);
     } finally {
@@ -22597,6 +22643,9 @@ function resolveChunkDebugCenter(policy) {
     waterLayer.dispose();
     skyLayer.dispose();
     metalEnvTarget?.dispose();
+    window.clearTimeout(lookPortraitTimer);
+    for (const url of lookPortraits.values()) URL.revokeObjectURL(url);
+    lookPortraits.clear();
     metalMaterials.clear();
     rejectFrameProfileWaiters(new Error("runtime destroyed"));
     stopRenderLoop("destroy");
@@ -23200,6 +23249,7 @@ function resolveChunkDebugCenter(policy) {
     setPlayerPixelRatio: setPlayerPixelRatio,
     setLampLimit: setLampLimit,
     setFootIkRange: setFootIkRange,
+    lookPortrait: lookPortrait,
     setRealLampCount: setRealLampCount,
     getPlayerState: getPlayerState,
     getCameraGroundBasis: getCameraGroundBasis,

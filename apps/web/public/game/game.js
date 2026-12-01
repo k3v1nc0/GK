@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261201-metaal";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261201-team";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261130-u3";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
@@ -8,7 +8,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
-import { createGkHud } from "./hud/gk-hud.js?v=20261201-portret";
+import { createGkHud } from "./hud/gk-hud.js?v=20261201-team";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -12395,6 +12395,8 @@ function ensureRuntime(world) {
         gkPlayerPortrait = url;
         if (old) window.setTimeout(() => URL.revokeObjectURL(old), 2000);
       },
+      // Kevin 1-12: een portret van een teamgenoot/bot is klaar: HUD 1x opnieuw (de rij leest het plaatje zelf).
+      onLookPortrait: function () { if (gkHud) gkHud.render(); },
       // Eerst de vijanden/NPC's en HUD-indeling, dan de camera en het 3D-beeld.
       onBeforeRenderFrame: function ({ now }) {
         if (state.movementLoopActive) stepMovement(now);
@@ -15338,8 +15340,28 @@ function gkHudAsset(assetId) {
 // sourcePath blijft uitsluitend voor echte wereldtextures, audio en 3D-rendering.
 function gkHudAssetUrl(assetId, preferThumb) {
   const asset = gkHudAsset(assetId);
-  if (!asset) return null;
-  return asset.thumbnailPath || null;
+  if (!asset?.thumbnailPath) return null;
+  // Na "asset vervangen" blijft het pad gelijk: ?v= met de inhoud, anders toont de browser het oude plaatje.
+  const version = String(asset.sha256 || "").slice(0, 12);
+  return asset.thumbnailPath + (version ? "?v=" + version : "");
+}
+
+// Kevin 1-12: teamgenoot of bot linksboven zoals hij er nu uitziet (uiterlijk + uitrusting) in plaats van de
+// T-pose uit de bibliotheek. Staat hij in de buurt, dan weten we zijn uitrusting; anders het laatste plaatje,
+// of zijn uiterlijk zonder uitrusting. null = nog niet getekend (dan de thumbnail).
+const gkMatePortraits = new Map();
+function gkMatePortrait(mate) {
+  if (!mate?.id || typeof state.runtime?.lookPortrait !== "function") return null;
+  const entry = state.remote.players.get(mate.id) || null;
+  let url = null;
+  if (entry?.gear) {
+    syncRemoteGear(entry);
+    const base = state.gameWorld?.player?.defaultModelAssetId !== undefined ? state.gameWorld.player.defaultModelAssetId : state.gameWorld?.player?.modelAssetId;
+    url = state.runtime.lookPortrait(entry.modelAssetId || base || mate.modelAssetId, entry.gear.entries, entry.gear.sig);
+  }
+  if (url) gkMatePortraits.set(mate.id, url);
+  else url = gkMatePortraits.get(mate.id) || (mate.modelAssetId ? state.runtime.lookPortrait(mate.modelAssetId, [], "") : null);
+  return url;
 }
 
 function gkHudModules() {
@@ -15450,6 +15472,7 @@ function ensureGkHud() {
     },
     assetUrl: gkHudAssetUrl,
     playerPortrait: function () { return gkPlayerPortrait; },
+    matePortrait: gkMatePortrait,
     npcFaceUrl: function (targetRef) {
       const npcId = String(targetRef || "").replace(/^target\.npc\./, "");
       const entity = (state.gameWorld?.entities || []).find(function (candidate) { return candidate && candidate.id === "npc_entity." + npcId; });

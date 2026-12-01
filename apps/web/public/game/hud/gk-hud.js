@@ -1067,7 +1067,8 @@ export function createGkHud(api) {
     const party = d.party || null;
     const mates = partyMates();
     if (ui.healTarget && !mates.some(function (mate) { return mate.id === ui.healTarget && mate.online; })) ui.healTarget = "";
-    const signature = JSON.stringify([party?.partyId, party?.leaderId, d.selfId, party?.maxMembers, party?.members?.length, mates, ui.healTarget, store.partyFold, Boolean(d.s03?.healSpell)]);
+    const faces = mates.map(mateFace);
+    const signature = JSON.stringify([party?.partyId, party?.leaderId, d.selfId, party?.maxMembers, party?.members?.length, mates, faces, ui.healTarget, store.partyFold, Boolean(d.s03?.healSpell)]);
     if (ui.sig.party === signature) return;
     ui.sig.party = signature;
     const show = Boolean(party) && mates.length > 0;
@@ -1085,9 +1086,13 @@ export function createGkHud(api) {
     partyBox.replaceChildren(head, ...rows);
     ui.farAt = 0;
   }
+  // Kevin 1-12: zoals de teamgenoot er nu uitziet (uitrusting, Idle); anders de thumbnail uit de bibliotheek.
+  function mateFace(mate) {
+    return (typeof api.matePortrait === "function" && api.matePortrait(mate)) || api.assetUrl(mate.modelAssetId, true);
+  }
   function mateRow(mate, compact, canHeal) {
     const dead = mate.online && num(mate.hpMax) > 0 && num(mate.hp) <= 0;
-    const url = api.assetUrl(mate.modelAssetId, true);
+    const url = mateFace(mate);
     const face = h("span", { class: "gkMateFace" }, [url ? h("img", { src: url, alt: "", draggable: "false" }) : ico("person"),
       dead ? h("i", { class: "gkMateDead" }, [ico("tombstone")]) : null, h("em", { text: String(mate.level || 1) })]);
     const nameLine = h("span", { class: "gkMateName" }, [mate.leader ? ico("crown") : null, h("span", { text: mate.name || "Speler" }),
