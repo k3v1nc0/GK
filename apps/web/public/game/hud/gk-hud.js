@@ -974,7 +974,7 @@ export function createGkHud(api) {
     // De questregel boven de chatfeed toont het eerste doel dat nog open staat.
     const objective = (step?.objectives || []).find(function (entry) { return !entry.complete && entry.needed !== false; }) || (step?.objectives || [])[0] || null;
     const questText = quest ? (step?.instruction || step?.displayName || quest.displayName) : "";
-    const portraitUrl = api.assetUrl(d.player?.modelAssetId, true);
+    const portraitUrl = (typeof api.playerPortrait === "function" && api.playerPortrait()) || api.assetUrl(d.player?.modelAssetId, true);
     const signature = JSON.stringify([d.player?.displayName, d.player?.className, portraitUrl, progression.level, progression.progressPercent, progression.xp, progression.currentLevelXp, progression.nextLevelXp, progression.maxLevel,
       health.cur, health.max, mana.cur, mana.max, questText, objective?.currentValue, objective?.requiredValue, step?.complete, has("hud_bar"), has("xp_hud"),
       step?.timer ? [step.timer.stopped, step.timer.paused, Math.round(clockDeadline(step.timer) / 1000)] : null, quest?.startMode, focusEvent?.questId, focusState?.key, focusState?.active]);
@@ -3270,7 +3270,7 @@ export function createGkHud(api) {
         h("span", { class: "gkSlotName", text: slot.displayName })
       ]);
     };
-    const portraitUrl = api.assetUrl(d.player?.modelAssetId, true);
+    const portraitUrl = (typeof api.playerPortrait === "function" && api.playerPortrait()) || api.assetUrl(d.player?.modelAssetId, true);
     const bonus = { attack: 0, armor: 0 };
     for (const row of worn.values()) {
       const def = catalogItem(row.itemId) || {};

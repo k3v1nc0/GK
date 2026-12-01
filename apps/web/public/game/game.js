@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261130-u2c";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261201-portret";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261130-u3";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
@@ -8,7 +8,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
-import { createGkHud } from "./hud/gk-hud.js?v=20261130-u2c";
+import { createGkHud } from "./hud/gk-hud.js?v=20261201-portret";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -43,6 +43,7 @@ let gkHudPixels = 1; // Instellingen > Scherpte (0.7 / 1 / 1.5 / 2)
 let gkHudLamps = 0; // Instellingen > Lampen tegelijk (0 = alle)
 let gkHudRealLamps = 3; // Instellingen > Echte lampen (0-4)
 let gkHudFeet = 15; // Instellingen > Voeten op de grond (meter, 0 = uit)
+let gkPlayerPortrait = null; // Kevin 1-12: plaatje van je character met uitrusting (portret linksboven)
 const gkHudDebug = { on: false, slot: null };
 const gkHudCache = { assets: null, assetMap: new Map(), modulesSource: null, modules: null, targetsAt: 0, targets: [] };
 
@@ -12388,6 +12389,12 @@ function ensureRuntime(world) {
       hudPanelAdapter: createRuntimeHudPanelAdapter(),
       externalPlayerAuthority: true,
       localPlayerDisplayName: state.player?.displayName || state.player?.id || "",
+      // Kevin 1-12: portret linksboven opnieuw na inladen en na omkleden (het oude plaatje gaat weg).
+      onPlayerPortrait: function (url) {
+        const old = gkPlayerPortrait;
+        gkPlayerPortrait = url;
+        if (old) window.setTimeout(() => URL.revokeObjectURL(old), 2000);
+      },
       // Eerst de vijanden/NPC's en HUD-indeling, dan de camera en het 3D-beeld.
       onBeforeRenderFrame: function ({ now }) {
         if (state.movementLoopActive) stepMovement(now);
@@ -15442,6 +15449,7 @@ function ensureGkHud() {
       };
     },
     assetUrl: gkHudAssetUrl,
+    playerPortrait: function () { return gkPlayerPortrait; },
     npcFaceUrl: function (targetRef) {
       const npcId = String(targetRef || "").replace(/^target\.npc\./, "");
       const entity = (state.gameWorld?.entities || []).find(function (candidate) { return candidate && candidate.id === "npc_entity." + npcId; });

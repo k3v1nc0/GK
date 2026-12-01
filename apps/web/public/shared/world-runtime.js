@@ -4940,6 +4940,8 @@ export function createGkWorldRuntime(canvas, options = {}) {
   let onTransformEnd = options.onTransformEnd || function () {};
   let onTransformChange = options.onTransformChange || function () {};
   let onModelLoadTiming = options.onModelLoadTiming || function () {};
+  // Kevin 1-12: portret linksboven (blob-URL van een klein plaatje van jouw character met uitrusting, rust-houding).
+  let onPlayerPortrait = typeof options.onPlayerPortrait === "function" ? options.onPlayerPortrait : null;
   const onBeforeRenderFrame = typeof options.onBeforeRenderFrame === "function" ? options.onBeforeRenderFrame : function () {};
   let onRenderFrame = typeof options.onRenderFrame === "function" ? options.onRenderFrame : function () {};
   const loadErrors = [];
@@ -10303,6 +10305,7 @@ function resolveChunkDebugCenter(policy) {
         if (entry.wear || entry.pointKey === WEAR_POINT) {
           applied.attaches.push(wearOnBody(THREE, clone, gltf.scene, entry.hides || [], castShadow === true));
           requestRender("player-gear");
+          if (clone === player.root?.userData?.gkModelClone) schedulePlayerPortrait();
           return;
         }
         const model = SkeletonUtils.clone(gltf.scene);
@@ -10321,6 +10324,7 @@ function resolveChunkDebugCenter(policy) {
         if (entry.light) attach.lamp = addHandLamp(attach, entry.light, castShadow === true, clone);
         applied.attaches.push(attach);
         requestRender("player-gear");
+        if (clone === player.root?.userData?.gkModelClone) schedulePlayerPortrait();
       };
       if (record.status === "ready") hang(record.gltf);
       else if (record.status === "loading") record.waiters.push(hang);
@@ -10335,6 +10339,123 @@ function resolveChunkDebugCenter(policy) {
 
   function applyPlayerGear() {
     playerGearApplied = hangGear(playerGearApplied, player.root?.userData?.gkModelClone || null, playerGear.entries, playerGear.sig, true);
+    schedulePlayerPortrait();
+  }
+
+  // Kevin 1-12: het portret linksboven = jouw character zoals hij er nu uitziet (met uitrusting), in de rust-houding in
+  // plaats van de T-pose van de bibliotheek. We tekenen 1 klein plaatje als je model of je uitrusting verandert (los,
+  // niet in de wereld, niet elk frame), dus het kost bijna niets.
+  let portraitTimer = 0;
+  let portraitKit = null;
+  const PORTRAIT_RENDER = 512;
+  const PORTRAIT_SIZE = 256;
+  function schedulePlayerPortrait() {
+    if (mode !== "game" || !onPlayerPortrait) return;
+    window.clearTimeout(portraitTimer);
+    portraitTimer = window.setTimeout(capturePlayerPortrait, 400);
+  }
+  // Een eigen kloon uit de cache (lijf + uitrusting), los van het poppetje in de wereld. null = nog aan het laden.
+  function buildPortraitModel() {
+    const assetId = player.root?.userData?.gkModelAssetId;
+    const asset = assetId ? assetById(world, assetId) : null;
+    const body = asset?.sourcePath ? ensureModelRecord(asset, world) : null;
+    if (body?.status !== "ready" || !body.gltf?.scene) return null;
+    const gear = [];
+    for (const entry of playerGear.entries) {
+      const gearAsset = assetById(world, entry.assetId);
+      const record = gearAsset?.sourcePath ? ensureModelRecord(gearAsset, world) : null;
+      if (record?.status === "loading") return null;
+      if (record?.status === "ready" && record.gltf?.scene) gear.push({ entry, gltf: record.gltf });
+    }
+    const model = SkeletonUtils.clone(body.gltf.scene);
+    for (const { entry, gltf } of gear) {
+      if (entry.wear || entry.pointKey === WEAR_POINT) { wearOnBody(THREE, model, gltf.scene, entry.hides || [], false); continue; }
+      const bone = findAttachBone(model, entry.pointKey, entry.boneName || "") || model;
+      attachToBone(THREE, model, bone, SkeletonUtils.clone(gltf.scene), entry.point, entry.item);
+    }
+    const clips = Array.isArray(body.gltf.animations) ? body.gltf.animations : [];
+    return { model, clips, metadata: asset.metadata || {} };
+  }
+  function capturePlayerPortrait() {
+    portraitTimer = 0;
+    if (mode !== "game" || !onPlayerPortrait || !renderer) return;
+    const built = buildPortraitModel();
+    if (!built) return;
+    const { model, clips } = built;
+    let mixer = null;
+    try {
+      // Rust-houding: de Idle van dit uiterlijk (zelfde keuze als in de game).
+      const idleName = clips.length ? resolveClipNameForState(player.root, clips, "idle", built.metadata) : null;
+      const idle = idleName ? clips.find(function (clip) { return clip.name === idleName; }) : null;
+      if (idle) {
+        mixer = new THREE.AnimationMixer(model);
+        mixer.clipAction(idle).play();
+        mixer.setTime(Math.min(0.4, num(idle.duration, 0) * 0.25));
+      }
+      model.updateMatrixWorld(true);
+      // Hoogte: tot net boven het hoofd (met helm), anders de omvang van het model.
+      let top = 0;
+      const at = new THREE.Vector3();
+      model.traverse(function (child) {
+        if (!child.isBone) return;
+        if (boneNameMatches(child.name, "HeadTop_End")) top = Math.max(top, child.getWorldPosition(at).y + 0.06);
+        else if (boneNameMatches(child.name, "Head")) top = Math.max(top, child.getWorldPosition(at).y * 1.15);
+      });
+      if (!(top > 0.2)) {
+        const box = new THREE.Box3().setFromObject(model);
+        top = box.max.y > 0.2 ? box.max.y : 1.8;
+      }
+      if (!portraitKit) {
+        const kitScene = new THREE.Scene();
+        kitScene.add(new THREE.HemisphereLight(0xffffff, 0x3a3f4a, 1.3));
+        const sun = new THREE.DirectionalLight(0xffffff, 2);
+        sun.position.set(1.5, 3, 4);
+        kitScene.add(sun);
+        const target = new THREE.WebGLRenderTarget(PORTRAIT_RENDER, PORTRAIT_RENDER);
+        target.texture.colorSpace = THREE.SRGBColorSpace;
+        portraitKit = { scene: kitScene, camera: new THREE.PerspectiveCamera(20, 1, 0.05, 100), target,
+          pixels: new Uint8Array(PORTRAIT_RENDER * PORTRAIT_RENDER * 4), big: document.createElement("canvas") };
+      }
+      const kit = portraitKit;
+      const half = top / 2 * 1.08;
+      const dist = half / Math.tan(THREE.MathUtils.degToRad(10));
+      kit.camera.position.set(Math.sin(0.44) * dist, top * 0.5, Math.cos(0.44) * dist);
+      kit.camera.lookAt(0, top * 0.5, 0);
+      kit.camera.updateMatrixWorld(true);
+      kit.scene.add(model);
+      const previousTarget = renderer.getRenderTarget();
+      const previousColor = renderer.getClearColor(new THREE.Color());
+      const previousAlpha = renderer.getClearAlpha();
+      const previousShadowUpdate = renderer.shadowMap.needsUpdate;
+      renderer.setRenderTarget(kit.target);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear(true, true, true);
+      renderer.render(kit.scene, kit.camera);
+      renderer.readRenderTargetPixels(kit.target, 0, 0, PORTRAIT_RENDER, PORTRAIT_RENDER, kit.pixels);
+      renderer.setRenderTarget(previousTarget);
+      renderer.setClearColor(previousColor, previousAlpha);
+      renderer.shadowMap.needsUpdate = previousShadowUpdate;
+      kit.scene.remove(model);
+      // Pixels staan ondersteboven; groot tekenen en verkleind opslaan (zachte randen).
+      const size = PORTRAIT_RENDER;
+      kit.big.width = size;
+      kit.big.height = size;
+      const bigContext = kit.big.getContext("2d");
+      const image = bigContext.createImageData(size, size);
+      for (let row = 0; row < size; row += 1) image.data.set(kit.pixels.subarray((size - 1 - row) * size * 4, (size - row) * size * 4), row * size * 4);
+      bigContext.putImageData(image, 0, 0);
+      const out = document.createElement("canvas");
+      out.width = PORTRAIT_SIZE;
+      out.height = PORTRAIT_SIZE;
+      out.getContext("2d").drawImage(kit.big, 0, 0, PORTRAIT_SIZE, PORTRAIT_SIZE);
+      out.toBlob(function (blob) { if (blob && onPlayerPortrait) onPlayerPortrait(URL.createObjectURL(blob)); }, "image/png");
+    } catch (error) {
+      console.warn("[GK] portret mislukt", error);
+    } finally {
+      if (mixer) { mixer.stopAllAction(); mixer.uncacheRoot(model); }
+      // Alleen de botten-textures van deze kloon opruimen; geometrie en materiaal horen bij de cache.
+      model.traverse(function (child) { if (child.isSkinnedMesh) child.skeleton?.dispose(); });
+    }
   }
 
   function setPlayerGear(entries) {
@@ -18287,6 +18408,7 @@ function resolveChunkDebugCenter(policy) {
     root.scale.set(scale, scale, scale);
     player.root = root;
     player.animationState = "idle";
+    root.userData.gkModelAssetId = def.modelAssetId || null;
     content.add(root);
     runtimeStats.sceneObjects += 1;
     const modelAsset = assetById(worldData, def.modelAssetId);
