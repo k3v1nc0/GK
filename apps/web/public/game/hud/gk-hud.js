@@ -104,6 +104,8 @@ const DEFAULTS = { panel: null, tab: "bag", filter: "all", scroll: {}, item: nul
   // U5 (1-12): lijf + harnas samenvoegen (aan/uit om te vergelijken) en wapens/schaduw van anderen tot zoveel meter (0 = altijd).
   merge: true,
   gearRange: 40,
+  // U5c (Kevin 2-12): anderen een schaduwvlekje (alle vlekjes samen 1 draw) of hun echte schaduw.
+  blobs: true,
   // Kevin 2-12: schaduw alleen tot zoveel meter (0 = geen schaduw). Grootste winst in draws en tris.
   shadow: 20,
   // Kevin 2-12: bomen en objecten per soort in 1 bundel, tot zoveel meter (0 = alles, zoals vroeger per vak).
@@ -4124,10 +4126,15 @@ export function createGkHud(api) {
         treeRangeControl()]),
       h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Schaduw tot", h("small", { text: "Alleen wat zo dichtbij staat werpt schaduw (bomen, characters). Kleiner is veel lichter voor de computer en de schaduw wordt scherper. 0 = geen schaduw." })]),
         shadowRangeControl()]),
-      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Uitrusting samenvoegen", h("small", { text: "Lijf en harnas van een speler worden 1 geheel: veel lichter met veel spelers. Zet even uit om het verschil in FPS te zien (Draw in het meet-paneel)." })]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Uitrusting samenvoegen", h("small", { text: "Lijf en harnas van een speler worden 1 geheel met 1 plaatje (1 tekenbeurt per speler), en wapens van anderen worden per soort in 1 keer getekend. Zet even uit om het verschil te zien (Draw in het meet-paneel)." })]),
         h("div", { class: "gkSeg" }, [
           h("button", { type: "button", class: store.merge !== false ? "gkOn" : null, "data-act": "merge", "data-id": "on" }, ["Aan"]),
           h("button", { type: "button", class: store.merge === false ? "gkOn" : null, "data-act": "merge", "data-id": "off" }, ["Uit"])
+        ])]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Schaduw van anderen", h("small", { text: "Vlekje = een zachte vlek onder andere spelers, NPC's en vijanden; alle vlekjes samen kosten 1 tekenbeurt. Echt = hun echte schaduw (zwaar met veel spelers). Jij houdt altijd je echte schaduw." })]),
+        h("div", { class: "gkSeg" }, [
+          h("button", { type: "button", class: store.blobs !== false ? "gkOn" : null, "data-act": "blobs", "data-id": "on" }, ["Vlekje"]),
+          h("button", { type: "button", class: store.blobs === false ? "gkOn" : null, "data-act": "blobs", "data-id": "off" }, ["Echt"])
         ])]),
       h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Wapens van anderen tot", h("small", { text: "Verder weg zie je andere spelers zonder wapen en zonder schaduw. Lager is lichter voor de computer. 0 = altijd." })]),
         gearRangeControl()]),
@@ -4492,7 +4499,7 @@ export function createGkHud(api) {
   }
 
   function syncSettings() {
-    const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.gearRange, store.shadow, store.trees, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
+    const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.blobs, store.gearRange, store.shadow, store.trees, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
       store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthPacketLoss, data().healthDefaults]);
     if (ui.sig.settings === signature) return;
     ui.sig.settings = signature;
@@ -4507,6 +4514,7 @@ export function createGkHud(api) {
     if (typeof api.setRealLamps === "function") api.setRealLamps(realLampValue());
     if (typeof api.setFootIk === "function") api.setFootIk(footIkValue());
     if (typeof api.setGearMerge === "function") api.setGearMerge(store.merge !== false);
+    if (typeof api.setBlobShadows === "function") api.setBlobShadows(store.blobs !== false);
     if (typeof api.setGearRange === "function") api.setGearRange(gearRangeValue());
     if (typeof api.setShadowRange === "function") api.setShadowRange(shadowRangeValue());
     if (typeof api.setTreeRange === "function") api.setTreeRange(treeRangeValue());
@@ -5971,6 +5979,7 @@ export function createGkHud(api) {
       case "icosize": store.icoSize = id; save(); render(); break;
       case "pixels": store.pixels = Number(id) || 1; save(); render(); break;
       case "merge": store.merge = id !== "off"; if (typeof api.setGearMerge === "function") api.setGearMerge(store.merge); save(); render(); break;
+      case "blobs": store.blobs = id !== "off"; if (typeof api.setBlobShadows === "function") api.setBlobShadows(store.blobs); save(); render(); break;
       case "camera": store.camera = id === "top-down" || id === "third-person" ? id : ""; save(); render(); break;
       case "icocolor": store.icoColor = id; save(); render(); break;
       case "respawn": api.run03("respawn", null, {}); break;

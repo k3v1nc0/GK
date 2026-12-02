@@ -222,7 +222,7 @@ export function createTerrainLayer(options = {}) {
   let triBudget = TERRAIN_TRI_BUDGET;
   let chunkBudget = TERRAIN_CHUNK_TRI_BUDGET;
   const GAME_VIEW_RADIUS = 4;
-  const viewRadius = mode === "game" ? GAME_VIEW_RADIUS : 6;
+  let viewRadius = mode === "game" ? GAME_VIEW_RADIUS : 6;
   const nearRadius = 1;
   let cursor = null;
   // Verf: in de game alleen dichtbij de echte texturen, in de editor overal (daar teken je).
@@ -270,9 +270,146 @@ export function createTerrainLayer(options = {}) {
     };
   }
 
+  // Kevin 2-12 (onder 60 draws): verre vakken zonder verf delen 1 materiaal. Die tekenen we per blok van 3x3 vakken
+  // in 1 keer (land 23-26 tekenbeurten → ±8). Dichtbij en geverfde vakken blijven los. De losse vakken blijven bestaan
+  // (aanklikken, hoogte), alleen onzichtbaar zolang hun blok staat. Hooguit 1 blok per frame opnieuw (geen haper).
+  const TERRAIN_BLOCK = 3;
+  const blocks = new Map();
+  let blocksDirty = true;
+
+  function blockable(record) {
+    return mode === "game" && !bakeAll && record.lod === 1 && !paint.chunks.has(record.key) && !(heavyTint && record.nearTris > chunkBudget);
+  }
+
+  function disposeBlock(key) {
+    const block = blocks.get(key);
+    if (!block) return;
+    if (block.mesh.parent) block.mesh.parent.remove(block.mesh);
+    block.mesh.geometry.dispose();
+    disposeCustom(block);
+    blocks.delete(key);
+  }
+
+  function buildBlock(key, list, sig) {
+    let vertexTotal = 0;
+    let indexTotal = 0;
+    for (const record of list) {
+      vertexTotal += record.mesh.geometry.attributes.position.count;
+      indexTotal += record.mesh.geometry.index.count;
+    }
+    const origin = list[0].mesh.position;
+    const position = new Float32Array(vertexTotal * 3);
+    const normal = new Float32Array(vertexTotal * 3);
+    const uv = new Float32Array(vertexTotal * 2);
+    const index = vertexTotal > 65535 ? new Uint32Array(indexTotal) : new Uint16Array(indexTotal);
+    let v = 0;
+    let i = 0;
+    for (const record of list) {
+      const geometry = record.mesh.geometry;
+      const count = geometry.attributes.position.count;
+      const source = geometry.attributes.position.array;
+      const ox = record.mesh.position.x - origin.x;
+      const oy = record.mesh.position.y - origin.y;
+      const oz = record.mesh.position.z - origin.z;
+      for (let k = 0; k < count; k += 1) {
+        position[(v + k) * 3] = source[k * 3] + ox;
+        position[(v + k) * 3 + 1] = source[k * 3 + 1] + oy;
+        position[(v + k) * 3 + 2] = source[k * 3 + 2] + oz;
+      }
+      normal.set(geometry.attributes.normal.array.subarray(0, count * 3), v * 3);
+      uv.set(geometry.attributes.uv.array.subarray(0, count * 2), v * 2);
+      const indices = geometry.index.array;
+      for (let k = 0; k < indices.length; k += 1) index[i + k] = indices[k] + v;
+      v += count;
+      i += indices.length;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));
+    geometry.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
+    geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    geometry.setIndex(new THREE.BufferAttribute(index, 1));
+    geometry.computeBoundingSphere();
+    let block = blocks.get(key);
+    if (block) {
+      block.mesh.geometry.dispose();
+      block.mesh.geometry = geometry;
+    } else {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = "terrein blok " + key;
+      mesh.userData.terrainRuntime = true;
+      mesh.matrixAutoUpdate = false;
+      // Aanklikken en hoogte gaan via de losse vakken (die blijven bestaan).
+      mesh.raycast = function () {};
+      group.add(mesh);
+      // "blok:" ervoor: nooit dezelfde naam als een vak (anders zou hij de verf van dat vak pakken).
+      block = { key: "blok:" + key, cx: list[0].cx, cz: list[0].cz, distance: Infinity, nearTris: 0, mesh, sig: "", custom: null, variant: "" };
+      blocks.set(key, block);
+    }
+    block.mesh.position.copy(origin);
+    block.mesh.updateMatrix();
+    block.mesh.receiveShadow = receiveShadow;
+    block.mesh.castShadow = list[0].mesh.castShadow;
+    block.mesh.visible = true;
+    block.sig = sig;
+    syncMaterial(block);
+    for (const record of list) record.mesh.visible = false;
+  }
+
+  function updateBlocks() {
+    if (!blocksDirty) return false;
+    blocksDirty = false;
+    const groups = new Map();
+    for (const record of records.values()) {
+      if (!blockable(record)) { record.mesh.visible = true; continue; }
+      const key = Math.floor(record.cx / TERRAIN_BLOCK) + ":" + Math.floor(record.cz / TERRAIN_BLOCK);
+      let list = groups.get(key);
+      if (!list) { list = []; groups.set(key, list); }
+      list.push(record);
+    }
+    for (const key of Array.from(blocks.keys())) if (!groups.has(key) || groups.get(key).length < 2) disposeBlock(key);
+    let built = 0;
+    let pending = false;
+    for (const [key, list] of groups) {
+      if (list.length < 2) { for (const record of list) record.mesh.visible = true; continue; }
+      list.sort(function (a, b) { return a.key < b.key ? -1 : a.key > b.key ? 1 : 0; });
+      const sig = list.map(function (record) { return record.key + "@" + record.mesh.geometry.uuid; }).join(",");
+      const block = blocks.get(key);
+      if (block && block.sig === sig) {
+        for (const record of list) record.mesh.visible = false;
+        block.mesh.visible = true;
+        continue;
+      }
+      if (built >= 1) {
+        // Nog niet aan de beurt: los tekenen tot het blok klaar is.
+        for (const record of list) record.mesh.visible = true;
+        if (block) block.mesh.visible = false;
+        pending = true;
+        continue;
+      }
+      buildBlock(key, list, sig);
+      built += 1;
+    }
+    if (pending) {
+      blocksDirty = true;
+      needsUpdate = true;
+    }
+    return built > 0;
+  }
+
+  // Land tot de Zichtafstand (Project > Camera): verder dan je kunt kijken laden we geen vakken.
+  function setViewDistance(meters) {
+    if (mode !== "game") return;
+    const value = Number(meters);
+    const next = value > 0 ? Math.max(1, Math.min(GAME_VIEW_RADIUS, Math.ceil(value / SIZE) + 1)) : GAME_VIEW_RADIUS;
+    if (next === viewRadius) return;
+    viewRadius = next;
+    needsUpdate = true;
+  }
+
   function disposeRecord(key) {
     const record = records.get(key);
     if (!record) return;
+    blocksDirty = true;
     if (record.mesh.parent) record.mesh.parent.remove(record.mesh);
     record.mesh.geometry.dispose();
     disposeCustom(record);
@@ -436,6 +573,9 @@ export function createTerrainLayer(options = {}) {
 
   function syncAllMaterials() {
     for (const record of records.values()) syncMaterial(record);
+    for (const block of blocks.values()) syncMaterial(block);
+    blocksDirty = true;
+    needsUpdate = true;
   }
 
   function buildRecord(want) {
@@ -492,6 +632,7 @@ export function createTerrainLayer(options = {}) {
     record.tris = built.triangles;
     record.nearTris = errorInfo.nearTris;
     syncMaterial(record);
+    blocksDirty = true;
   }
 
   // Elke frame: kijkt of er vakken bij moeten, weg moeten of opnieuw getekend moeten worden.
@@ -555,6 +696,7 @@ export function createTerrainLayer(options = {}) {
       buildRecord(want);
       builds += 1;
     }
+    if (updateBlocks()) builds += 1;
     if (builds) requestRender("terrain-chunks");
     return needsUpdate;
   }
@@ -601,6 +743,9 @@ export function createTerrainLayer(options = {}) {
     }
     paint.revision += 1;
     paintRevisions.set(key, paintRevisionOf(key) + 1);
+    // Geverfd of niet bepaalt of een ver vak in een blok mag.
+    blocksDirty = true;
+    needsUpdate = true;
     const record = records.get(key);
     if (record) syncMaterial(record);
   }
@@ -638,6 +783,7 @@ export function createTerrainLayer(options = {}) {
 
   function clear() {
     for (const key of Array.from(records.keys())) disposeRecord(key);
+    for (const key of Array.from(blocks.keys())) disposeBlock(key);
     heightfield.chunks.clear();
     heightfield.revision += 1;
     revisions.clear();
@@ -1013,6 +1159,7 @@ export function createTerrainLayer(options = {}) {
     refreshMaterial,
     update,
     setClip,
+    setViewDistance,
     markChanged,
     discardEdits,
     dirtyChunks,

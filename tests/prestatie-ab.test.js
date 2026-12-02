@@ -44,3 +44,17 @@ test("C: verder dan Objecten laden tot is alles weg (ook namen); schuiven 0-500 
   const off = baseRuntimeWorld({ worldSettings: { shadowDistance: 0 } });
   assert.equal(off.world.performance.game.shadow.enabled, false, "Schaduw tot 0 = geen schaduw");
 });
+
+test("D: anderen een schaduwvlekje (1 draw), wapens van anderen per soort samen, verre landvakken per blok", () => {
+  assert.match(runtime, /mesh\.name = "gk-vlekjes";/);
+  assert.match(runtime, /const cast = !far && !blobsActive\(\);/, "met vlekjes geen echte schaduw voor andere spelers");
+  assert.match(runtime, /scene\.onBeforeRender = function \(\) \{ updateCharacterPools\(\); \};/, "vlak voor het tekenen op hun plek");
+  assert.match(runtime, /source\.layers\.set\(TREE_POOL_LAYER\);/, "het wapen zelf tekent de camera niet");
+  assert.match(runtime, /terrainLayer\.setViewDistance\(camViewDistance\);/);
+  assert.match(hud, /"data-act": "blobs", "data-id": "on" \}, \["Vlekje"\]/);
+  assert.match(game, /state\.runtime\.setBlobShadows\(gkHudBlobs\);/);
+  const terrain = fs.readFileSync("apps/web/public/shared/terrain-render.js", "utf8");
+  assert.match(terrain, /return mode === "game" && !bakeAll && record\.lod === 1 && !paint\.chunks\.has\(record\.key\)/, "alleen verre vakken zonder verf");
+  assert.match(terrain, /block = \{ key: "blok:" \+ key,/, "een blok heet nooit als een vak");
+  assert.match(terrain, /if \(built >= 1\) \{/, "hooguit 1 blok per frame");
+});

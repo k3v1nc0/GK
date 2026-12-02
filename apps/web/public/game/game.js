@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-ver2";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-ch";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261201-u4";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
@@ -8,7 +8,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
-import { createGkHud } from "./hud/gk-hud.js?v=20261202-ab";
+import { createGkHud } from "./hud/gk-hud.js?v=20261202-ch";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -44,6 +44,7 @@ let gkHudLamps = 0; // Instellingen > Lampen tegelijk (0 = alle)
 let gkHudRealLamps = 3; // Instellingen > Echte lampen (0-4)
 let gkHudFeet = 15; // Instellingen > Voeten op de grond (meter, 0 = uit)
 let gkHudMerge = true; // U5: Instellingen > Uitrusting samenvoegen (aan/uit, om te vergelijken)
+let gkHudBlobs = true; // U5c: Instellingen > Schaduw van anderen (vlekje of echt)
 let gkHudGearRange = 40; // U5: Instellingen > Wapens van anderen tot (meter, 0 = altijd)
 let gkHudShadow = 20; // Kevin 2-12: Instellingen > Schaduw tot (meter, 0 = geen schaduw)
 let gkHudTrees = 60; // Kevin 2-12: Instellingen > Bomen en objecten tot (meter, 0 = alles zoals vroeger)
@@ -12537,6 +12538,7 @@ function ensureRuntime(world) {
     if (typeof state.runtime.setRealLampCount === "function") state.runtime.setRealLampCount(gkHudRealLamps);
     if (typeof state.runtime.setFootIkRange === "function") state.runtime.setFootIkRange(gkHudFeet);
     if (typeof state.runtime.setGearMerge === "function") state.runtime.setGearMerge(gkHudMerge);
+    if (typeof state.runtime.setBlobShadows === "function") state.runtime.setBlobShadows(gkHudBlobs);
     if (typeof state.runtime.setGearRange === "function") state.runtime.setGearRange(gkHudGearRange);
     if (typeof state.runtime.setShadowRange === "function") state.runtime.setShadowRange(gkHudShadow);
     if (typeof state.runtime.setTreeRange === "function") state.runtime.setTreeRange(gkHudTrees);
@@ -15716,6 +15718,10 @@ function ensureGkHud() {
     setGearMerge: function (on) {
       gkHudMerge = on !== false;
       if (state.runtime && typeof state.runtime.setGearMerge === "function") state.runtime.setGearMerge(gkHudMerge);
+    },
+    setBlobShadows: function (on) {
+      gkHudBlobs = on !== false;
+      if (state.runtime && typeof state.runtime.setBlobShadows === "function") state.runtime.setBlobShadows(gkHudBlobs);
     },
     setTreeRange: function (value) {
       gkHudTrees = Math.max(0, Math.min(400, Math.round(Number(value) || 0)));

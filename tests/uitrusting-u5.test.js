@@ -122,10 +122,10 @@ test("runtime: samenvoegen na aantrekken, los bij omkleden, ver weg geen wapen/s
   assert.match(runtime, /if \(child\?\.userData\?\.gkMergedMesh === true\) \{ releaseMergedMesh\(child\); return; \}/, "disposeObject");
   assert.match(runtime, /if \(state\.clone\) unmergeCharacter\(state\.clone\);/, "uittrekken = eerst los");
   assert.match(runtime, /unmergeCharacter\(clone\);\n {10}const worn = wearOnBody\(/, "harnas erbij = eerst los");
-  assert.match(runtime, /if \(gearMerge\.on\) mergeCharacter\(THREE, clone\);\n {6}else unmergeCharacter\(clone\);/);
+  assert.match(runtime, /const merged = mergeCharacter\(THREE, clone\);\n {8}if \(merged\?\.mesh\) tuneMetalIn\(merged\.mesh\);\n {6}\} else unmergeCharacter\(clone\);/);
   assert.match(runtime, /if \(!attach\.wear && attach\.level\) attach\.level\.visible = !far;/);
   assert.match(runtime, /if \(mode === "game"\) \{ pickFootIk\(time\); updateGearDistance\(time\); \}/);
-  assert.match(runtime, /setGearMerge: setGearMerge,\n {4}setGearRange: setGearRange,/);
+  assert.match(runtime, /setGearMerge: setGearMerge,\n {4}setBlobShadows: setBlobShadows,\n {4}setGearRange: setGearRange,/);
   const hud = fs.readFileSync("apps/web/public/game/hud/gk-hud.js", "utf8");
   assert.match(hud, /"Uitrusting samenvoegen"/);
   assert.match(hud, /"data-gear-range": ""/);
@@ -133,4 +133,41 @@ test("runtime: samenvoegen na aantrekken, los bij omkleden, ver weg geen wapen/s
   const game = fs.readFileSync("apps/web/public/game/game.js", "utf8");
   assert.match(game, /state\.runtime\.setGearMerge\(gkHudMerge\);/);
   assert.match(game, /state\.runtime\.setGearRange\(gkHudGearRange\);/);
+});
+
+test("U5b 1 plaatje: lijf + harnas = 1 tekenbeurt, elk stuk in zijn eigen vak van het grote plaatje", async () => {
+  const { atlasCount } = await import("../apps/web/public/shared/character-merge.js");
+  const { root, parts } = character();
+  const image = { width: 512, height: 512 };
+  const bodyMap = new THREE.Texture(image); bodyMap.flipY = false;
+  const armorMap = new THREE.Texture({ width: 512, height: 512 }); armorMap.flipY = false;
+  parts.hoofd.material.map = bodyMap;
+  parts.helm.material.map = armorMap;
+  parts.laarzen.material.map = armorMap;
+  const calls = [];
+  const createCanvas = () => ({ getContext: () => ({ drawImage: () => calls.push("draw"), fillRect: () => calls.push("fill") }) });
+  const state = mergeCharacter(THREE, root, { createCanvas });
+  assert.equal(state.draws, 1, "1 materiaal");
+  assert.equal(state.mesh.material.name, "gk-atlas");
+  assert.ok(state.mesh.material.map.isCanvasTexture);
+  assert.ok(state.mesh.material.metalnessMap, "metaal en ruwheid per vak");
+  assert.equal(atlasCount(), 1);
+  const uv = state.mesh.geometry.attributes.uv;
+  const count = (key) => parts[key].geometry.attributes.position.count;
+  const helmStart = count("hoofd") + count("borst") + count("benen");
+  for (let i = 0; i < helmStart; i += 1) assert.ok(uv.getX(i) <= 0.5, "lijf links");
+  for (let i = helmStart; i < uv.count; i += 1) assert.ok(uv.getX(i) >= 0.5, "harnas rechts");
+  assert.ok(calls.length > 0);
+  unmergeCharacter(root);
+  assert.equal(atlasCount(), 0, "opgeruimd");
+  // Herhalende UV's (buiten het plaatje): dan geen groot plaatje, zoals vroeger.
+  const other = character();
+  other.parts.hoofd.material.map = bodyMap;
+  other.parts.helm.material.map = armorMap;
+  other.parts.laarzen.material.map = armorMap;
+  const uvs = other.parts.borst.geometry.attributes.uv;
+  uvs.setX(0, 3);
+  const plain = mergeCharacter(THREE, other.root, { createCanvas });
+  assert.equal(plain.draws, 2);
+  unmergeCharacter(other.root);
 });

@@ -32,14 +32,14 @@ import {
 import { terrainHeightAt } from "./terrain.js";
 import { minimapTileSignatures } from "./minimap-tile-sigs.js?v=20261124-bake1";
 import { createPlayerPathClient } from "./player-path-client.js?v=20261123-deur1";
-import { createTerrainLayer, seedTerrainChunk, seedTerrainPaint } from "./terrain-render.js?v=20261123-muur7";
+import { createTerrainLayer, seedTerrainChunk, seedTerrainPaint } from "./terrain-render.js?v=20261202-blok";
 import { createWaterLayer } from "./water-render.js?v=20261030-terrein6";
 import { createSkyLayer } from "./sky-render.js?v=20261120-sky2";
 import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=20261123-muur14";
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
 import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, wearOnBody } from "./equipment-attach.js?v=20261201-u4";
-import { mergeCharacter, releaseMergedMesh, unmergeCharacter } from "./character-merge.js?v=20261201-u5";
+import { mergeCharacter, releaseMergedMesh, unmergeCharacter } from "./character-merge.js?v=20261202-atlas";
 export {
   effectiveGroundBounds,
   effectiveWorldGroundBounds,
@@ -10570,8 +10570,11 @@ function resolveChunkDebugCenter(policy) {
     gearMerge.pending.clear();
     for (const clone of clones) {
       if (!clone.parent || clone.userData?.runtimeAlive === false) continue;
-      if (gearMerge.on) mergeCharacter(THREE, clone);
-      else unmergeCharacter(clone);
+      if (gearMerge.on) {
+        // U5b: 1 plaatje voor lijf + harnas; dat materiaal krijgt ook de metaal-schuifjes.
+        const merged = mergeCharacter(THREE, clone);
+        if (merged?.mesh) tuneMetalIn(merged.mesh);
+      } else unmergeCharacter(clone);
     }
     gearMerge.checkedAt = -Infinity;
     requestRender("gear-merge");
@@ -10603,12 +10606,222 @@ function resolveChunkDebugCenter(policy) {
       const at = record.root.position;
       const far = gearMerge.range > 0 && Math.hypot(at.x - center.x, at.z - center.z) > gearMerge.range;
       for (const attach of record.gearState?.attaches || []) if (!attach.wear && attach.level) attach.level.visible = !far;
+      // U5c: met vlekjes geen echte schaduw voor andere spelers.
+      const cast = !far && !blobsActive();
       clone.traverse(function (child) {
         if (!child.isMesh || (child.userData?.gkGear && !child.userData?.gkWear)) return;
-        child.castShadow = !far;
+        child.castShadow = cast;
       });
     }
+    refreshCharacterPools();
   }
+
+  // U5c (Kevin 2-12, onder 60 draws met 25 spelers): anderen krijgen een schaduwvlekje in plaats van een echte schaduw
+  // (die kost per speler net zoveel tekenbeurten als de speler zelf); alle vlekjes samen = 1 tekenbeurt. Wapens van andere
+  // spelers: per soort wapen 1 bundel voor iedereen. Het wapen zelf blijft aan de hand hangen (en beweegt mee), maar de
+  // camera tekent het niet; de bundel zet vlak voor het tekenen een kopie op elke plek. Jij houdt je eigen schaduw en wapen.
+  const blobShadows = { on: true, mesh: null, capacity: 0, roots: [] };
+  const gearPool = { sources: new Set(), pools: new Map() };
+  const poolMatrix = new THREE.Matrix4();
+  const poolQuat = new THREE.Quaternion();
+  const poolUp = new THREE.Vector3(0, 1, 0);
+  const poolNormal = new THREE.Vector3();
+  const poolPos = new THREE.Vector3();
+  const poolScale = new THREE.Vector3();
+  function blobsActive() {
+    return mode === "game" && blobShadows.on && currentShadowPolicy()?.enabled !== false;
+  }
+  function setBlobShadows(on) {
+    const next = on !== false;
+    if (next === blobShadows.on) return;
+    blobShadows.on = next;
+    gearMerge.checkedAt = -Infinity;
+    requestRender("blob-shadows");
+  }
+  function blobMesh(capacity) {
+    if (blobShadows.mesh && blobShadows.capacity >= capacity) return blobShadows.mesh;
+    const old = blobShadows.mesh;
+    let geometry = old?.geometry || null;
+    let material = old?.material || null;
+    if (!geometry) {
+      geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+      const canvas = document.createElement("canvas");
+      canvas.width = 64;
+      canvas.height = 64;
+      const context = canvas.getContext("2d");
+      const gradient = context.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gradient.addColorStop(0, "rgba(255,255,255,1)");
+      gradient.addColorStop(0.5, "rgba(255,255,255,0.7)");
+      gradient.addColorStop(1, "rgba(255,255,255,0)");
+      context.fillStyle = gradient;
+      context.fillRect(0, 0, 64, 64);
+      material = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), color: 0x000000, transparent: true, opacity: 0.45,
+        depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    }
+    if (old) { old.parent?.remove(old); old.dispose(); }
+    const size = Math.max(32, Math.ceil(capacity * 1.5));
+    const mesh = new THREE.InstancedMesh(geometry, material, size);
+    mesh.name = "gk-vlekjes";
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.renderOrder = 1;
+    mesh.count = 0;
+    mesh.raycast = function () {};
+    mesh.userData = { runtimeAlive: true };
+    scene.add(mesh);
+    blobShadows.mesh = mesh;
+    blobShadows.capacity = size;
+    return mesh;
+  }
+  function blobRadius(root) {
+    const data = root.userData;
+    if (data.gkBlobR && data.gkBlobN === root.children.length) return data.gkBlobR;
+    const box = farBoxOf(root);
+    // Het lijf staat in rust-houding (armen wijd), dus iets meer dan de helft van de breedte.
+    data.gkBlobR = box && !box.pooled ? clamp(box.r * 0.55, 0.3, 3) : 0.45;
+    data.gkBlobN = root.children.length;
+    return data.gkBlobR;
+  }
+  function gearPoolKey(mesh) {
+    const material = Array.isArray(mesh.material) ? mesh.material.map((entry) => entry.uuid).join(",") : mesh.material?.uuid;
+    return mesh.geometry.uuid + "|" + material;
+  }
+  function gearPoolRelease(source) {
+    if (source.userData.gkPoolLayers !== undefined) {
+      source.layers.mask = source.userData.gkPoolLayers;
+      delete source.userData.gkPoolLayers;
+    }
+    gearPool.sources.delete(source);
+  }
+  function gearPoolMesh(key, source, count) {
+    let entry = gearPool.pools.get(key);
+    if (entry && entry.capacity >= count) return entry;
+    if (entry) { entry.mesh.parent?.remove(entry.mesh); entry.mesh.dispose(); }
+    const capacity = Math.max(8, Math.ceil(count * 1.5));
+    const mesh = new THREE.InstancedMesh(source.geometry, source.material, capacity);
+    mesh.name = "wapens samen " + (source.name || "");
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.count = 0;
+    mesh.raycast = function () {};
+    mesh.userData = { runtimeAlive: true, runtimeResourcesShared: true };
+    scene.add(mesh);
+    entry = { mesh, capacity, used: 0 };
+    gearPool.pools.set(key, entry);
+    return entry;
+  }
+  function releaseCharacterPools() {
+    for (const source of Array.from(gearPool.sources)) gearPoolRelease(source);
+    for (const entry of gearPool.pools.values()) { entry.mesh.parent?.remove(entry.mesh); entry.mesh.dispose(); }
+    gearPool.pools.clear();
+    blobShadows.roots = [];
+    if (blobShadows.mesh) blobShadows.mesh.count = 0;
+  }
+  // 2x per seconde (na updateGearDistance): wie krijgt een vlekje, welke wapens gaan in een bundel.
+  function refreshCharacterPools() {
+    if (mode !== "game") return;
+    const blobs = blobsActive();
+    const roots = [];
+    for (const record of remotePlayers.values()) if (record.root?.parent) roots.push(record.root);
+    for (const root of runtimeTargetRoots.values()) {
+      const target = root?.userData?.runtimeTargetPayload;
+      if (!root?.parent || target?.actorTarget !== true || String(target?.entityKind || "") === "resource") continue;
+      roots.push(root);
+      // Vijanden en lopende NPC's: hun echte schaduw uit zolang er vlekjes zijn (en terug als het weer Echt is).
+      root.traverse(function (child) {
+        if (!child.isMesh) return;
+        const data = child.userData || (child.userData = {});
+        if (blobs) {
+          if (data.gkBlobCast === undefined) data.gkBlobCast = child.castShadow;
+          child.castShadow = false;
+        } else if (data.gkBlobCast !== undefined) {
+          child.castShadow = data.gkBlobCast;
+          delete data.gkBlobCast;
+        }
+      });
+    }
+    blobShadows.roots = blobs ? roots : [];
+    const wanted = new Set();
+    if (gearMerge.on) {
+      for (const record of remotePlayers.values()) {
+        for (const attach of record.gearState?.attaches || []) {
+          if (attach.wear || !attach.level) continue;
+          attach.level.traverse(function (child) {
+            if (child.isMesh && !child.isSkinnedMesh && !child.isInstancedMesh && child.userData?.gkGear === true && child.geometry && child.material) wanted.add(child);
+          });
+        }
+      }
+    }
+    for (const source of Array.from(gearPool.sources)) if (!wanted.has(source)) gearPoolRelease(source);
+    const counts = new Map();
+    for (const source of wanted) {
+      if (!gearPool.sources.has(source)) {
+        source.userData.gkPoolLayers = source.layers.mask;
+        source.layers.set(TREE_POOL_LAYER);
+        source.userData.gkPoolKey = gearPoolKey(source);
+        gearPool.sources.add(source);
+      }
+      const key = source.userData.gkPoolKey;
+      const have = counts.get(key);
+      if (have) have.count += 1; else counts.set(key, { source, count: 1 });
+    }
+    for (const [key, entry] of gearPool.pools) {
+      if (counts.has(key)) continue;
+      entry.mesh.parent?.remove(entry.mesh);
+      entry.mesh.dispose();
+      gearPool.pools.delete(key);
+    }
+    for (const [key, info] of counts) gearPoolMesh(key, info.source, info.count);
+  }
+  // Vlak voor het tekenen (de botten staan dan al goed): vlekjes onder iedereen, wapens op hun plek.
+  function updateCharacterPools() {
+    if (mode !== "game") return;
+    const roots = blobShadows.roots;
+    if (roots.length || blobShadows.mesh?.count) {
+      const mesh = blobMesh(roots.length);
+      let count = 0;
+      for (const root of roots) {
+        if (!root.parent || !visibleInScene(root)) continue;
+        const e = root.matrixWorld.elements;
+        const x = e[12];
+        const z = e[14];
+        let y = e[13];
+        poolQuat.identity();
+        // Op een helling kantelt het vlekje mee (alleen als hij op het land staat, niet op een brug of vloer).
+        if (terrainLayer.active) {
+          const ground = terrainLayer.heightAt(x, z);
+          if (Number.isFinite(ground) && Math.abs(ground - y) < 0.35) {
+            y = ground;
+            const dx = terrainLayer.heightAt(x + 0.5, z) - terrainLayer.heightAt(x - 0.5, z);
+            const dz = terrainLayer.heightAt(x, z + 0.5) - terrainLayer.heightAt(x, z - 0.5);
+            if (Number.isFinite(dx) && Number.isFinite(dz)) poolQuat.setFromUnitVectors(poolUp, poolNormal.set(-dx, 1, -dz).normalize());
+          }
+        }
+        const size = blobRadius(root) * 2;
+        poolMatrix.compose(poolPos.set(x, y + 0.04, z), poolQuat, poolScale.set(size, 1, size));
+        mesh.setMatrixAt(count, poolMatrix);
+        count += 1;
+      }
+      mesh.count = count;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    if (!gearPool.sources.size && !gearPool.pools.size) return;
+    for (const entry of gearPool.pools.values()) entry.used = 0;
+    for (const source of gearPool.sources) {
+      if (!source.parent || !visibleInScene(source)) continue;
+      const entry = gearPool.pools.get(source.userData.gkPoolKey);
+      if (!entry || entry.used >= entry.capacity) continue;
+      entry.mesh.setMatrixAt(entry.used, source.matrixWorld);
+      entry.used += 1;
+    }
+    for (const entry of gearPool.pools.values()) {
+      entry.mesh.count = entry.used;
+      entry.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+  scene.onBeforeRender = function () { updateCharacterPools(); };
 
   function releaseGear(state) {
     if (!state) return;
@@ -14789,6 +15002,8 @@ function resolveChunkDebugCenter(policy) {
       camViewDistance = 0;
     }
     camTouchSpeed = Math.max(0.05, num(cam?.touch?.turnSpeed, 1));
+    // Kevin 2-12: land alleen tot de Zichtafstand (van boven: zoals altijd).
+    terrainLayer.setViewDistance(camViewDistance);
     applyGameCameraFog();
   }
 
@@ -23104,6 +23319,7 @@ function resolveChunkDebugCenter(policy) {
     window.clearTimeout(gearMerge.timer);
     releaseTreePools();
     treePool.batches.clear();
+    releaseCharacterPools();
     gearMerge.pending.clear();
     for (const material of gearTintCache.values()) material.dispose();
     gearTintCache.clear();
@@ -23710,6 +23926,7 @@ function resolveChunkDebugCenter(policy) {
     setLampLimit: setLampLimit,
     setFootIkRange: setFootIkRange,
     setGearMerge: setGearMerge,
+    setBlobShadows: setBlobShadows,
     setGearRange: setGearRange,
     setShadowRange: setShadowRange,
     setTreeRange: setTreeRange,
