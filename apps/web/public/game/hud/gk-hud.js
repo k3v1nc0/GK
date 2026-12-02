@@ -2965,7 +2965,7 @@ export function createGkHud(api) {
     // Fase 8 herstel 3: met Post of Ruilen onderin kun je uit de tas slepen (dan krijgen de vakjes een sleep-greep).
     if (view === "bag") parts.push(root.dataset.dock || "", Boolean(ui.post.compose), openTrade()?.state || "");
     if (view === "skills") parts.push(d.s03?.skills?.slots, (d.s03?.skills?.list || []).map(function (e) { return e.abilityId + (e.unlocked ? "" : ":" + e.lock); }), d.s03?.skills?.auto, d.s03?.progression?.level, d.isAdmin);
-    if (view === "chars") parts.push(ui.chars, ui.charsBusy, ui.maker, makerPreview());
+    if (view === "chars") parts.push(ui.chars, ui.charsBusy, ui.maker, ui.stagePick || "", makerPreview());
     if (view === "friends") parts.push(d.friends);
     if (view === "lore") parts.push(d.loreReads, Object.keys(d.lore || {}).length);
     // Kevin 2-12: merge/blobs/autoLoot erbij, anders schakelde het knopje pas om na verversen.
@@ -4048,10 +4048,16 @@ export function createGkHud(api) {
       if (made) return made;
     }
     const body = h("div", { class: "gkBody" });
-    // U2b-2: op het kiesscherm staat het character van je actieve klasse in de wereld.
+    // U2b-2: op het kiesscherm staat het character van de aangeklikte klasse in de wereld (eerst: je actieve klasse).
+    // Kevin 2-12: klik op een kaartje om tussen de klassen te wisselen.
+    let shownId = null;
     if (ui.stage && ui.chars?.classes && typeof api.stageShow === "function") {
-      const shown = ui.chars.classes.find(function (entry) { return entry.character?.active; }) || ui.chars.classes.find(function (entry) { return entry.character; }) || ui.chars.classes[0];
-      if (shown) api.stageShow({ classId: shown.classId, model: shown.character?.modelAssetId || (shown.models || [])[0] || null, look: shown.character?.look || null, gearIds: shown.gearIds || [] });
+      const shown = ui.chars.classes.find(function (entry) { return entry.classId === ui.stagePick; })
+        || ui.chars.classes.find(function (entry) { return entry.character?.active; }) || ui.chars.classes.find(function (entry) { return entry.character; }) || ui.chars.classes[0];
+      if (shown) {
+        shownId = shown.classId;
+        api.stageShow({ classId: shown.classId, model: shown.character?.modelAssetId || (shown.models || [])[0] || null, look: shown.character?.look || null, gearIds: shown.gearIds || [] });
+      }
     }
     const list = h("div", { class: "gkList" });
     if (!ui.chars) list.append(emptyNote("hourglass", "Laden..."));
@@ -4060,7 +4066,8 @@ export function createGkHud(api) {
     for (const entry of ui.chars?.classes || []) {
       const character = entry.character;
       const status = character ? (character.active && !ui.stage ? "Je speelt nu" : "Level " + character.level) : "Nog niet gespeeld";
-      const card = h("div", { class: "gkCard" + (character?.active ? " gkOn" : "") }, [
+      const lit = ui.stage ? entry.classId === shownId : character?.active;
+      const card = h("div", { class: "gkCard" + (lit ? " gkOn" : "") + (ui.stage ? " gkPick" : ""), "data-act": ui.stage ? "stagePick" : null, "data-class": ui.stage ? entry.classId : null }, [
         h("h3", null, [ico("pointy-hat"), h("span", { text: entry.displayName }), h("small", { text: status })]),
         h("div", { class: "gkStats" }, [stat("hearts", fmt(entry.healthMax)), stat("broadsword", fmt(entry.attackPower)), stat("checked-shield", fmt(entry.armor)), stat("healing", fmt(entry.healPower))]),
         entry.description ? h("p", { text: entry.description }) : null
@@ -6274,7 +6281,8 @@ export function createGkHud(api) {
       case "size": store.size = id; save(); ui.effective = ""; render(); break;
       case "play": playCharacter(el.dataset.class, el.dataset.model || null); break;
       // U2b: character maken.
-      case "makerOpen": openMaker(el.dataset.class); break;
+      case "makerOpen": if (ui.stage) ui.stagePick = el.dataset.class; openMaker(el.dataset.class); break;
+      case "stagePick": if (ui.stagePick !== el.dataset.class) { ui.stagePick = el.dataset.class; renderSheet(); } break;
       case "makerClose": ui.maker = null; renderSheet(); break;
       case "makerSet": setMaker(key, el.dataset.val || ""); break;
       case "makerTurn": if (ui.maker) { ui.maker.turn = ((ui.maker.turn || 0) + 45 * (Number(el.dataset.dir) || 1) + 360) % 360; renderSheet(); } break;
@@ -6440,14 +6448,15 @@ export function createGkHud(api) {
   }
   function makerPreview() {
     if (!ui.maker || ui.stage || typeof api.lookPreview !== "function") return null;
-    return api.lookPreview(ui.maker.model || null, normalizeLook(ui.maker.look, makerOptions()), ui.maker.turn || 0, ui.maker.classId, makerEntry()?.gearIds || []);
+    return api.lookPreview(ui.maker.model || null, normalizeLook(ui.maker.look, makerOptions()), ui.maker.turn || 0, ui.maker.classId, makerEntry()?.gearIds || [], true);
   }
   // Kiesscherm: het character in de wereld met de keuzes van nu (extra = de lengte tijdens het slepen) en wat hij aan heeft.
   function makerStageShow(extra) {
     const entry = makerEntry();
     if (!ui.maker || !entry || typeof api.stageShow !== "function") return;
     const look = normalizeLook(Object.assign({}, ui.maker.look, extra || {}), makerOptions()) || {};
-    api.stageShow({ classId: ui.maker.classId, model: ui.maker.model || null, look, gearIds: entry.gearIds || [] });
+    // Kevin 2-12: in het maakvenster gaat alle kleding uit (gezicht, kapsel en huid zichtbaar).
+    api.stageShow({ classId: ui.maker.classId, model: ui.maker.model || null, look, gearIds: entry.gearIds || [], bare: true });
   }
   function openMaker(classId) {
     const entry = (ui.chars?.classes || []).find(function (candidate) { return candidate.classId === classId; });

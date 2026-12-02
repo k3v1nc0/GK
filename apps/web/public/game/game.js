@@ -9,7 +9,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
-import { createGkHud } from "./hud/gk-hud.js?v=20261202-u2b4";
+import { createGkHud } from "./hud/gk-hud.js?v=20261202-u2b5";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -15629,13 +15629,14 @@ function ensureGkHud() {
     playerPortrait: function () { return gkPlayerPortrait; },
     matePortrait: gkMatePortrait,
     // U2b (Kevin 2-12): character maken. Voorbeeld = lichaam + look (zonder uitrusting), van een kant (graden).
-    lookPreview: function (modelAssetId, look, angle, classId, gearIds) {
+    lookPreview: function (modelAssetId, look, angle, classId, gearIds, bare) {
+      // Kevin 2-12: in het maakvenster (bare) alle kleding uit.
       // Klasse zonder eigen lichamen: het spelermodel van de kaart Wereld.
       const base = state.gameWorld?.player?.defaultModelAssetId !== undefined ? state.gameWorld.player.defaultModelAssetId : state.gameWorld?.player?.modelAssetId;
       const model = modelAssetId || base || null;
       if (!model || typeof state.runtime?.lookPortrait !== "function") return null;
       // Kevin 2-12: met wat hij aan heeft (niet kaal).
-      const rows = characterGearRows(classId || null, model, gearIds, look);
+      const rows = characterGearRows(classId || null, model, bare === true ? [] : gearIds, look);
       return state.runtime.lookPortrait(model, rows, JSON.stringify(rows), Number(angle) || 0);
     },
     // U3b: blokken (telefoon-knop vasthouden), rollen en de stand voor de knoppen.
@@ -15957,8 +15958,8 @@ function stageShow(spec) {
       stage.camSet = true;
     }
   }
-  // Kevin 2-12: met wat hij aan heeft (nieuw character: de start-uitrusting), wapen inbegrepen.
-  const gearIds = Array.isArray(spec?.gearIds) ? spec.gearIds : [];
+  // Kevin 2-12: met wat hij aan heeft (nieuw character: de start-uitrusting), wapen inbegrepen. Maakvenster (bare): alles uit.
+  const gearIds = spec?.bare !== true && Array.isArray(spec?.gearIds) ? spec.gearIds : [];
   const key = lookKey(spec?.look || null) + "|" + gearIds.join(",");
   if (key !== stage.lookKey) {
     stage.lookKey = key;
