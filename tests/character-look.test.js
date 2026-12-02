@@ -107,4 +107,7 @@ test("U2b-2 kiesscherm: de 🎬-dummy wordt de plek van je character en staat ni
   const stageFn = mmo.slice(mmo.indexOf("getStageJson(req) {"), mmo.indexOf("\n  publicPositionForPlayer(position"));
   assert.ok(stageFn.length > 0 && !stageFn.includes("ensurePlayerProfile") && !stageFn.includes("ensurePlayerPosition"));
   assert.match(fs.readFileSync("apps/web/public/game/game.js", "utf8"), /if \(stage\.on \|\| stage\.choosing\) return;/);
+  // Kevin 2-12: het HUD bewaart de keuzes van de kaart (anders: "nog niets te kiezen"); nieuw tabblad = eerst het kiesscherm.
+  assert.match(fs.readFileSync("apps/web/public/game/hud/gk-hud.js", "utf8"), /look: result\?\.look \|\| null/);
+  assert.match(fs.readFileSync("apps/web/public/game/game.js", "utf8"), /has\("kies"\) \|\| !inWorldThisTab\(\)/);
 });

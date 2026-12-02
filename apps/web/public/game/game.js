@@ -9,7 +9,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
-import { createGkHud } from "./hud/gk-hud.js?v=20261202-u2b2";
+import { createGkHud } from "./hud/gk-hud.js?v=20261202-u2b3";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -15333,6 +15333,7 @@ async function logout() {
   clearMovementInput("logout", { resetSprint: true });
   closeWebSocket(true);
   clearRemotePlayers("logout");
+  markInWorld(false);
   try {
     await gameFetch("/api/auth/logout", { method: "POST" });
   } catch {
@@ -15717,8 +15718,12 @@ function ensureGkHud() {
     },
     // U2b-2: kiesscherm (character tonen; uitloggen naar de characters).
     stageShow: stageShow,
-    toStage: function () { window.location.href = "/game/?kies=1"; },
+    toStage: function () {
+      markInWorld(false);
+      window.location.href = "/game/?kies=1";
+    },
     logout: async function () {
+      markInWorld(false);
       try { await gameFetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }); } catch {}
       window.location.href = "/login/?next=%2Fgame%2F";
     },
@@ -15882,8 +15887,21 @@ function updateConnectionLight() {
 // Hier loopt nog niets: geen toetsen, geen verbinding, geen profiel. Spelen = gewoon verder in dezelfde pagina.
 const stage = { on: false, choosing: false, data: null, model: undefined, lookKey: null, camSet: false, unbind: null, timer: 0 };
 
+// Kevin 2-12: browser dicht of een nieuw tabblad = eerst het kiesscherm (en alles opnieuw ophalen). F5 in hetzelfde
+// tabblad houdt je in de wereld: sessionStorage blijft per tabblad bestaan tot het dichtgaat.
+const IN_WORLD_KEY = "gk.inWorld";
+function inWorldThisTab() {
+  try { return window.sessionStorage.getItem(IN_WORLD_KEY) === "1"; } catch { return false; }
+}
+function markInWorld(on) {
+  try {
+    if (on) window.sessionStorage.setItem(IN_WORLD_KEY, "1");
+    else window.sessionStorage.removeItem(IN_WORLD_KEY);
+  } catch {}
+}
+
 function wantsStage() {
-  return new URLSearchParams(window.location.search).has("kies");
+  return new URLSearchParams(window.location.search).has("kies") || !inWorldThisTab();
 }
 
 async function runStage(classes) {
@@ -15898,7 +15916,7 @@ async function runStage(classes) {
   stage.data = data;
   state.csrfToken = data.csrfToken || state.csrfToken;
   state.user = data.user || state.user;
-  if (wantsStage()) window.history.replaceState(null, "", window.location.pathname);
+  if (new URLSearchParams(window.location.search).has("kies")) window.history.replaceState(null, "", window.location.pathname);
   hideOverlay();
   const runtime = ensureRuntime(data.gameWorld);
   // Alles alvast ophalen; de balk loopt mee.
@@ -16011,6 +16029,7 @@ async function finishStage() {
   if (state.runtime && typeof state.runtime.setStageCamera === "function") state.runtime.setStageCamera(null);
   if (gkHud) gkHud.setStage(false);
   state.runtimeWorldKey = "";
+  markInWorld(true);
   bindGameInput();
   const loaded = await loadSessionState({ forceWorld: true, showLoading: true });
   if (loaded) startRemoteFrameLoop();
@@ -16059,6 +16078,7 @@ async function start() {
       hideOverlay();
       ensureGkHud().openCharacters();
     } else {
+      markInWorld(true);
       bindGameInput();
       const loaded = await loadSessionState({ forceWorld: true, showLoading: true });
       if (loaded) startRemoteFrameLoop();

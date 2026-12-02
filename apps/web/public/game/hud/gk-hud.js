@@ -4031,7 +4031,8 @@ export function createGkHud(api) {
     if (ui.charsBusy || (!force && ui.chars && performance.now() - ui.charsAt < 20000)) return;
     ui.charsBusy = true;
     api.fetchJson("/api/game/characters").then(function (result) {
-      ui.chars = { classes: Array.isArray(result?.classes) ? result.classes : [] };
+      // Kevin 2-12: de keuzes van de kaart ✂️ Character maken gaan mee (anders zei het venster "nog niets te kiezen").
+      ui.chars = { classes: Array.isArray(result?.classes) ? result.classes : [], look: result?.look || null };
     }).catch(function (error) {
       ui.chars = { classes: [], error: error?.message || "Laden lukte niet." };
     }).finally(function () {
