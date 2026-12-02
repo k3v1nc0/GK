@@ -19,10 +19,27 @@ test("B: 1 bundel per soort voor alle vakken, tot Bomen en objecten tot; de vak-
   assert.match(runtime, /group\.userData\.poolKey = batchKind \+ "\|" \+ String\(options\.poolKey \|\| group\.name\);\n {4}registerInstanceBatch\(group\);/);
   assert.equal((runtime.match(/poolKey: asset\.id,/g) || []).length, 2, "bomen (scatter) en vaste objecten (staticProp)");
   assert.match(runtime, /mesh\.layers\.set\(TREE_POOL_LAYER\);/);
-  assert.match(runtime, /if \(d > treePool\.range\) continue;\n {10}const target = casts && d <= shadow \+ 4 \? list\.near : list\.far;/, "alleen dichtbij werpt schaduw");
+  assert.match(runtime, /if \(d > range\) continue;\n {10}const target = casts && d <= shadow \+ 4 \? list\.near : list\.far;/, "alleen dichtbij werpt schaduw");
   assert.match(runtime, /for \(const group of treePool\.batches\) for \(const child of group\.children\) if \(child\.isInstancedMesh\) child\.layers\.set\(0\);/, "0 = alles terug zoals vroeger");
-  assert.match(runtime, /if \(mode === "game"\) updateTreePools\(time\);/);
+  assert.match(runtime, /if \(mode === "game"\) \{ updateTreePools\(time\); updateFarCull\(time\); \}/);
   assert.match(runtime, /if \(!object\.layers\.test\(camera\.layers\)\) return;/, "meten telt wat de camera echt tekent");
   assert.match(hud, /trees: 60,/);
   assert.match(game, /state\.runtime\.setTreeRange\(gkHudTrees\);/);
+});
+
+test("C: verder dan Objecten laden tot is alles weg (ook namen); schuiven 0-500 en Schaduw tot vanaf 0", async () => {
+  assert.match(runtime, /farCull\.base = Number\.isFinite\(objectDistance\) \? Math\.max\(10, objectDistance\) : 0;/);
+  assert.match(runtime, /if \(mode === "game"\) \{ updateTreePools\(time\); updateFarCull\(time\); \}/);
+  assert.match(runtime, /data\.gkFarLayers = node\.layers\.mask; node\.layers\.set\(TREE_POOL_LAYER\);/, "via de laag, .visible blijft van de rest");
+  assert.match(runtime, /root\.visible === false \|\| root\.userData\?\.gkFarCulled === true\) continue;/, "geen naam van een NPC of vijand ver weg");
+  assert.match(runtime, /record\.root\.userData\?\.gkFarCulled === true\) continue;/, "geen naam van een speler ver weg");
+  assert.match(runtime, /if \(d > range\) continue;/, "bomen ook tot die grens");
+  const { CANONICAL_KINDS } = await import("../src/shared/authoring/kinds.js");
+  const camera = CANONICAL_KINDS.project_settings.fields;
+  assert.deepEqual(camera.cameraTpViewDistance.ui.range, [0, 500]);
+  assert.deepEqual(camera.cameraTpObjectDistance.ui.range, [0, 500]);
+  assert.equal(CANONICAL_KINDS.world_settings.fields.shadowDistance.min, 0);
+  const { baseRuntimeWorld } = await import("../src/server/authoring/world-builder.js");
+  const off = baseRuntimeWorld({ worldSettings: { shadowDistance: 0 } });
+  assert.equal(off.world.performance.game.shadow.enabled, false, "Schaduw tot 0 = geen schaduw");
 });

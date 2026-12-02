@@ -97,10 +97,13 @@ export function skyConfigOf(settings) {
 const SHADOW_MAP_SIZES = { low: 512, medium: 1024, high: 2048 };
 export function gameShadowOf(settings) {
   const game = clone(PERFORMANCE.game);
-  const size = Math.max(30, Math.min(200, Number(settings?.shadowDistance) || 70));
-  Object.assign(game.shadow, { enabled: settings?.shadowsOn !== false, staticPropsCast: settings?.modelShadows !== false,
+  // Kevin 2-12: 0 = geen schaduw (net als het vinkje uit).
+  const wanted = Number(settings?.shadowDistance);
+  const off = settings?.shadowsOn === false || wanted === 0;
+  const size = Math.max(5, Math.min(200, Number.isFinite(wanted) && wanted > 0 ? wanted : 70));
+  Object.assign(game.shadow, { enabled: !off, staticPropsCast: settings?.modelShadows !== false,
     mapSize: SHADOW_MAP_SIZES[settings?.shadowSharpness] || 512, cameraSize: size, cameraFar: Math.max(300, size * 4) });
-  if (settings?.shadowsOn === false) { game.preset = "geen_schaduw"; game.shadow.preset = "geen_schaduw"; }
+  if (off) { game.preset = "geen_schaduw"; game.shadow.preset = "geen_schaduw"; }
   return { game };
 }
 
@@ -378,7 +381,8 @@ export function baseRuntimeWorld(data = {}, options = {}) {
   };
   // Third-person: je kijkt naar de horizon, dus modellen laden rondom tot "Objecten laden tot" (vakken van 14 m).
   if (cameraConfig.mode === "third-person" || cameraConfig.playerChoice) {
-    const radius = Math.max(3, Math.ceil(cameraConfig.thirdPerson.objectDistance / CHUNK_GRID.chunkWidth));
+    // Kevin 2-12: Objecten laden tot mag 0-500 m; minstens het vak om je heen (1 ring).
+    const radius = Math.max(1, Math.ceil(cameraConfig.thirdPerson.objectDistance / CHUNK_GRID.chunkWidth));
     Object.assign(world.chunkLoading.game, { gameViewRadiusChunks: radius, cameraOffsetZChunks: 0, maxLoadedChunks: Math.max(81, (2 * radius + 3) ** 2) });
   }
   if (options.editor) {

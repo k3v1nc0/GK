@@ -135,8 +135,9 @@ export const WORLD_KINDS = {
         optionLabels: { low: "Laag (snelst)", medium: "Middel (zoals de editor)", high: "Hoog (scherpst)" }, audience: "client", label: "Scherpte van de schaduw",
         ui: ui("🔍", "select", "instellingen", { group: SUN_GROUP, when: SHADOWS_ON }), default: "low",
         help: help("Hoe scherp de randen van de schaduwen in de game zijn. Scherper kost meer van de laptop.", "Laag op een oude laptop, Middel voor hetzelfde beeld als de editor.", "Schaduwranden zijn blokkerig → hoger. De game hapert → lager.") },
-      shadowDistance: num("Schaduw tot", "📏", 70, 30, 200, 5, "m",
-        help("Tot hoe ver om de speler heen de game schaduwen tekent. Verder weg = geen schaduw.", "60-90 m: genoeg voor wat je in beeld hebt.", "Schaduwen verdwijnen aan de rand van het beeld → verder. Schaduwen worden wazig → dichterbij."),
+      // Kevin 2-12: ook 0 (= geen schaduw); de speler kan in Spelbeeld nog korter kiezen (de kleinste telt).
+      shadowDistance: num("Schaduw tot", "📏", 70, 0, 200, 5, "m",
+        help("Tot hoe ver om de speler heen de game schaduwen tekent. Verder weg = geen schaduw. 0 = geen schaduw. Elke speler kan in Spelbeeld nog korter kiezen.", "20-40 m voor mobiel en een oude laptop, 60-90 m op een snelle computer.", "Schaduwen verdwijnen aan de rand van het beeld → verder. Schaduwen worden wazig of de game hapert → dichterbij."),
         { group: SUN_GROUP, when: SHADOWS_ON }),
       // Werkbank Fase 10 (keuze van Kevin 15-11): dag en nacht, standaard 1 uur dag en 1 uur nacht.
       dayMinutes: num("Lengte van de dag", "☀️", 60, 1, 720, 1, "min",
