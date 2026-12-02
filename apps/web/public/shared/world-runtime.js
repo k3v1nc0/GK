@@ -38,7 +38,7 @@ import { createSkyLayer } from "./sky-render.js?v=20261120-sky2";
 import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=20261123-muur14";
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
-import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, wearOnBody } from "./equipment-attach.js?v=20261201-u4";
+import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261201-u4";
 import { mergeCharacter, releaseMergedMesh, unmergeCharacter } from "./character-merge.js?v=20261202-atlas";
 export {
   effectiveGroundBounds,
@@ -20814,6 +20814,8 @@ function resolveChunkDebugCenter(policy) {
               currencyRef: pickupKind === "currency" ? definitionId : null,
               definitionId,
               modelAssetId: item.worldModelAssetId || spawn.worldModelAssetId || null,
+              // Kevin 2-12: de kleur van het item (🎨 Kleuren) ook op het model op de grond.
+              modelTint: pickupKind === "item" ? tintOfItem(item) : null,
               modelScale: num(item.worldModelScale || spawn.worldModelScale, 0.45),
               editorRotationX: num(spawn.rotationX, 0),
               editorRotationY: num(spawn.rotationY, 0),
@@ -20889,7 +20891,9 @@ function resolveChunkDebugCenter(policy) {
       group.userData.runtimeTargetId = target?.instanceId || null;
       group.userData.runtimeTargetPayload = Object.assign({}, target);
       if (target?.actorClips) group.userData.actorClips = Object.assign({}, target.actorClips);
-      loadModelInto(group, assetId, world, function () {
+      loadModelInto(group, assetId, world, function (clone) {
+        // Kevin 2-12: een item op de grond in de kleur van het item (gedeelde kopie van het materiaal, het asset blijft gelijk).
+        if (target?.modelTint && clone) tintGear(clone, target.modelTint);
         if (group.userData.actorAnimation) playAnimationState(group, group.userData.actorAnimation, 0);
         markRuntimeTargetTree(group, target);
         const targetRoot = group.parent;
@@ -21029,6 +21033,7 @@ function resolveChunkDebugCenter(policy) {
       hp: target.healthCurrent ?? null,
       hpMax: target.healthMax ?? null,
       modelAssetId: target.modelAssetId || "",
+      modelTint: target.modelTint || null,
       modelScale: target.modelScale ?? null,
       modelScaleX: target.modelScaleX ?? null,
       modelScaleY: target.modelScaleY ?? null,
@@ -21051,6 +21056,7 @@ function resolveChunkDebugCenter(policy) {
         // Een dood actor-model behouden: opnieuw opbouwen zou de eindpose wissen.
         available: target.actorTarget === true && target.entityKind === "enemy" ? true : target.available !== false,
         modelAssetId: target.modelAssetId || "",
+        modelTint: target.modelTint || null,
         scale: [target.modelScale ?? null, target.modelScaleX ?? null, target.modelScaleY ?? null, target.modelScaleZ ?? null],
         rotation: [target.modelRotationX ?? null, target.modelRotationY ?? null, target.modelRotationZ ?? null],
         renderBody: target.renderBody !== false

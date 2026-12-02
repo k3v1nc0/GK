@@ -10,7 +10,8 @@ import { cleanXpCurve, xpCostAt, xpTotals } from "../shared/level-math.js";
 import { areaCenterMm, areaCirclePointsMm, areaRectPointsMm, areaSoort, convertAreaSoort } from "../shared/area-soorten.js?v=20261123-muur14";
 import { QUEST_START_MODES, hasOwnSteps, objectiveText, questGraphIssues, questStartIssues, questStartMode, requirementText, stepsFromSimple } from "../shared/quest-graph.js?v=20261110-fase5";
 import { openQuestBuilder } from "./quest-builder.js?v=20261110-fase5";
-import { ATTACH_POINTS, attachPointDef, attachPointForItem, normalizeBodyHides } from "../shared/equipment-attach.js?v=20261201-u4";
+import { ATTACH_POINTS, attachPointDef, attachPointForItem, normalizeBodyHides, tintOfItem } from "../shared/equipment-attach.js?v=20261201-u4";
+import { tintImage, tintedIconUrl } from "../shared/tint-icon.js?v=20261202-kleur";
 
 const DOC_MIME = "application/x-gk-doc";
 
@@ -191,10 +192,22 @@ export function createDocBench(options = {}) {
     return assetById(body.worldModelAssetId || body.modelAssetId || body.iconAssetId || body.effectIconAssetId || "");
   }
 
+  // Kevin 2-12: een item met 🎨 Kleuren toont zijn model-plaatje in die kleur (het asset en zijn thumbnail blijven gelijk).
+  // Alleen het plaatje van het Model; een eigen icoon blijft zoals het is.
+  function docThumbTint(doc, asset) {
+    const body = doc?.body || {};
+    if (!asset || !body.worldModelAssetId || asset.id !== body.worldModelAssetId || !body.bodyTintOn) return null;
+    return tintOfItem(Object.assign({}, body, { bodyTint: body.bodyTint || "#c8d2dc" }));
+  }
+  function docThumbPath(doc) {
+    const asset = docThumbAsset(doc);
+    return tintedIconUrl(asset?.thumbnailPath || "", docThumbTint(doc, asset));
+  }
+
   function thumb(doc, kindIcon) {
     const box = el("div", { class: "wbdThumb" });
     const asset = docThumbAsset(doc);
-    if (asset?.thumbnailPath) box.append(el("img", { src: asset.thumbnailPath, alt: "", loading: "lazy", draggable: "false" }));
+    if (asset?.thumbnailPath) box.append(tintImage(el("img", { src: asset.thumbnailPath, alt: "", loading: "lazy", draggable: "false" }), asset.thumbnailPath, docThumbTint(doc, asset)));
     else box.append(el("span", { class: "wbdThumbIcon", text: kindIcon || "📄" }));
     return box;
   }
@@ -457,7 +470,7 @@ export function createDocBench(options = {}) {
       getOptions: () => (pickerOptions || []).map((option) => {
         const doc = bench.doc(option.value);
         const asset = doc ? docThumbAsset(doc) : assetById(option.value);
-        return { ...option, thumbnailPath: asset?.thumbnailPath || "", icon: doc ? bench.spec(doc.kind)?.icon : icon };
+        return { ...option, thumbnailPath: doc ? docThumbPath(doc) : asset?.thumbnailPath || "", icon: doc ? bench.spec(doc.kind)?.icon : icon };
       })
     });
   }
@@ -474,7 +487,7 @@ export function createDocBench(options = {}) {
       value, filled: Boolean(value),
       icon: refSpec?.icon || field.ui?.icon || "🔗",
       name: target ? docName(target) : value,
-      thumbPath: docThumbAsset(target)?.thumbnailPath || "",
+      thumbPath: docThumbPath(target),
       emptyText: "Sleep hier een " + (refSpec?.label || field.refKind).toLowerCase() + " op",
       accepts: (transfer) => Array.from(transfer.types || []).includes(DOC_MIME),
       onDrop: (transfer) => {
@@ -509,7 +522,7 @@ export function createDocBench(options = {}) {
       const target = bench.doc(row.ref);
       const slot = dropSlot({
         value: row.ref, filled: Boolean(row.ref), icon: bench.spec(String(row.ref).split(":")[0])?.icon || "🔗",
-        name: target ? docName(target) : row.ref, thumbPath: docThumbAsset(target)?.thumbnailPath || "", emptyText: "Sleep hier",
+        name: target ? docName(target) : row.ref, thumbPath: docThumbPath(target), emptyText: "Sleep hier",
         accepts: (transfer) => Array.from(transfer.types || []).includes(DOC_MIME),
         onDrop: (transfer) => setRef(index, transfer.getData(DOC_MIME)),
         onClear: null, pickerOptions: options(), onPick: (docKey) => setRef(index, docKey)
@@ -765,7 +778,7 @@ export function createDocBench(options = {}) {
       const target = bench.doc(ref);
       const slot = dropSlot({
         value: ref, filled: Boolean(ref), icon: entry.tableRef ? "🎁" : entry.currencyRef ? "🪙" : "🎒", name: target ? docName(target) : ref,
-        thumbPath: docThumbAsset(target)?.thumbnailPath || "", emptyText: "Sleep item",
+        thumbPath: docThumbPath(target), emptyText: "Sleep item",
         accepts: (transfer) => Array.from(transfer.types || []).includes(DOC_MIME),
         onDrop: (transfer) => {
           const docKey = transfer.getData(DOC_MIME);

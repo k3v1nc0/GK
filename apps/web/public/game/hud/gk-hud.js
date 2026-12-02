@@ -9,6 +9,7 @@ import { ICON_PATHS } from "./gk-icon-paths.js?v=20261110-fase5b";
 import { createHudMinimap } from "./gk-minimap.js?v=20261124-binnen2";
 import { formatDuration } from "../../shared/effect-math.js?v=20261102-heal2";
 import { labelOffset } from "./label-placement.js?v=20261118-label-lock1";
+import { tintImage } from "../../shared/tint-icon.js?v=20261202-kleur";
 
 const STORE_KEY = "gk:hud:v1";
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -907,9 +908,15 @@ export function createGkHud(api) {
     const url = api.assetUrl(assetId, thumb);
     return url ? h("img", { src: url, alt: "", loading: "lazy", draggable: "false" }) : null;
   }
+  // Kevin 2-12: het plaatje van het model in de kleur van het item (🎨 Kleuren); een eigen icoon blijft zoals het is.
+  function modelImg(def) {
+    const img = assetImg(def?.modelAssetId, true);
+    if (img && def?.tint) tintImage(img, img.getAttribute("src"), def.tint);
+    return img;
+  }
   function itemVisual(itemId, slotId) {
     const def = catalogItem(itemId);
-    const img = assetImg(def?.iconAssetId, false) || assetImg(def?.modelAssetId, true);
+    const img = assetImg(def?.iconAssetId, false) || modelImg(def);
     if (img) return img;
     const slot = slotKey(def?.equipSlot || slotId);
     return ico(SLOT_ICON[slot] || nameIcon(def?.displayName) || CATEGORY_ICON[def?.category] || "cardboard-box");

@@ -6,6 +6,7 @@ import { economyValues } from "../shared/authoring/kinds/economy.js";
 import { professionProgress } from "../shared/authoring/kinds/profession.js";
 import { isCombatIntent, sanitizeCombatIntent } from "./runtime/combat-adapter.js";
 import { computeDamage } from "../../apps/web/public/shared/combat-math.js";
+import { tintOfItem } from "../../apps/web/public/shared/equipment-attach.js";
 import { equipBonusAt, levelEdgePct, statAtLevel, toRealPool } from "../../apps/web/public/shared/level-math.js";
 import { isActorInstanceId, isResourceInstanceId } from "./runtime/actor-runtime.js";
 import { computeHeal, describeEffect, effectBonuses, effectFromSource } from "../../apps/web/public/shared/effect-math.js";
@@ -1390,6 +1391,8 @@ export class Node03RuntimeService {
       displayName: kind === "currency" ? displayForCurrency(ctx.catalogs, definitionId) : displayForItem(ctx.catalogs, definitionId),
       visualEntityId: safeEntityReferenceId(instanceId),
       modelAssetId: item.worldModelAssetId || null,
+      // Kevin 2-12: de kleur van het item (🎨 Kleuren) ook op het model op de grond; null haalt een oude kleur weg.
+      modelTint: kind === "item" ? tintOfItem(item) : null,
       modelScale: safeNumber(item.worldModelScale || spawn.worldModelScale, 0.45),
       amount: Math.max(1, safeInteger(spawn.amount || spawn.minAmount, 1)),
       minAmount: Math.max(1, safeInteger(spawn.minAmount || spawn.amount, 1)),
@@ -3571,6 +3574,8 @@ export class Node03RuntimeService {
         // Stap 4 (HUD): plaatje in de tas en de knoppen Uitrusten / Gebruiken / Weggooien.
         iconAssetId: item.iconAssetId || null,
         modelAssetId: item.worldModelAssetId || null,
+        // Kevin 2-12: het plaatje van het model in de tas krijgt de kleur van het item (een eigen icoon niet).
+        tint: tintOfItem(item),
         equipSlot: item.equipmentSlotRef && slots[item.equipmentSlotRef] ? item.equipmentSlotRef : null,
         healAmount: safeInteger(item.healAmount, 0),
         useCooldownS: safeInteger(item.useCooldownS, 0),
@@ -3803,6 +3808,7 @@ export class Node03RuntimeService {
           healthMax: entity.healthMax ?? null,
           visualEntityId: entity.visualEntityId || null,
           modelAssetId: entity.modelAssetId || null,
+          modelTint: entity.modelTint || null,
           modelScale: safeNumber(entity.modelScale, 1),
           modelScaleX: entity.modelScaleX ?? null,
           modelScaleY: entity.modelScaleY ?? null,
