@@ -10462,9 +10462,10 @@ function resolveChunkDebugCenter(policy) {
   }
 
   // Kevin 2-12: alles buiten "Objecten laden tot" (Project > Camera) is weg: huizen, muren, ramen, platen op muren,
-  // lampen, vloeren, NPC's, vijanden, andere spelers en hun namen. Spelbeeld "Bomen en objecten tot" mag het per speler
-  // nog korter maken (de kleinste telt). Zo'n ding gaat naar TREE_POOL_LAYER: de camera en de schaduw tekenen die laag
-  // niet en klikken gaat er niet doorheen. .visible blijft van de rest van de code (rondlopende NPC, AOI). Om de 300 ms.
+  // lampen, vloeren, NPC's, vijanden, andere spelers, hun namen en hun aanvallen. Spelbeeld "Bomen en objecten tot" mag
+  // het per speler nog korter maken (de kleinste telt). Om de 300 ms. Zo'n ding krijgt een eigen .visible die altijd
+  // false zegt: wat de rest van de code erin zet (rondlopende NPC, dood, AOI) bewaren we en komt terug als het weer
+  // dichtbij is. Zo zijn ook stukken die later bijkomen (model klaar, flits bij een klap) meteen weg.
   const farCull = { base: 0, checkedAt: -Infinity, lastRange: -1 };
   const farBox = new THREE.Box3();
   const farBoxPart = new THREE.Box3();
@@ -10479,11 +10480,13 @@ function resolveChunkDebugCenter(policy) {
   }
   function farBoxOf(root) {
     farBox.makeEmpty();
+    let pooled = false;
     root.updateWorldMatrix(true, true);
     root.traverse(function (node) {
       if (!node.geometry || node.isLight) return;
       if (node.isInstancedMesh) {
-        if (node.parent?.userData?.poolKey) return;
+        // Bomen in een bundel: die doet updateTreePools per boom. Zo'n wortel laten we staan.
+        if (node.parent?.userData?.poolKey) { pooled = true; return; }
         if (!node.boundingBox) node.computeBoundingBox();
         farBoxPart.copy(node.boundingBox);
       } else {
@@ -10492,6 +10495,7 @@ function resolveChunkDebugCenter(policy) {
       }
       farBox.union(farBoxPart.applyMatrix4(node.matrixWorld));
     });
+    if (pooled) return { n: root.children.length, pooled: true };
     if (farBox.isEmpty()) return null;
     return {
       n: root.children.length,
@@ -10500,17 +10504,26 @@ function resolveChunkDebugCenter(policy) {
       r: Math.hypot(farBox.max.x - farBox.min.x, farBox.max.z - farBox.min.z) / 2
     };
   }
-  function farLayers(root, hide) {
-    root.traverse(function (node) {
-      if (node.isLight || (node.isInstancedMesh && node.parent?.userData?.poolKey)) return;
-      const data = node.userData || (node.userData = {});
-      if (hide) {
-        if (data.gkFarLayers === undefined) { data.gkFarLayers = node.layers.mask; node.layers.set(TREE_POOL_LAYER); }
-      } else if (data.gkFarLayers !== undefined) {
-        node.layers.mask = data.gkFarLayers;
-        delete data.gkFarLayers;
-      }
-    });
+  function farHide(root, hide) {
+    const data = root.userData;
+    if (hide) {
+      if (data.gkFarCulled === true) return false;
+      data.gkFarWant = root.visible;
+      data.gkFarCulled = true;
+      Object.defineProperty(root, "visible", {
+        configurable: true,
+        enumerable: true,
+        get: function () { return false; },
+        set: function (value) { data.gkFarWant = value; }
+      });
+      return true;
+    }
+    if (data.gkFarCulled !== true) return false;
+    data.gkFarCulled = false;
+    delete root.visible;
+    root.visible = data.gkFarWant !== false;
+    delete data.gkFarWant;
+    return true;
   }
   function updateFarCull(time) {
     if (mode !== "game") return;
@@ -10531,23 +10544,13 @@ function resolveChunkDebugCenter(policy) {
           if (!data.gkFarBox || data.gkFarBox.n !== root.children.length) data.gkFarBox = farBoxOf(root);
           place = data.gkFarBox || { x: root.position.x, z: root.position.z, r: 0 };
         }
-        const distance = Math.hypot(place.x - center.x, place.z - center.z) - place.r;
-        // 3 m speling: geen knipperen als je precies op de grens staat.
-        far = data.gkFarCulled === true ? distance > range - 3 : distance > range;
-      }
-      if (far) {
-        // Opnieuw doorlopen als er iets bij kwam (model klaar met laden) of om de 2 s.
-        if (data.gkFarCulled !== true || data.gkFarN !== root.children.length || time - (data.gkFarAt || 0) > 2000) {
-          farLayers(root, true);
-          data.gkFarN = root.children.length;
-          data.gkFarAt = time;
+        if (!place.pooled) {
+          const distance = Math.hypot(place.x - center.x, place.z - center.z) - place.r;
+          // 2 m speling: geen knipperen als je precies op de grens staat.
+          far = data.gkFarCulled === true ? distance > range - 2 : distance > range;
         }
-        if (data.gkFarCulled !== true) { data.gkFarCulled = true; changed = true; }
-      } else if (data.gkFarCulled === true) {
-        farLayers(root, false);
-        data.gkFarCulled = false;
-        changed = true;
       }
+      if (farHide(root, far)) changed = true;
     }
     if (changed) requestRender("far-cull");
   }
@@ -14745,9 +14748,9 @@ function resolveChunkDebugCenter(policy) {
   // Zet de game-camera in de gekozen stand. Top-down: de waarden van applyCameraConfig blijven (zoals altijd).
   function applyGameCameraMode(cam) {
     camConfigSource = cam || null;
-    // Kevin 2-12: verder dan "Objecten laden tot" is alles weg (updateFarCull); minder dan 10 m telt als 10 m.
+    // Kevin 2-12: verder dan "Objecten laden tot" is alles weg (updateFarCull); 0 telt als 1 m (alleen jij).
     const objectDistance = Number(cam?.thirdPerson?.objectDistance);
-    farCull.base = Number.isFinite(objectDistance) ? Math.max(10, objectDistance) : 0;
+    farCull.base = Number.isFinite(objectDistance) ? Math.max(1, objectDistance) : 0;
     camMode = resolvedGameCameraMode(cam);
     camSmoothedDistance = Infinity;
     camLastOrbitAt = 0;

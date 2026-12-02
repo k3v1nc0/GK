@@ -96,7 +96,7 @@ export const CAMERA_FIELDS = {
     help("Tot hoe ver je in third-person kijkt; met de mist aan loopt de wereld daar weg in de mist (in de kleur van de horizon). Korter = sneller op een oude laptop. Minder dan 10 m telt als 10 m.",
       "150-300 m; voor mobiel en een oude laptop 60-120 m.", "De game hapert als je naar de horizon kijkt → korter. Je ziet de rand van de wereld → korter (mist verbergt hem)."), { range: [0, 500] }),
   cameraTpObjectDistance: num("Objecten laden tot", "🌲", 56, 0, 500, 2, "m", TP_GROUP,
-    help("Tot hoe ver om je heen bomen, huizen en andere modellen geladen worden (in vakken van 14 m, minstens het vak om je heen). Wat verder staat is in de game helemaal weg: ook huizen, muren, lampen, NPC's, andere spelers en hun namen. Minder dan 10 m telt als 10 m. Verder = mooier, maar zwaarder.", "40-70 m op een oude laptop.", "Bomen en huizen floepen vlak voor je in beeld → verder. De game hapert → dichterbij."), { range: [0, 500] }),
+    help("Tot hoe ver om je heen bomen, huizen en andere modellen geladen worden (in vakken van 14 m, minstens het vak om je heen). Wat verder staat is in de game helemaal weg: ook huizen, muren, lampen, NPC's, andere spelers, hun namen en hun aanvallen. 0 = alleen jij. Verder = mooier, maar zwaarder.", "40-70 m op een oude laptop.", "Bomen en huizen floepen vlak voor je in beeld → verder. De game hapert → dichterbij."), { range: [0, 500] }),
 
   // Mobiel: joystick en slepen (alleen in third-person op een telefoon of tablet).
   cameraTouchStickSide: { type: "select", required: false, options: ["left", "right"], optionIcons: { left: "⬅️", right: "➡️" },

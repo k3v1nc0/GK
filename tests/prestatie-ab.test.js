@@ -28,9 +28,10 @@ test("B: 1 bundel per soort voor alle vakken, tot Bomen en objecten tot; de vak-
 });
 
 test("C: verder dan Objecten laden tot is alles weg (ook namen); schuiven 0-500 en Schaduw tot vanaf 0", async () => {
-  assert.match(runtime, /farCull\.base = Number\.isFinite\(objectDistance\) \? Math\.max\(10, objectDistance\) : 0;/);
+  assert.match(runtime, /farCull\.base = Number\.isFinite\(objectDistance\) \? Math\.max\(1, objectDistance\) : 0;/);
   assert.match(runtime, /if \(mode === "game"\) \{ updateTreePools\(time\); updateFarCull\(time\); \}/);
-  assert.match(runtime, /data\.gkFarLayers = node\.layers\.mask; node\.layers\.set\(TREE_POOL_LAYER\);/, "via de laag, .visible blijft van de rest");
+  assert.match(runtime, /get: function \(\) \{ return false; \},\n {8}set: function \(value\) \{ data\.gkFarWant = value; \}/, "eigen .visible: wat de rest erin zet komt terug");
+  assert.match(runtime, /if \(node\.parent\?\.userData\?\.poolKey\) \{ pooled = true; return; \}/, "wortels met bomen-bundels blijven staan");
   assert.match(runtime, /root\.visible === false \|\| root\.userData\?\.gkFarCulled === true\) continue;/, "geen naam van een NPC of vijand ver weg");
   assert.match(runtime, /record\.root\.userData\?\.gkFarCulled === true\) continue;/, "geen naam van een speler ver weg");
   assert.match(runtime, /if \(d > range\) continue;/, "bomen ook tot die grens");
