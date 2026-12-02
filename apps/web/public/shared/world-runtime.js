@@ -7315,8 +7315,28 @@ function resolveChunkDebugCenter(policy) {
     return worldPerformance.shared;
   }
 
+  // Kevin 2-12 (onder 60 draws / 70.000 tris): Spelbeeld > Schaduw tot. Alleen wat dichtbij staat werpt schaduw
+  // (het schaduwgebied van de zon wordt kleiner, dus ook scherper); 0 = geen schaduw. null = zoals de wereld is ingesteld.
+  // Nooit groter dan de wereld zelf toestaat.
+  let shadowRangeOverride = null;
+  const shadowPolicyView = { base: null, range: null, value: null };
   function currentShadowPolicy() {
-    return shadowPolicy;
+    if (mode !== "game" || shadowRangeOverride === null || !shadowPolicy) return shadowPolicy;
+    if (shadowPolicyView.base !== shadowPolicy || shadowPolicyView.range !== shadowRangeOverride) {
+      shadowPolicyView.base = shadowPolicy;
+      shadowPolicyView.range = shadowRangeOverride;
+      shadowPolicyView.value = shadowRangeOverride === 0
+        ? Object.assign({}, shadowPolicy, { enabled: false })
+        : Object.assign({}, shadowPolicy, { cameraSize: Math.min(Math.max(1, num(shadowPolicy.cameraSize, 70)), shadowRangeOverride) });
+    }
+    return shadowPolicyView.value;
+  }
+  function setShadowRange(value) {
+    const next = value === null || value === undefined ? null : clamp(Math.round(num(value, 20)), 0, 100);
+    if (next === shadowRangeOverride) return;
+    shadowRangeOverride = next;
+    if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+    requestRender("shadow-range");
   }
 
   function liveEditorCameraTarget() {
@@ -8957,6 +8977,7 @@ function resolveChunkDebugCenter(policy) {
     frameTiming.shouldAnimateModels = shouldAnimateModels;
     frameTiming.shouldAnimateSurfaces = shouldAnimateSurfaces;
     let sectionStart = performance.now();
+    if (mode === "game") updateTreePools(time);
     if (shouldAnimateModels) {
       if (mode === "game") { pickFootIk(time); updateGearDistance(time); }
       for (const record of animationMixers.values()) {
@@ -10302,6 +10323,138 @@ function resolveChunkDebugCenter(policy) {
     if (!tint) return;
     if (Array.isArray(target)) target.forEach(tuneMetalIn);
     else tuneMetalIn(target);
+  }
+
+  // Kevin 2-12 (stap B, onder 60 draws / 70.000 tris): bomen en objecten. De bundels staan per vak (een bos van 12 vakken
+  // met 4 boomsoorten = tientallen tekenbeurten). Hier tekenen we per soort 1 bundel voor alle vakken samen, en alleen
+  // wat binnen "Bomen en objecten tot" staat (Spelbeeld). Wat binnen "Schaduw tot" staat zit in een eigen bundel die
+  // schaduw werpt; de rest niet. De bundels per vak blijven bestaan (vakken laden, botsen, kaart), maar gaan naar een
+  // eigen laag (TREE_POOL_LAYER) die de camera niet tekent. Om de 6 m lopen of als er een vak bijkomt: opnieuw vullen.
+  const TREE_POOL_LAYER = 7;
+  const treePool = { range: 60, batches: new Set(), pools: new Map(), signature: "", lastX: Infinity, lastZ: Infinity, lastShadow: -1, checkedAt: -Infinity, dirty: true, generation: -1 };
+  const treePoolMatrix = new THREE.Matrix4();
+  function registerInstanceBatch(group) {
+    if (mode !== "game" || !group) return;
+    treePool.batches.add(group);
+    treePool.dirty = true;
+  }
+  function visibleInScene(object) {
+    for (let node = object; node; node = node.parent) {
+      if (node.visible === false) return false;
+      if (node === scene) return true;
+    }
+    return false;
+  }
+  function setTreeRange(value) {
+    const next = clamp(Math.round(num(value, 60)), 0, 400);
+    if (next === treePool.range) return;
+    treePool.range = next;
+    treePool.dirty = true;
+    if (next === 0) releaseTreePools();
+    requestRender("tree-range");
+  }
+  function releaseTreePools() {
+    for (const entry of treePool.pools.values()) {
+      for (const mesh of [entry.near, entry.far]) if (mesh) { mesh.parent?.remove(mesh); mesh.dispose(); }
+      entry.geometry.dispose();
+      entry.material.dispose();
+    }
+    treePool.pools.clear();
+    for (const group of treePool.batches) for (const child of group.children) if (child.isInstancedMesh) child.layers.set(0);
+    treePool.signature = "";
+    treePool.dirty = true;
+  }
+  function treePoolMesh(entry, which, capacity) {
+    const current = entry[which];
+    if (current && current.instanceMatrix.count >= capacity) return current;
+    if (current) { current.parent?.remove(current); current.dispose(); }
+    const mesh = new THREE.InstancedMesh(entry.geometry, entry.material, Math.max(16, Math.ceil(capacity * 1.5)));
+    mesh.name = entry.name + (which === "near" ? " [samen, schaduw]" : " [samen]");
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = entry.receiveShadow;
+    mesh.castShadow = false;
+    mesh.count = 0;
+    mesh.userData = { runtimeAlive: true, treePool: true, runtimeResourcesShared: true };
+    mesh.raycast = function () {};
+    scene.add(mesh);
+    entry[which] = mesh;
+    return mesh;
+  }
+  function updateTreePools(time) {
+    if (mode !== "game") return;
+    if (treePool.generation !== worldBuildGeneration) {
+      releaseTreePools();
+      treePool.generation = worldBuildGeneration;
+    }
+    if (treePool.range <= 0 || time - treePool.checkedAt < 250) return;
+    treePool.checkedAt = time;
+    const center = player.root ? player.root.position : camTarget;
+    const sources = [];
+    let signature = "";
+    for (const group of treePool.batches) {
+      if (!group.parent) {
+        if (group.userData.gkPoolSeen || group.userData.runtimeAlive === false) { treePool.batches.delete(group); treePool.dirty = true; }
+        continue;
+      }
+      group.userData.gkPoolSeen = true;
+      if (!visibleInScene(group)) continue;
+      sources.push(group);
+      signature += group.id + ",";
+    }
+    const policy = currentShadowPolicy();
+    const shadow = policy?.enabled ? Math.max(1, num(policy.cameraSize, 70)) : 0;
+    const moved = Math.hypot(center.x - treePool.lastX, center.z - treePool.lastZ);
+    if (!treePool.dirty && signature === treePool.signature && moved < 6 && shadow === treePool.lastShadow) return;
+    treePool.dirty = false;
+    treePool.signature = signature;
+    treePool.lastX = center.x;
+    treePool.lastZ = center.z;
+    treePool.lastShadow = shadow;
+    const lists = new Map();
+    for (const group of sources) {
+      let index = 0;
+      for (const mesh of group.children) {
+        if (!mesh.isInstancedMesh) continue;
+        const key = group.userData.poolKey + "|" + index;
+        index += 1;
+        mesh.layers.set(TREE_POOL_LAYER);
+        let entry = treePool.pools.get(key);
+        if (!entry) {
+          const material = mesh.material.clone();
+          tuneMetal(material);
+          entry = { key, name: group.name || key, geometry: mesh.geometry.clone(), material, receiveShadow: mesh.receiveShadow, near: null, far: null };
+          treePool.pools.set(key, entry);
+        }
+        let list = lists.get(entry);
+        if (!list) { list = { near: [], far: [], casts: false }; lists.set(entry, list); }
+        const casts = shadow > 0 && mesh.castShadow === true;
+        list.casts = list.casts || casts;
+        mesh.updateMatrixWorld();
+        for (let i = 0; i < mesh.count; i += 1) {
+          mesh.getMatrixAt(i, treePoolMatrix);
+          treePoolMatrix.premultiply(mesh.matrixWorld);
+          const e = treePoolMatrix.elements;
+          const d = Math.hypot(e[12] - center.x, e[14] - center.z);
+          if (d > treePool.range) continue;
+          const target = casts && d <= shadow + 4 ? list.near : list.far;
+          for (let k = 0; k < 16; k += 1) target.push(e[k]);
+        }
+      }
+    }
+    for (const entry of treePool.pools.values()) {
+      const list = lists.get(entry) || { near: [], far: [], casts: false };
+      for (const which of ["near", "far"]) {
+        const floats = list[which];
+        const count = floats.length / 16;
+        if (!count && !entry[which]) continue;
+        const mesh = treePoolMesh(entry, which, count);
+        if (count) mesh.instanceMatrix.array.set(floats);
+        mesh.count = count;
+        mesh.castShadow = which === "near" && list.casts;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+    requestRender("tree-pool");
   }
 
   // U5 (Kevin 1-12): zuinig met 20 spelers in volle uitrusting. Na aantrekken voegen we lijf + harnas van een speler
@@ -16203,6 +16356,8 @@ function resolveChunkDebugCenter(policy) {
       if (typeof mesh.computeBoundingSphere === "function") mesh.computeBoundingSphere();
       group.add(mesh);
     }
+    group.userData.poolKey = batchKind + "|" + String(options.poolKey || group.name);
+    registerInstanceBatch(group);
     return group;
   }
 
@@ -16271,6 +16426,7 @@ function resolveChunkDebugCenter(policy) {
         const batch = createInstancedScatterBatch(gltf, chunkInstances, {
           batchKind: "scatter",
           groupName: asset.name || asset.id,
+          poolKey: asset.id,
           castShadow: options.castShadow !== false,
           receiveShadow: options.receiveShadow !== false,
           smoothShading: worldData?.world?.performance?.shared?.smoothShading !== false,
@@ -18473,6 +18629,7 @@ function resolveChunkDebugCenter(policy) {
       const batch = createInstancedScatterBatch(gltf, instances, {
         batchKind: "staticProp",
         groupName: asset.name || asset.id,
+        poolKey: asset.id,
         castShadow: staticPropShadowOptions().castShadow,
         receiveShadow: staticPropShadowOptions().receiveShadow,
         smoothShading: worldData?.world?.performance?.shared?.smoothShading !== false,
@@ -22483,6 +22640,8 @@ function resolveChunkDebugCenter(policy) {
     };
     scene.traverseVisible(function (object) {
       if (!(object.isMesh || object.isSprite || object.isLine || object.isPoints) || !object.material) return;
+      if (!object.layers.test(camera.layers)) return;
+      if (object.isInstancedMesh && object.count === 0) return;
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       if (!materials.some((material) => material && material.visible !== false)) return;
       const draws = Array.isArray(object.material) ? Math.max(1, object.geometry?.groups?.length || 0) : 1;
@@ -22840,6 +22999,8 @@ function resolveChunkDebugCenter(policy) {
     lookPortraits.clear();
     metalMaterials.clear();
     window.clearTimeout(gearMerge.timer);
+    releaseTreePools();
+    treePool.batches.clear();
     gearMerge.pending.clear();
     for (const material of gearTintCache.values()) material.dispose();
     gearTintCache.clear();
@@ -23447,6 +23608,8 @@ function resolveChunkDebugCenter(policy) {
     setFootIkRange: setFootIkRange,
     setGearMerge: setGearMerge,
     setGearRange: setGearRange,
+    setShadowRange: setShadowRange,
+    setTreeRange: setTreeRange,
     lookPortrait: lookPortrait,
     setRealLampCount: setRealLampCount,
     getPlayerState: getPlayerState,
