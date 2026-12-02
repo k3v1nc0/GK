@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-ch";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-mob";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261201-u4";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
@@ -8,7 +8,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
-import { createGkHud } from "./hud/gk-hud.js?v=20261202-ch";
+import { createGkHud } from "./hud/gk-hud.js?v=20261202-mob";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -15834,6 +15834,8 @@ function updateConnectionLight() {
     cpuPercent: healthFresh ? state.net.serverCpuPercent : null,
     gpuPercent: gpuLoad ? gpuLoad.percent : null,
     gpuMs: gpuLoad ? gpuLoad.gpuMs : null,
+    deviceCpuPercent: gpuLoad ? gpuLoad.cpuPercent : null,
+    deviceCpuMs: gpuLoad ? gpuLoad.cpuMs : null,
     tickStatus: healthFresh ? state.net.serverTickStatus : null,
     packetLossPercent: pingProbeLossPercent()
   });

@@ -4738,6 +4738,7 @@ export function createGkWorldRuntime(canvas, options = {}) {
   }
   const gpuFrameTimer = mode === "game" ? createGpuFrameTimer(renderer.getContext()) : null;
   let renderCpuEmaMs = 0;
+  let deviceCpuEmaMs = 0;
   // Automatische resolutie (game): zakt de framerate omdat de videokaart het niet bijhoudt, dan rendert de game
   // tijdelijk met minder pixels (tot pixelRatioMin) en gaat weer omhoog zodra er ruimte is.
   const adaptiveResolution = { lastCheckAt: 0, raiseBlockedUntil: 0, slowSince: 0, fastSince: 0 };
@@ -8940,6 +8941,8 @@ function resolveChunkDebugCenter(policy) {
       return;
     }
     DEBUG_RUNTIME.renderCount += 1;
+    // Kevin 2-12: CPU mob = hoeveel van elke beeldtijd dit apparaat aan de game rekent (voor telefoons zonder GPU-meting).
+    const frameWorkStart = performance.now();
     const previousFrameTime = Number(lastTime) || time;
     const frameMs = Math.max(0, Math.min(1000, time - previousFrameTime));
     const rawDelta = frameMs / 1000;
@@ -9046,6 +9049,8 @@ function resolveChunkDebugCenter(policy) {
     frameTiming.updateAnimationMs = frameTiming.animationMs;
     frameTiming.syncChunkDebugStateMs = frameTiming.syncChunkMs;
     frameTiming.updatePerformanceHudMs = frameTiming.hudMs;
+    const frameWorkMs = performance.now() - frameWorkStart;
+    deviceCpuEmaMs = deviceCpuEmaMs > 0 ? deviceCpuEmaMs * 0.9 + frameWorkMs * 0.1 : frameWorkMs;
     DEBUG_RUNTIME.lastFrameTiming = frameTiming;
     settleFrameProfileWaiters(frameTiming);
     running = false;
@@ -22296,7 +22301,9 @@ function resolveChunkDebugCenter(policy) {
     const gpuMs = gpuFrameTimer && gpuFrameTimer.emaMs !== null ? gpuFrameTimer.emaMs : null;
     const frameMs = perfHudFrameMs > 0 ? perfHudFrameMs : null;
     const percent = gpuMs === null || frameMs === null ? null : Math.max(0, Math.min(100, gpuMs / frameMs * 100));
-    return { gpuMs: gpuMs, frameMs: frameMs, percent: percent };
+    const cpuMs = deviceCpuEmaMs > 0 ? deviceCpuEmaMs : null;
+    const cpuPercent = cpuMs === null || frameMs === null ? null : Math.max(0, Math.min(100, cpuMs / frameMs * 100));
+    return { gpuMs: gpuMs, frameMs: frameMs, percent: percent, cpuMs: cpuMs, cpuPercent: cpuPercent };
   }
 
   function buildPerformanceSnapshot() {

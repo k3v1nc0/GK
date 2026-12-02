@@ -58,3 +58,11 @@ test("D: anderen een schaduwvlekje (1 draw), wapens van anderen per soort samen,
   assert.match(terrain, /block = \{ key: "blok:" \+ key,/, "een blok heet nooit als een vak");
   assert.match(terrain, /if \(built >= 1\) \{/, "hooguit 1 blok per frame");
 });
+
+test("E: rijtje rechtsboven: CPU mob als de GPU niet te meten is, de accu en de echte tijd bij volledig scherm", () => {
+  assert.match(hud, /if \(gpuLabel\) gpuLabel\.textContent = showMob \? "CPU mob" : "GPU";/);
+  assert.match(hud, /navigator\.getBattery\(\)\.then\(/);
+  assert.match(hud, /\(id === "healthClock" && !fullScreenNow\(\)\)/);
+  assert.match(game, /deviceCpuPercent: gpuLoad \? gpuLoad\.cpuPercent : null,/);
+  assert.match(runtime, /const cpuPercent = cpuMs === null \|\| frameMs === null \? null : Math\.max\(0, Math\.min\(100, cpuMs \/ frameMs \* 100\)\);/);
+});
