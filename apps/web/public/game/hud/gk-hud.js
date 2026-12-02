@@ -115,6 +115,8 @@ const DEFAULTS = { panel: null, tab: "bag", filter: "all", scroll: {}, item: nul
   objects: 0,
   // Kevin 2-12: Mist en zicht tot gaat voor de editor (Project > Zichtafstand), ook verder. 0 = zoals de editor.
   view: 0,
+  // Kevin 2-12: zoveel andere spelers dichtbij helemaal, de rest als plaatje. Gaat voor de editor (Project > Spelers volledig). 0 = zoals de editor.
+  fullPlayers: 0,
   // Kevin 2-12: Beeldkwaliteit low/mid/high zet de schuifjes hierboven; custom = zelf (alle schuifjes in beeld).
   quality: "mid",
   // Camera-keuze (19-11): "" = zoals de game is ingesteld, of "top-down" / "third-person" (alleen als de maker dat toestaat).
@@ -132,9 +134,9 @@ const DEFAULTS = { panel: null, tab: "bag", filter: "all", scroll: {}, item: nul
 const PIXEL_STEPS = [0.7, 1, 1.5, 2];
 // Kevin 2-12: Spelbeeld in Laag, Midden, Hoog of Eigen (dan alle schuifjes zelf). Binnen de grens van 60 draws en 70.000 tris.
 const QUALITY = {
-  low: { pixels: 1, lamps: 4, realLamps: 0, feet: 0, objects: 40, view: 80, shadow: 0, merge: true, blobs: true, gearRange: 15 },
-  mid: { pixels: 1, lamps: 8, realLamps: 1, feet: 10, objects: 70, view: 140, shadow: 15, merge: true, blobs: true, gearRange: 30 },
-  high: { pixels: 1.5, lamps: 16, realLamps: 3, feet: 20, objects: 150, view: 250, shadow: 30, merge: true, blobs: true, gearRange: 60 }
+  low: { pixels: 1, lamps: 4, realLamps: 0, feet: 0, objects: 40, view: 80, shadow: 0, merge: true, blobs: true, gearRange: 15, fullPlayers: 2 },
+  mid: { pixels: 1, lamps: 8, realLamps: 1, feet: 10, objects: 70, view: 140, shadow: 15, merge: true, blobs: true, gearRange: 30, fullPlayers: 4 },
+  high: { pixels: 1.5, lamps: 16, realLamps: 3, feet: 20, objects: 150, view: 250, shadow: 30, merge: true, blobs: true, gearRange: 60, fullPlayers: 8 }
 };
 const QUALITY_STEPS = [["low", "Laag"], ["mid", "Midden"], ["high", "Hoog"], ["custom", "Eigen"]];
 // Kaarten: big/mini = wat je ziet per soort (ontbreekt = aan, dus een nieuwe soort staat vanzelf aan), span = meters in beeld
@@ -2092,6 +2094,16 @@ export function createGkHud(api) {
     return h("label", { class: "gkScaleControl", title: "Mist en zicht tot" }, [
       h("input", { type: "range", min: 0, max: 500, step: 10, value, "data-view-range": "", "aria-label": "Mist en zicht tot" }),
       h("output", { text: value ? value + " m" : "Editor" })
+    ]);
+  }
+  function fullPlayersValue() {
+    return Math.max(0, Math.min(30, Math.round(num(store.fullPlayers, 0))));
+  }
+  function fullPlayersControl() {
+    const value = fullPlayersValue();
+    return h("label", { class: "gkScaleControl", title: "Spelers volledig" }, [
+      h("input", { type: "range", min: 0, max: 30, step: 1, value, "data-full-players": "", "aria-label": "Spelers volledig" }),
+      h("output", { text: value ? String(value) : "Editor" })
     ]);
   }
   function shadowRangeValue() {
@@ -4208,6 +4220,8 @@ export function createGkHud(api) {
         ])]),
       h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Wapens van anderen tot", "Verder weg zie je andere spelers zonder wapen en zonder schaduw. Lager is lichter voor de computer. 0 = altijd."),
         gearRangeControl()]),
+      h("div", { class: "gkRow" }, [ico("person"), tipLabel("Spelers volledig", "Zoveel andere spelers het dichtst bij je zie je helemaal (lijf, harnas, bewegen). Wie verder weg staat wordt een plaatje van zichzelf: bijna gratis, alle plaatjes samen 1 tekenbeurt. Een volledige speler in harnas kost zo'n 7.000 driehoeken. Gaat voor de editor (Project > Spelers volledig). 0 = zoals de editor."),
+        fullPlayersControl()]),
     ];
     const viewRows = [
       h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Beeldkwaliteit", "Laag = licht voor een telefoon of oude laptop. Midden = de gewone keuze. Hoog = verder kijken, meer schaduw en lampen (zwaarder). Eigen = alle schuifjes en knoppen zelf instellen."),
@@ -4590,7 +4604,7 @@ export function createGkHud(api) {
   }
 
   function syncSettings() {
-    const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.blobs, store.gearRange, store.shadow, store.objects, store.view, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
+    const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.blobs, store.gearRange, store.shadow, store.objects, store.view, store.fullPlayers, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
       store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthPacketLoss, store.healthBattery, store.healthClock, data().healthDefaults]);
     if (ui.sig.settings === signature) return;
     ui.sig.settings = signature;
@@ -4610,6 +4624,7 @@ export function createGkHud(api) {
     if (typeof api.setShadowRange === "function") api.setShadowRange(shadowRangeValue());
     if (typeof api.setTreeRange === "function") api.setTreeRange(treeRangeValue());
     if (typeof api.setViewRange === "function") api.setViewRange(viewRangeValue());
+    if (typeof api.setFullPlayers === "function") api.setFullPlayers(fullPlayersValue());
     if (typeof api.setCameraMode === "function") api.setCameraMode(data().cameraChoice ? (store.camera || null) : null);
     api.setMusic(store.music);
     api.setDebug(Boolean(store.debug && data().isAdmin), debugSlot);
@@ -6652,6 +6667,13 @@ export function createGkHud(api) {
       store.view = Math.max(0, Math.min(500, Math.round(Number(event.target.value) || 0)));
       event.target.nextElementSibling.textContent = store.view ? store.view + " m" : "Editor";
       if (typeof api.setViewRange === "function") api.setViewRange(store.view);
+      save();
+      return;
+    }
+    if (event.target.matches("[data-full-players]")) {
+      store.fullPlayers = Math.max(0, Math.min(30, Math.round(Number(event.target.value) || 0)));
+      event.target.nextElementSibling.textContent = store.fullPlayers ? String(store.fullPlayers) : "Editor";
+      if (typeof api.setFullPlayers === "function") api.setFullPlayers(store.fullPlayers);
       save();
       return;
     }

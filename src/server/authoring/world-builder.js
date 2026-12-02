@@ -279,7 +279,7 @@ export function cameraConfigOf(data = {}) {
   const touch = { side: values.cameraTouchStickSide === "right" ? "right" : "left", size: n("cameraTouchStickSize"), x: n("cameraTouchStickX"), y: n("cameraTouchStickY"),
     turnSpeed: n("cameraTouchTurnSpeed") / 100, runAtEdge: values.cameraTouchRunAtEdge !== false };
   return { camera, mode: values.cameraMode === "third_person" ? "third-person" : "top-down", playerChoice: values.cameraPlayerChoice === true,
-    topDownRotate: values.cameraTopDownRotate === true, thirdPerson, touch,
+    topDownRotate: values.cameraTopDownRotate === true, thirdPerson, touch, fullPlayers: Math.max(0, Math.round(n("cameraFullPlayers") || 0)),
     vision: values.cameraTopDownVision !== false, visionDark: Math.max(0, Math.min(1, n("cameraTopDownVisionDark") / 100)) };
 }
 
@@ -338,7 +338,7 @@ export function baseRuntimeWorld(data = {}, options = {}) {
     ground,
     camera: Object.assign({ mode: cameraConfig.mode, playerChoice: cameraConfig.playerChoice, topDownRotate: cameraConfig.topDownRotate,
       vision: cameraConfig.vision, visionDark: cameraConfig.visionDark,
-      thirdPerson: cameraConfig.thirdPerson, touch: cameraConfig.touch }, camera),
+      thirdPerson: cameraConfig.thirdPerson, touch: cameraConfig.touch, fullPlayers: cameraConfig.fullPlayers }, camera),
     player: { id: "player", modelAssetId: settings.playerModelAssetId || null, moveSpeed: Number(settings.playerSpeed), sprintMultiplier: Number(settings.playerRunSpeedPct) / 100,
       alwaysRun: settings.playerAlwaysRun === true,
       walkAnimation: settings.playerWalkAnimation || null, runAnimation: settings.playerRunAnimation || null,

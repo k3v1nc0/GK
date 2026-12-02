@@ -8990,6 +8990,8 @@ function resolveChunkDebugCenter(policy) {
         if (root?.visible === false || root?.parent?.visible === false) continue;
         // Kevin 2-12: buiten "Objecten laden tot" niet tekenen en ook niet laten bewegen.
         if (root?.userData?.gkFarCulled === true || root?.parent?.userData?.gkFarCulled === true) continue;
+        // Kevin 2-12: een speler die nu een plaatje is hoeft niet te bewegen (dat ziet niemand).
+        if (root?.userData?.gkImpostor === true) continue;
         // U2c: eerst de benen terug zoals de animatie ze had (geen opstapelen bij botten zonder animatiespoor).
         if (record.legs?.saved) restoreLegs(record.legs);
         record.mixer.update(animationDelta);
@@ -10595,6 +10597,8 @@ function resolveChunkDebugCenter(policy) {
     gearMerge.pending.clear();
     for (const clone of clones) {
       if (!clone.parent || clone.userData?.runtimeAlive === false) continue;
+      // Kevin 2-12: nu een plaatje (model onzichtbaar, samenvoegen ziet dan niets): samenvoegen zodra hij dichtbij is.
+      if (clone.userData?.gkImpostor === true) { clone.userData.gkMergeLater = true; continue; }
       if (gearMerge.on) {
         // U5b: 1 plaatje voor lijf + harnas; dat materiaal krijgt ook de metaal-schuifjes.
         const merged = mergeCharacter(THREE, clone);
@@ -10638,6 +10642,7 @@ function resolveChunkDebugCenter(policy) {
         child.castShadow = cast;
       });
     }
+    chooseImpostors(center);
     refreshCharacterPools();
   }
 
@@ -10743,6 +10748,7 @@ function resolveChunkDebugCenter(policy) {
     gearPool.pools.clear();
     blobShadows.roots = [];
     if (blobShadows.mesh) blobShadows.mesh.count = 0;
+    releaseImpostors();
   }
   // 2x per seconde (na updateGearDistance): wie krijgt een vlekje, welke wapens gaan in een bundel.
   function refreshCharacterPools() {
@@ -10803,6 +10809,7 @@ function resolveChunkDebugCenter(policy) {
   // Vlak voor het tekenen (de botten staan dan al goed): vlekjes onder iedereen, wapens op hun plek.
   function updateCharacterPools() {
     if (mode !== "game") return;
+    updateImpostors();
     const roots = blobShadows.roots;
     if (roots.length || blobShadows.mesh?.count) {
       const mesh = blobMesh(roots.length);
@@ -10845,6 +10852,279 @@ function resolveChunkDebugCenter(policy) {
       entry.mesh.count = entry.used;
       entry.mesh.instanceMatrix.needsUpdate = true;
     }
+  }
+  // Kevin 2-12 (nooit boven 70.000 driehoeken): alleen de dichtstbijzijnde andere spelers helemaal (lijf + harnas kost
+  // ~7.000 driehoeken per speler); wie verder weg staat wordt een plaatje van zichzelf (2 driehoeken), van 8 kanten
+  // getekend zodat je ziet welke kant hij op kijkt. Alle plaatjes samen = 1 tekenbeurt. 1 tekening per uiterlijk +
+  // uitrusting (25 bots met dezelfde spullen delen er 1), om de beurt gemaakt en daarna bewaard (max 16).
+  // Hoeveel: Project > Spelers volledig (editor), Spelbeeld in de game gaat voor (0 = zoals de editor).
+  const IMPOSTOR_DIRS = 8;
+  const IMPOSTOR_CELL_W = 64;
+  const IMPOSTOR_CELL_H = 128;
+  const IMPOSTOR_ATLAS = 1024;
+  const IMPOSTOR_PER_ROW = IMPOSTOR_ATLAS / (IMPOSTOR_CELL_W * IMPOSTOR_DIRS);
+  const IMPOSTOR_SLOTS = IMPOSTOR_PER_ROW * (IMPOSTOR_ATLAS / IMPOSTOR_CELL_H);
+  const impostors = { base: 0, override: null, looks: new Map(), queue: new Map(), timer: 0, canvas: null, texture: null,
+    material: null, mesh: null, capacity: 0, roots: [], kit: null };
+  const impostorScale = new THREE.Vector3();
+  function fullPlayersLimit() {
+    return mode === "game" ? (impostors.override ?? impostors.base) : 0;
+  }
+  function setFullPlayers(value) {
+    const n = Math.round(Number(value) || 0);
+    const next = n > 0 ? clamp(n, 1, 100) : null;
+    if (next === impostors.override) return;
+    impostors.override = next;
+    gearMerge.checkedAt = -Infinity;
+  }
+  function setImpostor(clone, on) {
+    const data = clone.userData;
+    if (on === (data.gkImpostor === true)) return;
+    if (on) {
+      data.gkImpostor = true;
+      data.gkImpWant = clone.visible;
+      // Zelfde truc als bij "Objecten laden tot": wat de code intussen zet bewaren we voor als hij weer dichtbij is.
+      Object.defineProperty(clone, "visible", { configurable: true, get() { return false; }, set(value) { data.gkImpWant = value; } });
+    } else {
+      data.gkImpostor = false;
+      const want = data.gkImpWant !== false;
+      delete clone.visible;
+      clone.visible = want;
+      if (data.gkMergeLater) { delete data.gkMergeLater; scheduleMerge(clone); }
+    }
+  }
+  // 2x per seconde (in updateGearDistance): wie is helemaal, wie wordt een plaatje.
+  function chooseImpostors(center) {
+    const limit = fullPlayersLimit();
+    const list = [];
+    for (const record of remotePlayers.values()) {
+      const clone = record.root?.userData?.gkModelClone;
+      if (!clone) continue;
+      if (!limit || !record.root.parent || record.root.userData?.gkFarCulled === true) { setImpostor(clone, false); continue; }
+      const at = record.root.position;
+      // Wie helemaal is blijft dat 2 m langer: geen geflikker als twee spelers even ver staan.
+      const d = Math.hypot(at.x - center.x, at.z - center.z) - (clone.userData.gkImpostor === true ? 0 : 2);
+      list.push({ record, clone, d });
+    }
+    list.sort(function (a, b) { return a.d - b.d; });
+    const roots = [];
+    for (let index = 0; index < list.length; index += 1) {
+      const item = list[index];
+      const look = index >= limit ? impostorLook(item.record) : null;
+      setImpostor(item.clone, Boolean(look));
+      if (!look) continue;
+      item.clone.getWorldScale(impostorScale);
+      roots.push({ root: item.record.root, clone: item.clone, look, factor: impostorScale.y / (look.scale || 1) });
+    }
+    impostors.roots = roots;
+  }
+  function impostorLook(record) {
+    const assetId = record.root?.userData?.gkModelAssetId;
+    if (!assetId) return null;
+    const wear = record.gkLook || { entries: [], sig: "" };
+    const key = String(assetId) + "|" + wear.sig;
+    const known = impostors.looks.get(key);
+    if (known) { known.usedAt = performance.now(); return known; }
+    if (!impostors.queue.has(key)) impostors.queue.set(key, { assetId: String(assetId), entries: wear.entries, tries: 0 });
+    if (!impostors.timer) impostors.timer = window.setTimeout(drawNextImpostor, 150);
+    return null;
+  }
+  function drawNextImpostor() {
+    impostors.timer = 0;
+    if (disposed || !renderer || mode !== "game") return;
+    const next = impostors.queue.entries().next().value;
+    if (!next) return;
+    const [key, job] = next;
+    impostors.queue.delete(key);
+    const built = buildPortraitModel(job.assetId, job.entries);
+    if (built) {
+      let slot = impostors.looks.size;
+      if (slot >= IMPOSTOR_SLOTS) {
+        // Vol: het uiterlijk dat het langst niet gebruikt is maakt plaats.
+        let oldest = null;
+        for (const [oldKey, look] of impostors.looks) if (!oldest || look.usedAt < oldest[1].usedAt) oldest = [oldKey, look];
+        impostors.looks.delete(oldest[0]);
+        oldest[1].dead = true;
+        slot = oldest[1].slot;
+      }
+      const look = renderImpostor(built, slot);
+      if (look) { impostors.looks.set(key, look); gearMerge.checkedAt = -Infinity; }
+    } else if (job.tries < 20) {
+      // Model of uitrusting nog aan het laden: straks nog een keer (achteraan de rij).
+      job.tries += 1;
+      impostors.queue.set(key, job);
+    }
+    if (impostors.queue.size) impostors.timer = window.setTimeout(drawNextImpostor, built ? 150 : 500);
+  }
+  // 8 kleine tekeningen van het model (rust-houding, rondom), naast elkaar in 1 groot plaatje.
+  function renderImpostor(built, slot) {
+    const { model, clips } = built;
+    try {
+      const idleName = clips.length ? resolveClipNameForState(player.root, clips, "idle", built.metadata) : null;
+      const idle = idleName ? clips.find(function (clip) { return clip.name === idleName; }) : null;
+      if (idle) {
+        const mixer = new THREE.AnimationMixer(model);
+        mixer.clipAction(idle).play();
+        mixer.setTime(Math.min(0.4, num(idle.duration, 0) * 0.25));
+      }
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      const bottom = Number.isFinite(box.min.y) ? Math.min(0, box.min.y) : 0;
+      const top = box.max.y > 0.2 ? box.max.y : 1.8;
+      const reach = Math.max(0.2, Math.abs(box.min.x), Math.abs(box.max.x), Math.abs(box.min.z), Math.abs(box.max.z));
+      // Elk vakje is 1 breed en 2 hoog.
+      const height = Math.max(top - bottom, reach * 4) * 1.02;
+      const width = height / 2;
+      if (!impostors.kit) {
+        const kitScene = new THREE.Scene();
+        // Vlak licht (de kleur zelf); in de wereld geeft het licht van zon en lucht de rest.
+        kitScene.add(new THREE.AmbientLight(0xffffff, Math.PI * 0.8));
+        const front = new THREE.DirectionalLight(0xffffff, 1.2);
+        kitScene.add(front);
+        kitScene.add(front.target);
+        const target = new THREE.WebGLRenderTarget(IMPOSTOR_CELL_W * 2, IMPOSTOR_CELL_H * 2);
+        target.texture.colorSpace = THREE.SRGBColorSpace;
+        const flip = document.createElement("canvas");
+        flip.width = IMPOSTOR_CELL_W * 2;
+        flip.height = IMPOSTOR_CELL_H * 2;
+        impostors.kit = { scene: kitScene, front, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 40), target, flip,
+          pixels: new Uint8Array(IMPOSTOR_CELL_W * 2 * IMPOSTOR_CELL_H * 2 * 4) };
+      }
+      if (!impostors.canvas) {
+        impostors.canvas = document.createElement("canvas");
+        impostors.canvas.width = IMPOSTOR_ATLAS;
+        impostors.canvas.height = IMPOSTOR_ATLAS;
+        impostors.texture = new THREE.CanvasTexture(impostors.canvas);
+        impostors.texture.colorSpace = THREE.SRGBColorSpace;
+      }
+      const kit = impostors.kit;
+      const cam = kit.camera;
+      cam.left = -width / 2;
+      cam.right = width / 2;
+      cam.bottom = bottom;
+      cam.top = bottom + height;
+      cam.updateProjectionMatrix();
+      const atlas = impostors.canvas.getContext("2d");
+      const flipContext = kit.flip.getContext("2d");
+      const w2 = IMPOSTOR_CELL_W * 2;
+      const h2 = IMPOSTOR_CELL_H * 2;
+      const image = flipContext.createImageData(w2, h2);
+      const sx = (slot % IMPOSTOR_PER_ROW) * IMPOSTOR_CELL_W * IMPOSTOR_DIRS;
+      const sy = Math.floor(slot / IMPOSTOR_PER_ROW) * IMPOSTOR_CELL_H;
+      atlas.clearRect(sx, sy, IMPOSTOR_CELL_W * IMPOSTOR_DIRS, IMPOSTOR_CELL_H);
+      kit.scene.add(model);
+      const previousTarget = renderer.getRenderTarget();
+      const previousColor = renderer.getClearColor(new THREE.Color());
+      const previousAlpha = renderer.getClearAlpha();
+      const previousShadowUpdate = renderer.shadowMap.needsUpdate;
+      for (let k = 0; k < IMPOSTOR_DIRS; k += 1) {
+        const angle = k * Math.PI * 2 / IMPOSTOR_DIRS;
+        cam.position.set(Math.sin(angle) * 10, 0, Math.cos(angle) * 10);
+        cam.lookAt(0, 0, 0);
+        cam.updateMatrixWorld(true);
+        kit.front.position.set(Math.sin(angle + 0.6) * 10, 6, Math.cos(angle + 0.6) * 10);
+        renderer.setRenderTarget(kit.target);
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear(true, true, true);
+        renderer.render(kit.scene, cam);
+        renderer.readRenderTargetPixels(kit.target, 0, 0, w2, h2, kit.pixels);
+        // Pixels staan ondersteboven; groot omdraaien en verkleind in het grote plaatje (zachte randen).
+        for (let row = 0; row < h2; row += 1) image.data.set(kit.pixels.subarray((h2 - 1 - row) * w2 * 4, (h2 - row) * w2 * 4), row * w2 * 4);
+        flipContext.putImageData(image, 0, 0);
+        atlas.drawImage(kit.flip, sx + k * IMPOSTOR_CELL_W, sy, IMPOSTOR_CELL_W, IMPOSTOR_CELL_H);
+      }
+      renderer.setRenderTarget(previousTarget);
+      renderer.setClearColor(previousColor, previousAlpha);
+      renderer.shadowMap.needsUpdate = previousShadowUpdate;
+      kit.scene.remove(model);
+      impostors.texture.needsUpdate = true;
+      requestRender("impostor");
+      // Vanaf de onderkant van het plaatje (texture flipY: v = 0 onderaan).
+      return { slot, scale: model.scale.y || 1, bottom, width, height, usedAt: performance.now(),
+        u: sx / IMPOSTOR_ATLAS, v: 1 - (sy + IMPOSTOR_CELL_H) / IMPOSTOR_ATLAS, du: IMPOSTOR_CELL_W / IMPOSTOR_ATLAS, dv: IMPOSTOR_CELL_H / IMPOSTOR_ATLAS };
+    } catch (error) {
+      return null;
+    }
+  }
+  function impostorMesh(count) {
+    if (impostors.mesh && impostors.capacity >= count) return impostors.mesh;
+    const old = impostors.mesh;
+    if (old) { old.parent?.remove(old); old.geometry.dispose(); old.dispose(); }
+    if (!impostors.material) {
+      const material = new THREE.MeshLambertMaterial({ map: impostors.texture, alphaTest: 0.5 });
+      material.onBeforeCompile = function (shader) {
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "#include <common>\nattribute vec4 gkCell;")
+          .replace("#include <uv_vertex>", "#include <uv_vertex>\n  vMapUv = gkCell.xy + uv * gkCell.zw;");
+      };
+      material.customProgramCacheKey = function () { return "gk-ver-weg-plaatje"; };
+      impostors.material = material;
+    }
+    const size = Math.max(16, Math.ceil(count * 1.5));
+    const geometry = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+    const cell = new THREE.InstancedBufferAttribute(new Float32Array(size * 4), 4);
+    cell.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute("gkCell", cell);
+    const mesh = new THREE.InstancedMesh(geometry, impostors.material, size);
+    mesh.name = "spelers ver weg (plaatjes)";
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.count = 0;
+    mesh.raycast = function () {};
+    mesh.userData = { runtimeAlive: true, runtimeResourcesShared: true };
+    scene.add(mesh);
+    impostors.mesh = mesh;
+    impostors.capacity = size;
+    return mesh;
+  }
+  // Vlak voor het tekenen: elk plaatje op zijn plek, naar de camera gedraaid, met de kant die je ziet.
+  function updateImpostors() {
+    const list = impostors.roots;
+    if (!list.length && !impostors.mesh?.count) return;
+    if (!impostors.texture) return;
+    const mesh = impostorMesh(list.length);
+    const cell = mesh.geometry.getAttribute("gkCell");
+    const ce = camera.matrixWorld.elements;
+    const step = Math.PI * 2 / IMPOSTOR_DIRS;
+    let count = 0;
+    for (const item of list) {
+      const { root, clone, look } = item;
+      const data = clone.userData;
+      if (data.gkImpostor !== true || data.gkImpWant === false || !root.parent || !visibleInScene(root) || look.dead) continue;
+      const e = clone.matrixWorld.elements;
+      const x = e[12];
+      const y = e[13];
+      const z = e[14];
+      const toCamera = Math.atan2(ce[12] - x, ce[14] - z);
+      const facing = Math.atan2(e[8], e[10]);
+      const k = ((Math.round((toCamera - facing) / step) % IMPOSTOR_DIRS) + IMPOSTOR_DIRS) % IMPOSTOR_DIRS;
+      const f = item.factor;
+      poolQuat.setFromAxisAngle(poolUp, toCamera);
+      poolMatrix.compose(poolPos.set(x, y + look.bottom * f, z), poolQuat, poolScale.set(look.width * f, look.height * f, 1));
+      mesh.setMatrixAt(count, poolMatrix);
+      cell.setXYZW(count, look.u + k * look.du, look.v, look.du, look.dv);
+      count += 1;
+    }
+    mesh.count = count;
+    mesh.instanceMatrix.needsUpdate = true;
+    cell.needsUpdate = true;
+  }
+  function releaseImpostors() {
+    window.clearTimeout(impostors.timer);
+    impostors.timer = 0;
+    impostors.queue.clear();
+    impostors.roots = [];
+    for (const record of remotePlayers.values()) if (record.root?.userData?.gkModelClone) setImpostor(record.root.userData.gkModelClone, false);
+    if (impostors.mesh) { impostors.mesh.parent?.remove(impostors.mesh); impostors.mesh.geometry.dispose(); impostors.mesh.dispose(); impostors.mesh = null; }
+    impostors.capacity = 0;
+    impostors.material?.dispose();
+    impostors.material = null;
+    impostors.texture?.dispose();
+    impostors.texture = null;
+    impostors.canvas = null;
+    impostors.looks.clear();
+    if (impostors.kit) { impostors.kit.target.dispose(); impostors.kit = null; }
   }
   scene.onBeforeRender = function () { updateCharacterPools(); };
 
@@ -14989,6 +15269,9 @@ function resolveChunkDebugCenter(policy) {
     // Kevin 2-12: verder dan "Objecten laden tot" is alles weg (updateFarCull); 0 telt als 1 m (alleen jij).
     const objectDistance = Number(cam?.thirdPerson?.objectDistance);
     farCull.base = Number.isFinite(objectDistance) ? Math.max(1, objectDistance) : 0;
+    // Kevin 2-12: Project > Spelers volledig (0 = iedereen helemaal); Spelbeeld in de game gaat voor.
+    impostors.base = Math.max(0, Math.round(num(cam?.fullPlayers, 0)));
+    gearMerge.checkedAt = -Infinity;
     syncObjectRange();
     camMode = resolvedGameCameraMode(cam);
     camSmoothedDistance = Infinity;
@@ -19654,6 +19937,8 @@ function resolveChunkDebugCenter(policy) {
     if (!record) return null;
     // Uitrusting U1c (25-11): wat deze speler draagt (de game rekent de lijst uit de server-gegevens).
     const gear = options.remotePlayer?.gear;
+    // Kevin 2-12: ook voor het plaatje van ver weg (zelfde uiterlijk + uitrusting = zelfde plaatje).
+    if (gear) record.gkLook = { entries: Array.isArray(gear.entries) ? gear.entries : [], sig: String(gear.sig || "") };
     if (gear && record.root) record.gearState = hangGear(record.gearState || null, record.root.userData?.gkModelClone || null, gear.entries || [], gear.sig || "", false);
     return applyRemotePlayerVisualState(record, nextState, options);
   }
@@ -24055,6 +24340,7 @@ function resolveChunkDebugCenter(policy) {
     setShadowRange: setShadowRange,
     setTreeRange: setTreeRange,
     setViewRange: setViewRange,
+    setFullPlayers: setFullPlayers,
     lookPortrait: lookPortrait,
     setRealLampCount: setRealLampCount,
     getPlayerState: getPlayerState,

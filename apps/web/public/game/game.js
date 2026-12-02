@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-kleur";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-plaatje2";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261201-u4";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
@@ -8,7 +8,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
-import { createGkHud } from "./hud/gk-hud.js?v=20261202-kleur";
+import { createGkHud } from "./hud/gk-hud.js?v=20261202-plaatje2";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -48,6 +48,7 @@ let gkHudBlobs = true; // U5c: Instellingen > Schaduw van anderen (vlekje of ech
 let gkHudGearRange = 40; // U5: Instellingen > Wapens van anderen tot (meter, 0 = altijd)
 let gkHudShadow = 20; // Kevin 2-12: Instellingen > Schaduw tot (meter, 0 = geen schaduw)
 let gkHudTrees = 0; // Kevin 2-12: Instellingen > Bomen en objecten tot (meter, gaat voor de editor; 0 = zoals de editor)
+let gkHudFull = 0; // Kevin 2-12: Instellingen > Spelers volledig (zoveel andere spelers helemaal, de rest een plaatje; 0 = zoals de editor)
 let gkHudView = 0; // Kevin 2-12: Instellingen > Mist en zicht tot (meter, gaat voor de editor; 0 = zoals de editor)
 let gkPlayerPortrait = null; // Kevin 1-12: plaatje van je character met uitrusting (portret linksboven)
 const gkHudDebug = { on: false, slot: null };
@@ -12544,6 +12545,7 @@ function ensureRuntime(world) {
     if (typeof state.runtime.setShadowRange === "function") state.runtime.setShadowRange(gkHudShadow);
     if (typeof state.runtime.setTreeRange === "function") state.runtime.setTreeRange(gkHudTrees);
     if (typeof state.runtime.setViewRange === "function") state.runtime.setViewRange(gkHudView);
+    if (typeof state.runtime.setFullPlayers === "function") state.runtime.setFullPlayers(gkHudFull);
   }
   return state.runtime;
 }
@@ -15728,6 +15730,10 @@ function ensureGkHud() {
     setTreeRange: function (value) {
       gkHudTrees = Math.max(0, Math.min(500, Math.round(Number(value) || 0)));
       if (state.runtime && typeof state.runtime.setTreeRange === "function") state.runtime.setTreeRange(gkHudTrees);
+    },
+    setFullPlayers: function (value) {
+      gkHudFull = Math.max(0, Math.min(30, Math.round(Number(value) || 0)));
+      if (state.runtime && typeof state.runtime.setFullPlayers === "function") state.runtime.setFullPlayers(gkHudFull);
     },
     setViewRange: function (value) {
       gkHudView = Math.max(0, Math.min(500, Math.round(Number(value) || 0)));

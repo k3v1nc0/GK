@@ -86,3 +86,20 @@ test("G: knoppen schakelen meteen om, Mist en zicht tot gaat voor de editor, uit
   assert.match(hud, /const customRows = quality !== "custom" \? \[\] : \[/, "schuifjes alleen bij Eigen");
   assert.match(hud, /if \(QUALITY\[store\.quality\]\) Object\.assign\(store, QUALITY\[store\.quality\]\);/);
 });
+
+test("H: verre spelers als plaatje van zichzelf (8 kanten, 1 tekenbeurt); Project > Spelers volledig, Spelbeeld gaat voor", async () => {
+  const { CAMERA_FIELDS } = await import("../src/shared/authoring/kinds/camera.js");
+  assert.equal(CAMERA_FIELDS.cameraFullPlayers.default, 6);
+  const builder = fs.readFileSync("src/server/authoring/world-builder.js", "utf8");
+  assert.match(builder, /fullPlayers: Math\.max\(0, Math\.round\(n\("cameraFullPlayers"\) \|\| 0\)\),/);
+  assert.match(builder, /touch: cameraConfig\.touch, fullPlayers: cameraConfig\.fullPlayers \}/);
+  assert.match(runtime, /return mode === "game" \? \(impostors\.override \?\? impostors\.base\) : 0;/);
+  assert.match(runtime, /const look = index >= limit \? impostorLook\(item\.record\) : null;/, "alleen wie verder staat dan de N dichtstbijzijnde");
+  assert.match(runtime, /vMapUv = gkCell\.xy \+ uv \* gkCell\.zw;/, "elk plaatje zijn eigen vakje in 1 groot plaatje");
+  assert.match(runtime, /if \(root\?\.userData\?\.gkImpostor === true\) continue;/, "een plaatje beweegt niet");
+  assert.match(runtime, /if \(clone\.userData\?\.gkImpostor === true\) \{ clone\.userData\.gkMergeLater = true; continue; \}/);
+  assert.match(runtime, /setFullPlayers: setFullPlayers,/);
+  assert.match(game, /state\.runtime\.setFullPlayers\(gkHudFull\);/);
+  assert.match(hud, /"data-full-players": ""/);
+  assert.match(hud, /fullPlayers: 4 \}/, "Midden = 4 spelers helemaal");
+});

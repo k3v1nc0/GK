@@ -30,6 +30,12 @@ export const CAMERA_FIELDS = {
     help("Laat spelers in de game (Instellingen > Camera) zelf kiezen tussen van boven en achter je. Uit = iedereen speelt met de Camerastand hierboven.",
       "Aan als beide standen goed werken in je wereld.", "Spelers zien een stand die nog niet af is → zet uit.")),
 
+  // Kevin 2-12 (nooit boven 70.000 driehoeken): zoveel andere spelers dichtbij helemaal, de rest als plaatje van zichzelf.
+  cameraFullPlayers: { type: "integer", required: false, min: 0, max: 100, audience: "client", label: "Spelers volledig",
+    ui: ui("🧍", "slider", "instellingen", { step: 1, range: [0, 30] }), default: 6,
+    help: help("Zoveel andere spelers het dichtst bij je zie je helemaal (lijf, harnas, bewegen). Wie verder weg staat wordt een plaatje van zichzelf, van 8 kanten getekend: bijna gratis, alle plaatjes samen 1 tekenbeurt. Een volledige speler in harnas kost zo'n 7.000 driehoeken. 0 = iedereen helemaal. Spelers kunnen het in de game zelf aanpassen (Instellingen > Spelbeeld).",
+      "4-6 voor mobiel en een oude laptop.", "De game hapert met veel spelers om je heen → lager. Spelers dichtbij zijn plat → hoger.") },
+
   // Top-down (zoals de game altijd was).
   cameraPitch: num("Hoek", "📐", 55, 10, 89, 1, "°", TOP_GROUP,
     help("Hoe schuin de camera van boven naar beneden kijkt.", "45 tot 65 graden werkt meestal goed.", "Je kijkt te plat → hoger.")),
