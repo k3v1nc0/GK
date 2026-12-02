@@ -112,7 +112,8 @@ test("runtime en editor: harnas in de game, bij anderen en bij 🧍 Passen", () 
   assert.match(runtime, /const worn = wearOnBody\(THREE, clone, gltf\.scene, entry\.hides \|\| \[\], castShadow === true\);[\s\S]{0,80}applied\.attaches\.push\(worn\);/);
   assert.match(runtime, /if \(attach\.wear\) \{ takeOffBody\(attach\); continue; \}/);
   assert.match(runtime, /state\.worn = wearOnBody\(THREE, state\.character, state\.wearGltf\.scene, state\.spec\.hides \|\| \[\], true\);/);
-  assert.match(runtime, /parts: state\.character \? bodyPartTags\(state\.character\) : \[\]/);
+  // U2b: kapsel en baard (Character maken) staan er bij een harnasstuk ook bij.
+  assert.match(runtime, /parts: state\.character \? bodyPartTags\(state\.character\)\.concat\(wear \? LOOK_PARTS/);
   const fit = fs.readFileSync("apps/web/public/editor/body-fit-editor.js", "utf8");
   assert.match(fit, /wear: fit\.wear, hides: hidesOf\(doc\.body\),/);
   assert.match(fit, /async function toggleHide\(tag\)/);

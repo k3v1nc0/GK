@@ -1,5 +1,6 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-plaatje3";
-import { gearFromItems } from "../shared/equipment-attach.js?v=20261201-u4";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-u2b";
+import { gearFromItems } from "../shared/equipment-attach.js?v=20261202-u2b";
+import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261202-u2b";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
 import { shouldApplyServerPosition as shouldApplyServerRevision } from "../shared/revision-guard.js?v=20260708-mmo02-fix3";
@@ -8,7 +9,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
-import { createGkHud } from "./hud/gk-hud.js?v=20261202-plaatje2";
+import { createGkHud } from "./hud/gk-hud.js?v=20261202-u2b";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -4367,6 +4368,8 @@ function normalizeRemotePlayerPayload(payload) {
     modelAssetId: modelAssetId,
     // Uitrusting U1c: item-ID's die hij draagt; alleen in volledige records (compacte laten het weg).
     gear: Array.isArray(raw.gear) ? raw.gear.filter((id) => typeof id === "string" && id).slice(0, 16) : undefined,
+    // U2b: gezicht, kapsel, baard, kleuren en lengte; alleen in volledige records (null = het lichaam zoals het is).
+    look: raw.look === undefined ? undefined : (raw.look && typeof raw.look === "object" && !Array.isArray(raw.look) ? raw.look : null),
     position: position,
     revision: revision,
     updatedAt: raw.updatedAt || raw.updated_at || position.updatedAt || null,
@@ -4806,6 +4809,7 @@ function upsertRemotePlayerEntry(payload, options = {}) {
       selectedCharacterId: sample.selectedCharacterId || null,
       modelAssetId: sample.modelAssetId || null,
       gearIds: Array.isArray(sample.gear) ? sample.gear.slice() : [],
+      look: sample.look || null,
       position: null,
       previousPosition: null,
       targetPosition: null,
@@ -4871,6 +4875,7 @@ function upsertRemotePlayerEntry(payload, options = {}) {
   entry.selectedCharacterId = sample.selectedCharacterId !== undefined ? sample.selectedCharacterId : entry.selectedCharacterId || null;
   if (sample.modelAssetId) entry.modelAssetId = sample.modelAssetId;
   if (Array.isArray(sample.gear)) entry.gearIds = sample.gear.slice();
+  if (sample.look !== undefined) entry.look = sample.look;
   entry.connectedSessionCount = sample.connectedSessionCount || entry.connectedSessionCount || 0;
   entry.sourceSessionId = sample.sourceSessionId || entry.sourceSessionId || null;
   entry.sourceDevice = sample.sourceDevice || entry.sourceDevice || null;
@@ -7563,7 +7568,9 @@ function syncOwnGear() {
   const look = state.gameWorld?.player?.modelAssetId || "";
   const classId = state.player?.selectedCharacterId || null;
   const lookPoints = (classId && project?.catalogs?.playableCharacters?.[classId]?.attachPoints?.[look]) || null;
-  state.runtime.setPlayerGear(gearFromItems(rows.map((row) => row?.itemId).filter(Boolean), project?.catalogs?.items || {}, lookPoints));
+  // U2b: gezicht, kapsel, baard, huidkleur en lengte (Character maken) eerst; een helm kan het kapsel verbergen.
+  const items = gearFromItems(rows.map((row) => row?.itemId).filter(Boolean), project?.catalogs?.items || {}, lookPoints);
+  state.runtime.setPlayerGear(withLookGear(lookGear(state.player?.look || null), items));
 }
 
 // Uitrusting U1c (25-11): wat een andere speler (of bot) draagt, zoals de server het stuurt. Alleen opnieuw
@@ -7571,12 +7578,12 @@ function syncOwnGear() {
 function syncRemoteGear(entry) {
   const project = state.gameProject || state.gameWorld?.gameProject || null;
   const ids = Array.isArray(entry.gearIds) ? entry.gearIds : [];
-  const key = ids.join(",") + "|" + (entry.modelAssetId || "") + "|" + (entry.selectedCharacterId || "");
+  const key = ids.join(",") + "|" + (entry.modelAssetId || "") + "|" + (entry.selectedCharacterId || "") + "|" + lookKey(entry.look);
   if (entry.gear && entry.gearKey === key && entry.gearProject === project) return;
   const base = state.gameWorld?.player?.defaultModelAssetId !== undefined ? state.gameWorld.player.defaultModelAssetId : state.gameWorld?.player?.modelAssetId;
   const look = entry.modelAssetId || base || "";
   const lookPoints = (entry.selectedCharacterId && project?.catalogs?.playableCharacters?.[entry.selectedCharacterId]?.attachPoints?.[look]) || null;
-  const list = ids.length ? gearFromItems(ids, project?.catalogs?.items || {}, lookPoints) : [];
+  const list = withLookGear(lookGear(entry.look || null), ids.length ? gearFromItems(ids, project?.catalogs?.items || {}, lookPoints) : []);
   entry.gearKey = key;
   entry.gearProject = project;
   entry.gear = { entries: list, sig: JSON.stringify(list) };
@@ -15618,6 +15625,15 @@ function ensureGkHud() {
     assetUrl: gkHudAssetUrl,
     playerPortrait: function () { return gkPlayerPortrait; },
     matePortrait: gkMatePortrait,
+    // U2b (Kevin 2-12): character maken. Voorbeeld = lichaam + look (zonder uitrusting), van een kant (graden).
+    lookPreview: function (modelAssetId, look, angle) {
+      // Klasse zonder eigen lichamen: het spelermodel van de kaart Wereld.
+      const base = state.gameWorld?.player?.defaultModelAssetId !== undefined ? state.gameWorld.player.defaultModelAssetId : state.gameWorld?.player?.modelAssetId;
+      const model = modelAssetId || base || null;
+      if (!model || typeof state.runtime?.lookPortrait !== "function") return null;
+      const rows = lookGear(look || null);
+      return state.runtime.lookPortrait(model, rows, JSON.stringify(rows), Number(angle) || 0);
+    },
     // U3b: blokken (telefoon-knop vasthouden), rollen en de stand voor de knoppen.
     setBlock: function (on) { setBlocking(on === true); },
     roll: function () { startRoll(); },

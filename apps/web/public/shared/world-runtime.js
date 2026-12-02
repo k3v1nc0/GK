@@ -38,7 +38,8 @@ import { createSkyLayer } from "./sky-render.js?v=20261120-sky2";
 import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=20261123-muur14";
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
-import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261201-u4";
+import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261202-u2b";
+import { LOOK_PARTS, isLookOnlyRow } from "./character-look.js?v=20261202-u2b";
 import { mergeCharacter, releaseMergedMesh, unmergeCharacter } from "./character-merge.js?v=20261202-atlas";
 export {
   effectiveGroundBounds,
@@ -10090,7 +10091,8 @@ function resolveChunkDebugCenter(policy) {
     return { ready: Boolean(state.character), failed: state.failed === true, bones: state.bones.slice(), bone: state.bone?.name || "",
       boneMissing: Boolean(state.character) && !wear && !state.bone,
       // U3: de stukken van het lijf (knoppen Verbergt) en of het harnas echt meebuigt (model met skelet).
-      parts: state.character ? bodyPartTags(state.character) : [], wear,
+      // U2b: kapsel en baard (Character maken) kun je ook verbergen, bijv. onder een helm.
+      parts: state.character ? bodyPartTags(state.character).concat(wear ? LOOK_PARTS.map((part) => part.tag).filter((tag) => tag !== "hoofd") : []) : [], wear,
       wearMissing: wear && Boolean(state.character) && !(state.worn?.meshes?.length) };
   }
 
@@ -11134,6 +11136,9 @@ function resolveChunkDebugCenter(policy) {
     state.alive = false;
     for (const attach of state.attaches) {
       if (attach.wear) { takeOffBody(attach); continue; }
+      // U2b: huidskleur eraf en de lengte terug.
+      if (attach.skin) { tintObject(THREE, attach.meshes, null, gearTintCache); continue; }
+      if (attach.size) { if (attach.clone) attach.clone.scale.multiplyScalar(1 / attach.size); continue; }
       if (attach.lamp) removeHandLamp(attach.lamp);
       detachFromBone(attach);
     }
@@ -11148,6 +11153,12 @@ function resolveChunkDebugCenter(policy) {
     if (!applied.alive) { if (clone && clone.parent) scheduleMerge(clone); return applied; }
     scheduleMerge(clone);
     for (const entry of entries) {
+      // U2b (Kevin 2-12): huidskleur en lengte uit Character maken (geen model nodig).
+      if (isLookOnlyRow(entry)) {
+        const attach = applyLookOnly(clone, entry);
+        if (attach) applied.attaches.push(attach);
+        continue;
+      }
       const asset = assetById(world, entry.assetId);
       const record = asset?.sourcePath ? ensureModelRecord(asset, world) : null;
       if (!record) continue;
@@ -11189,6 +11200,32 @@ function resolveChunkDebugCenter(policy) {
     return applied;
   }
 
+  // U2b: huidskleur = de stukken van het lijf zelf (niet wat eraan hangt; het gezicht kleurt zijn eigen rij mee).
+  // Lengte = het hele model groter of kleiner (het plaatje ver weg rekent met dezelfde maat).
+  function lookBodyMeshes(model) {
+    const meshes = [];
+    model?.traverse?.(function (child) {
+      if (child.isMesh && !child.userData?.gkGear && !child.userData?.gkMergedMesh) meshes.push(child);
+    });
+    return meshes;
+  }
+  function applyLookOnly(clone, entry) {
+    if (!clone) return null;
+    if (entry.pointKey === "skin" && entry.tint) {
+      unmergeCharacter(clone);
+      const meshes = lookBodyMeshes(clone);
+      tintGear(meshes, entry.tint);
+      scheduleMerge(clone);
+      return { skin: true, meshes };
+    }
+    const size = Number(entry.scale);
+    if (entry.pointKey === "size" && Number.isFinite(size) && size > 0.3 && size < 3 && size !== 1) {
+      clone.scale.multiplyScalar(size);
+      return { size, clone };
+    }
+    return null;
+  }
+
   function clearPlayerGear() {
     releaseGear(playerGearApplied);
     playerGearApplied = null;
@@ -11218,12 +11255,16 @@ function resolveChunkDebugCenter(policy) {
     if (body?.status !== "ready" || !body.gltf?.scene) return null;
     const gear = [];
     for (const entry of entries || []) {
+      // U2b: huidskleur hieronder; de lengte telt niet (het plaatje past zich aan).
+      if (isLookOnlyRow(entry)) continue;
       const gearAsset = assetById(world, entry.assetId);
       const record = gearAsset?.sourcePath ? ensureModelRecord(gearAsset, world) : null;
       if (record?.status === "loading") return null;
       if (record?.status === "ready" && record.gltf?.scene) gear.push({ entry, gltf: record.gltf });
     }
     const model = SkeletonUtils.clone(body.gltf.scene);
+    const skin = (entries || []).find((entry) => entry?.pointKey === "skin" && entry.tint);
+    if (skin) tintGear(lookBodyMeshes(model), skin.tint);
     for (const { entry, gltf } of gear) {
       if (entry.wear || entry.pointKey === WEAR_POINT) {
         const worn = wearOnBody(THREE, model, gltf.scene, entry.hides || [], false);
@@ -11252,12 +11293,14 @@ function resolveChunkDebugCenter(policy) {
   const lookPortraitQueue = new Map();
   let lookPortraitTimer = 0;
   const LOOK_PORTRAIT_MAX = 40;
-  function lookPortrait(assetId, entries, sig) {
+  // U2b: angle (graden) = van welke kant (character maken: draaien met ◀ ▶). 0 = zoals het portret.
+  function lookPortrait(assetId, entries, sig, angle = 0) {
     if (mode !== "game" || !assetId) return null;
-    const key = String(assetId) + "|" + String(sig || "");
+    const turn = Math.round(Number(angle) || 0) % 360;
+    const key = String(assetId) + "|" + String(sig || "") + (turn ? "|@" + turn : "");
     const known = lookPortraits.get(key);
     if (known) return known;
-    if (!lookPortraitQueue.has(key)) lookPortraitQueue.set(key, { assetId: String(assetId), entries: Array.isArray(entries) ? entries : [], tries: 0 });
+    if (!lookPortraitQueue.has(key)) lookPortraitQueue.set(key, { assetId: String(assetId), entries: Array.isArray(entries) ? entries : [], tries: 0, turn });
     if (!lookPortraitTimer) lookPortraitTimer = window.setTimeout(drawNextLookPortrait, 250);
     return null;
   }
@@ -11279,7 +11322,7 @@ function resolveChunkDebugCenter(policy) {
           window.setTimeout(function () { URL.revokeObjectURL(oldUrl); }, 2000);
         }
         if (onLookPortrait) onLookPortrait();
-      });
+      }, job.turn || 0);
     } else if (job.tries < 20) {
       // Model of uitrusting nog aan het laden: straks nog een keer (achteraan de rij).
       job.tries += 1;
@@ -11288,7 +11331,7 @@ function resolveChunkDebugCenter(policy) {
     if (lookPortraitQueue.size) lookPortraitTimer = window.setTimeout(drawNextLookPortrait, built ? 120 : 500);
   }
 
-  function renderPortrait(built, done) {
+  function renderPortrait(built, done, turnDeg = 0) {
     const { model, clips } = built;
     let mixer = null;
     try {
@@ -11327,7 +11370,8 @@ function resolveChunkDebugCenter(policy) {
       const kit = portraitKit;
       const half = top / 2 * 1.08;
       const dist = half / Math.tan(THREE.MathUtils.degToRad(10));
-      kit.camera.position.set(Math.sin(0.44) * dist, top * 0.5, Math.cos(0.44) * dist);
+      const view = 0.44 + (Number(turnDeg) || 0) * Math.PI / 180;
+      kit.camera.position.set(Math.sin(view) * dist, top * 0.5, Math.cos(view) * dist);
       kit.camera.lookAt(0, top * 0.5, 0);
       kit.camera.updateMatrixWorld(true);
       kit.scene.add(model);
@@ -11367,7 +11411,7 @@ function resolveChunkDebugCenter(policy) {
   }
 
   function setPlayerGear(entries) {
-    const list = (Array.isArray(entries) ? entries : []).filter(function (entry) { return entry && entry.assetId; });
+    const list = (Array.isArray(entries) ? entries : []).filter(function (entry) { return entry && (entry.assetId || isLookOnlyRow(entry)); });
     const sig = JSON.stringify(list);
     if (sig === playerGear.sig) { applyPlayerGear(); return; }
     playerGear = { entries: list, sig };

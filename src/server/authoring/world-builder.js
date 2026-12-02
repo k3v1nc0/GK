@@ -1192,7 +1192,9 @@ function withGame(world, source, options) {
     styles: mapStyles
   };
   const ui = Object.assign({}, gameProject.ui, { modules, targetPresentation });
-  const nextProject = Object.assign({}, gameProject, { catalogs, campaigns, playerRules, ui, zones: nextZones });
+  const nextProject = Object.assign({}, gameProject, { catalogs, campaigns, playerRules, ui, zones: nextZones },
+    // U2b (Kevin 2-12): de keuzes van Instellingen > ✂️ Character maken (server controleert, game toont het maakvenster).
+    game?.characterLook ? { characterLook: clone(game.characterLook) } : {});
 
   // Itemmeshes zijn zelfstandige assetgebruikers. Een pickup mag niet afhankelijk zijn van
   // een toevallige placed_model-instantie met hetzelfde GLB; anders wordt hij een placeholder
@@ -1214,7 +1216,9 @@ function withGame(world, source, options) {
     .concat(quests.map((quest) => quest?.imageAssetId))
     // Kevin 23-11: de textuur van een 🧱 Muur en van zijn ramen.
     .concat((world.walls || []).flatMap((wall) => [wall?.textureAssetId, wall?.topTextureAssetId, wall?.windowTextureAssetId].concat((wall?.decos || []).map((deco) => deco?.textureAssetId))))
-    .concat((player.classes || []).flatMap((entry) => entry.models || [])).filter(Boolean)));
+    .concat((player.classes || []).flatMap((entry) => entry.models || []))
+    // U2b: gezichten, kapsels en baarden van Character maken.
+    .concat(["faces", "hair", "beards"].flatMap((list) => game?.characterLook?.[list] || [])).filter(Boolean)));
   const known = new Map((world.assets || []).map((asset) => [asset.id, asset]));
   // Paden van thumbnails kunnen na een import/migratie wijzigen zonder dat de
   // game opnieuw gepubliceerd hoeft te worden. Ververs daarom alle gebruikte

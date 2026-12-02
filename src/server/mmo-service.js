@@ -18,6 +18,7 @@ import { setOperationMetricsSink } from "./persistence/operation-contract.js";
 import { createSampleRing, summarizeSamples } from "./runtime/world-clock.js";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { createInterestIndex, dueForTier, shouldDisconnect, TIER } from "./runtime/interest.js";
+import { lookKey, lookOptions, normalizeLook } from "../../apps/web/public/shared/character-look.js";
 import { AUTH_TIMEOUT_MS, CLOSE_CODES, PROTOCOL_NAME, PROTOCOL_VERSION as PROTOCOL_V1, validateClientMessage } from "../../apps/web/public/shared/protocol-v1.js";
 
 const HEARTBEAT_INTERVAL_MS = Math.max(1000, Number(process.env.GAME_WS_HEARTBEAT_INTERVAL_MS || 15000));
@@ -717,6 +718,27 @@ export function characterModelFor(world, profile) {
   return list.includes(profile.model_asset_id) ? profile.model_asset_id : (list[0] || null);
 }
 
+// U2b (Kevin 2-12): gezicht, kapsel, baard, kleuren en lengte van een character, alleen wat (nog) in
+// Instellingen > Character maken staat. null = het lichaam zoals het is.
+// Zuinig: dit loopt bij elke positie-update, dus de keuzes 1 keer per build en de look 1 keer per tekst.
+const LOOK_OPTIONS_BY_PROJECT = new WeakMap();
+export function characterLookFor(world, profile) {
+  if (!profile?.look_json) return null;
+  const project = world?.gameProject || null;
+  let options = project ? LOOK_OPTIONS_BY_PROJECT.get(project) : null;
+  if (!options) {
+    options = { value: lookOptions(project), looks: new Map() };
+    if (project) LOOK_OPTIONS_BY_PROJECT.set(project, options);
+  }
+  if (options.looks.has(profile.look_json)) return options.looks.get(profile.look_json);
+  let raw = null;
+  try { raw = JSON.parse(profile.look_json); } catch {}
+  const look = normalizeLook(raw, options.value);
+  if (options.looks.size > 2000) options.looks.clear();
+  options.looks.set(profile.look_json, look);
+  return look;
+}
+
 function publicPlayer(profile, world = null) {
   if (!profile) return null;
   return {
@@ -725,19 +747,22 @@ function publicPlayer(profile, world = null) {
     displayName: profile.display_name,
     selectedCharacterId: profile.selected_character_id || null,
     modelAssetId: characterModelFor(world, profile),
+    look: characterLookFor(world, profile),
     currentWorldId: profile.current_world_id,
     createdAt: profile.created_at,
     updatedAt: profile.updated_at
   };
 }
 
-export function publicRemotePlayerSnapshot(profile, position, connectedSessionCount, worldId, modelAssetId = null, gear = null) {
+export function publicRemotePlayerSnapshot(profile, position, connectedSessionCount, worldId, modelAssetId = null, gear = null, look = null) {
   if (!profile || !position) return null;
   return {
     playerId: profile.id,
     displayName: profile.display_name,
     selectedCharacterId: profile.selected_character_id || null,
     modelAssetId: modelAssetId || null,
+    // U2b: gezicht, kapsel, baard, kleuren en lengte (null = het lichaam zoals het is).
+    look: look || null,
     // Uitrusting U1c (25-11): wat hij draagt (item-ID's); de game hangt wapen en schild aan zijn handen.
     gear: Array.isArray(gear) ? gear.slice() : [],
     position: {
@@ -764,8 +789,8 @@ export function publicRemotePlayerSnapshot(profile, position, connectedSessionCo
   };
 }
 
-function publicRemotePlayerJoined(profile, position, connectedSessionCount, worldId, modelAssetId = null, gear = null) {
-  const snapshot = publicRemotePlayerSnapshot(profile, position, connectedSessionCount, worldId, modelAssetId, gear);
+function publicRemotePlayerJoined(profile, position, connectedSessionCount, worldId, modelAssetId = null, gear = null, look = null) {
+  const snapshot = publicRemotePlayerSnapshot(profile, position, connectedSessionCount, worldId, modelAssetId, gear, look);
   if (!snapshot) return null;
   return snapshot;
 }
@@ -1717,6 +1742,10 @@ export class MmoService {
     try { return characterModelFor(this.getPublishedWorldContext().world, profile); } catch { return null; }
   }
 
+  characterLook(profile) {
+    try { return characterLookFor(this.getPublishedWorldContext().world, profile); } catch { return null; }
+  }
+
   // Klassen: een account heeft per klasse een character. users.active_profile_id = waarmee je nu speelt.
   activeProfileForUser(userId) {
     const active = this.db.prepare("SELECT p.* FROM users u JOIN player_profiles p ON p.id = u.active_profile_id AND p.user_id = u.id WHERE u.id = ? LIMIT 1").get(userId);
@@ -2123,6 +2152,7 @@ export class MmoService {
       selectedCharacterId: profile.selected_character_id || null,
       modelAssetId: this.characterModel(profile),
       gear: this.playerGear(playerId),
+      look: this.characterLook(profile),
       worldId: worldId,
       position: {
         x: round(position.x),
@@ -2191,7 +2221,8 @@ export class MmoService {
         teleport: position.teleport === true,
         client_sent_at: position.clientSentAt || position.client_sent_at || null,
         server_received_at: position.serverReceivedAt || position.server_received_at || null
-      }, this.countConnectedPlayerSessions(playerId), worldId, record?.modelAssetId || this.characterModel(profile), record?.gear || this.playerGear(playerId)));
+      }, this.countConnectedPlayerSessions(playerId), worldId, record?.modelAssetId || this.characterModel(profile), record?.gear || this.playerGear(playerId),
+      record ? record.look || null : this.characterLook(profile)));
     }
     return {
       ok: true,
@@ -2281,7 +2312,7 @@ export class MmoService {
     if (!connection || !connection.worldId) return;
     const snapshot = this.getWorldPresenceSnapshot(connection.worldId, connection.player?.id || null);
     if (position && connection.player) {
-      const ownPlayer = publicRemotePlayerSnapshot(connection.player, position, this.countConnectedPlayerSessions(connection.player.id), connection.worldId, this.characterModel(connection.player), this.playerGear(connection.player.id));
+      const ownPlayer = publicRemotePlayerSnapshot(connection.player, position, this.countConnectedPlayerSessions(connection.player.id), connection.worldId, this.characterModel(connection.player), this.playerGear(connection.player.id), this.characterLook(connection.player));
       if (ownPlayer) {
         snapshot.players = snapshot.players.filter(function (entry) {
           return entry && entry.playerId !== ownPlayer.playerId;
@@ -2313,7 +2344,7 @@ export class MmoService {
   broadcastRemotePlayerJoined(connection, position) {
     if (!connection || !position || !connection.worldId || !connection.player) return;
     const connectedSessionCount = this.countConnectedPlayerSessions(connection.player.id);
-    const payload = publicRemotePlayerJoined(connection.player, position, connectedSessionCount, connection.worldId, this.characterModel(connection.player), this.playerGear(connection.player.id));
+    const payload = publicRemotePlayerJoined(connection.player, position, connectedSessionCount, connection.worldId, this.characterModel(connection.player), this.playerGear(connection.player.id), this.characterLook(connection.player));
     if (!payload) return;
     this.interestIndex.update(connection.player.id, num(position.x, 0), num(position.z, 0));
     this.broadcastToWorldNear(connection.worldId, connection.player.id, eventMessage("remote_player:joined", payload, this.stampServerPayload(connection.worldId, payload)), {
@@ -2383,6 +2414,7 @@ export class MmoService {
       displayName: presence?.displayName || null,
       modelAssetId: presence?.modelAssetId || null,
       gear: Array.isArray(presence?.gear) ? presence.gear : [],
+      look: presence?.look || null,
       selectedCharacterId: presence?.selectedCharacterId || null,
       connectedSessionCount: this.countConnectedPlayerSessions(state.player_id),
       worldId: state.world_id || null,
@@ -2469,7 +2501,7 @@ export class MmoService {
   // Wat alleen verandert bij inloggen, wisselen van character of zone: als dit gelijk blijft, gaat de kleine update.
   snapshotStaticSignature(record) {
     return [record.displayName, record.modelAssetId, record.selectedCharacterId, record.connectedSessionCount, record.worldId,
-      record.zoneId, record.spawnId, record.activeControllerSessionId, record.controllerEpoch, (record.gear || []).join(",")].join("|");
+      record.zoneId, record.spawnId, record.activeControllerSessionId, record.controllerEpoch, (record.gear || []).join(","), lookKey(record.look)].join("|");
   }
 
   // Kleine spelersupdate (~70 bytes i.p.v. ~520): i = kort nummer, r = draaiing, m = loopt, a = animatie (0 stil, 1 lopen,
@@ -2947,6 +2979,7 @@ export class MmoService {
       selectedCharacterId: resolved ? (resolved.selected_character_id || null) : (fallbackRecord.selectedCharacterId || null),
       modelAssetId: resolved ? this.characterModel(resolved) : (fallbackRecord.modelAssetId || null),
       gear: resolved ? this.playerGear(playerId) : (fallbackRecord.gear || []),
+      look: resolved ? this.characterLook(resolved) : (fallbackRecord.look || null),
       worldId: worldId,
       position: {
         x: round(state.x),

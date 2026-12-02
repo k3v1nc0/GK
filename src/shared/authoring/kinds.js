@@ -503,6 +503,14 @@ export function validateDocument(kind, body) {
       if (typeof value !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value)) issues.push(issue(key, "FIELD_COLOR", field.label + " moet een kleur zijn (#rrggbb)."));
       continue;
     }
+    if (field.type === "colorList") {
+      // U2b: een lijstje kleuren (#rrggbb), bijv. huidkleuren.
+      if (!Array.isArray(value)) { issues.push(issue(key, "FIELD_TYPE", field.label + " moet een lijst zijn.")); continue; }
+      if (value.length > (field.maxItems || 12)) issues.push(issue(key, "FIELD_LIST_SIZE", field.label + ": hooguit " + (field.maxItems || 12) + " kleuren."));
+      if (value.some((entry) => typeof entry !== "string" || !/^#[0-9a-fA-F]{6}$/.test(entry))) issues.push(issue(key, "FIELD_COLOR", field.label + " bevat iets dat geen kleur is (#rrggbb)."));
+      else if (new Set(value.map((entry) => entry.toLowerCase())).size !== value.length) issues.push(issue(key, "FIELD_DUPLICATE", field.label + " bevat dezelfde kleur twee keer."));
+      continue;
+    }
     if (field.type === "boolean") {
       if (typeof value !== "boolean") issues.push(issue(key, "FIELD_TYPE", field.label + " moet waar of onwaar zijn."));
       continue;
@@ -748,6 +756,12 @@ function shapeIssues(kind, body, issues) {
     const models = new Set(Array.isArray(body.models) ? body.models : []);
     const profiles = body.animationProfiles && typeof body.animationProfiles === "object" ? Object.keys(body.animationProfiles) : [];
     if (profiles.some((assetId) => !models.has(assetId))) issues.push(issue("animationProfiles", "ANIMATION_MODEL_UNKNOWN", "Animaties horen bij een uiterlijk dat niet meer in deze klasse staat."));
+    return;
+  }
+  if (kind === "character_look_settings") {
+    const min = Number.isFinite(body.heightMinPct) ? body.heightMinPct : 95;
+    const max = Number.isFinite(body.heightMaxPct) ? body.heightMaxPct : 105;
+    if (min > max) issues.push(issue("heightMaxPct", "LOOK_HEIGHT_ORDER", "Grootste lengte is kleiner dan Kleinste lengte."));
     return;
   }
   if (kind === "terrain_texture") {

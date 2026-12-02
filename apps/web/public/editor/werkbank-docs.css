@@ -188,6 +188,12 @@
 .wbdAssetList { display: flex; flex-wrap: wrap; gap: 6px; }
 .wbdAssetListItem { display: grid; gap: 6px; flex: 1 1 220px; min-width: 0; }
 .wbdColor { width: 48px; height: 28px; padding: 0; border: none; background: none; }
+/* U2b: lijstje kleuren (Character maken). */
+.wbdColorList { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.wbdColorItem { display: inline-flex; align-items: center; gap: 2px; }
+.wbdColorItem .wbdColor { width: 32px; }
+.wbdColorRemove { border: none; background: none; color: inherit; opacity: 0.6; cursor: pointer; padding: 0 2px; }
+.wbdColorRemove:hover { opacity: 1; }
 .wbdUserActions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 
 /* Instellingen > Klassen (meerdere kaarten in Instellingen). */

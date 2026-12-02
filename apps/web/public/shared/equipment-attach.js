@@ -302,6 +302,8 @@ export function tintedMaterial(THREE, material, tint, cache = null) {
   const base = (material && TINT_BASE.get(material)) || material;
   if (!base || !tint || !base.color) return base;
   if (tint.on === "metal" && !(Number(base.metalness) >= 0.5)) return base;
+  // U2b: huidskleur alleen op het huid-materiaal (naam met "huid" of "skin" in Blender).
+  if (tint.on === "skin" && !isSkinMaterial(base)) return base;
   const key = base.uuid + "|" + tintKey(tint);
   const cached = cache?.get(key);
   if (cached) return cached;
@@ -312,8 +314,26 @@ export function tintedMaterial(THREE, material, tint, cache = null) {
   if (cache) cache.set(key, out);
   return out;
 }
+// U2b (Kevin 2-12): huidskleur. Heeft het lijf (of het gezicht) een materiaal met "huid"/"skin" in de naam, dan alleen
+// dat; anders het hele stuk (kleren ook), zodat het ook werkt met een lijf van 1 materiaal.
+export function isSkinMaterial(material) {
+  const base = (material && TINT_BASE.get(material)) || material;
+  return /huid|skin/i.test(String(base?.name || ""));
+}
+function hasSkinMaterial(target) {
+  let found = false;
+  const look = (child) => {
+    if (found || !child?.isMesh || !child.material) return;
+    found = (Array.isArray(child.material) ? child.material : [child.material]).some(isSkinMaterial);
+  };
+  if (Array.isArray(target)) target.forEach(look);
+  else target?.traverse?.(look);
+  return found;
+}
+
 // Kleurt alle meshes van een object (of een lijst meshes). tint = null haalt de kleur eraf.
 export function tintObject(THREE, target, tint, cache = null) {
+  if (tint?.on === "skin" && !hasSkinMaterial(target)) tint = Object.assign({}, tint, { on: "all" });
   const paint = (child) => {
     if (!child?.isMesh || !child.material) return;
     child.material = Array.isArray(child.material) ? child.material.map((material) => tintedMaterial(THREE, material, tint, cache)) : tintedMaterial(THREE, child.material, tint, cache);

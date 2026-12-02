@@ -24,7 +24,7 @@ export const help = (waarvoor, goed, probleem) => Object.freeze({ waarvoor, goed
 
 export const ui = (icon, control, place, extra = {}) => Object.freeze(Object.assign({ icon, control, place }, extra));
 
-export const FIELD_CONTROLS = Object.freeze(["text", "id", "slider", "toggle", "select", "asset", "assetList", "ref", "refList", "tags", "loot", "points", "areaSettings", "animationProfiles", "attachPoints", "color", "terrain", "terrainPaint", "questSteps", "questStart", "questSpawns", "curve", "route"]);
+export const FIELD_CONTROLS = Object.freeze(["text", "id", "slider", "toggle", "select", "asset", "assetList", "ref", "refList", "tags", "loot", "points", "areaSettings", "animationProfiles", "attachPoints", "color", "colorList", "terrain", "terrainPaint", "questSteps", "questStart", "questSpawns", "curve", "route"]);
 export const FIELD_PLACES = Object.freeze(["werkbank", "instellingen", "terrein", "viewport", "relaties", "questbuilder"]);
 export const KIND_PLACES = Object.freeze(["werkbank", "instellingen", "terrein"]);
 
@@ -48,6 +48,7 @@ export const CONTROL_FOR_TYPE = Object.freeze({
   animationProfiles: ["animationProfiles"],
   attachPoints: ["attachPoints"],
   color: ["color"],
+  colorList: ["colorList"],
   terrainChunks: ["terrain"],
   terrainPaint: ["terrainPaint"],
   questSteps: ["questSteps"],

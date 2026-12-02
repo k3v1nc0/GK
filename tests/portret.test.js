@@ -24,8 +24,9 @@ test("portret: game geeft het plaatje aan de HUD, anders de bibliotheek-thumbnai
 
 test("portret teamgenoten/bots: zelfde tekening, 1 per uiterlijk+uitrusting, HUD-rij gebruikt het", () => {
   const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
-  assert.match(runtime, /function lookPortrait\(assetId, entries, sig\) \{/);
-  assert.match(runtime, /const key = String\(assetId\) \+ "\|" \+ String\(sig \|\| ""\);/);
+  // U2b: met een kant (graden) voor het maakvenster; 0 = dezelfde sleutel als vroeger.
+  assert.match(runtime, /function lookPortrait\(assetId, entries, sig, angle = 0\) \{/);
+  assert.match(runtime, /const key = String\(assetId\) \+ "\|" \+ String\(sig \|\| ""\) \+ \(turn \? "\|@" \+ turn : ""\);/);
   assert.match(runtime, /const built = buildPortraitModel\(player\.root\?\.userData\?\.gkModelAssetId, playerGear\.entries\);/);
   assert.match(runtime, /lookPortrait: lookPortrait,/);
   const game = fs.readFileSync("apps/web/public/game/game.js", "utf8");

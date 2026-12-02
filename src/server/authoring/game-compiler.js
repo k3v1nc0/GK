@@ -19,7 +19,7 @@ import { routePointsOf } from "../../shared/authoring/route-points.js";
 const hoursOf = (value) => (value === "day" || value === "night" ? value : "always");
 
 export const GAME_SECTION_VERSION = "gk-game-1";
-export const GAME_DOC_KINDS = Object.freeze(["currency", "player_class", "hud_settings", "minimap_settings", "combat_settings", "network_settings", "water_walk_settings", "party_settings", "chat_settings", "balance_settings", "respawn_settings", "equipment_settings", "economy_settings", "trade_settings", "npc", "quest", "recipe", "profession", "placed_model", "world_flag", "portal", "doorway", "portal_settings", "lore_entry"]);
+export const GAME_DOC_KINDS = Object.freeze(["currency", "player_class", "hud_settings", "minimap_settings", "combat_settings", "network_settings", "water_walk_settings", "party_settings", "chat_settings", "balance_settings", "respawn_settings", "equipment_settings", "economy_settings", "trade_settings", "npc", "quest", "recipe", "profession", "placed_model", "world_flag", "portal", "doorway", "portal_settings", "lore_entry", "character_look_settings"]);
 
 const idFromRef = (ref) => String(ref || "").replace(/^[a-z_]+:/, "");
 const kindOfRef = (ref) => String(ref || "").split(":")[0];
@@ -142,6 +142,20 @@ export function compileGameSection(documents, options = {}) {
   const balanceDoc = of("balance_settings")[0] || null;
   const respawnDoc = of("respawn_settings")[0] || null;
   const equipmentDoc = of("equipment_settings")[0] || null;
+  // U2b (Kevin 2-12): Instellingen > ✂️ Character maken (gezichten, kapsels, baarden, kleuren, lengte). Alleen met kaart.
+  const lookDoc = of("character_look_settings")[0] || null;
+  let characterLook = null;
+  if (lookDoc) {
+    const values = settingsValues("character_look_settings", lookDoc.body);
+    const parts = (list, label) => (Array.isArray(list) ? list : []).filter((assetId) => {
+      needAsset(lookDoc, assetId, ["model"], "Character maken (" + label + ")");
+      return typeof assetId === "string" && assetId;
+    });
+    const colors = (list) => Array.from(new Set((Array.isArray(list) ? list : []).map((color) => String(color).toLowerCase())));
+    characterLook = { faces: parts(values.faces, "gezichten"), hair: parts(values.hair, "kapsels"), beards: parts(values.beards, "baarden"),
+      skinColors: colors(values.skinColors), hairColors: colors(values.hairColors),
+      heightMinPct: Math.min(values.heightMinPct, values.heightMaxPct), heightMaxPct: Math.max(values.heightMinPct, values.heightMaxPct) };
+  }
   // Fase 8: 💰 Geld (winkelprijzen, terugkopen, marktbelasting, craftkosten).
   const economyDoc = of("economy_settings")[0] || null;
   const tradeDoc = of("trade_settings")[0] || null;
@@ -424,7 +438,8 @@ export function compileGameSection(documents, options = {}) {
       respawnDoc ? { respawn: settingsValues("respawn_settings", respawnDoc.body) } : {},
       equipmentDoc ? { equipment: settingsValues("equipment_settings", equipmentDoc.body) } : {},
       economyDoc ? { economy: economyValues(economyDoc.body) } : {},
-      tradeDoc ? { trade: tradeValues(tradeDoc.body) } : {}),
+      tradeDoc ? { trade: tradeValues(tradeDoc.body) } : {},
+      characterLook ? { characterLook } : {}),
     errors
   };
 }

@@ -26,6 +26,11 @@ const refField = (label, icon, refKind, required, helpText, extra = {}) => ({ ty
 // Een lijst regels { ref, aantal/prijs }: slepen of kiezen per regel (zie werkbank-docs.js refListControl).
 const refList = (label, icon, refKinds, columns, place, helpText, extra = {}) => Object.assign({ type: "refList", refKinds, columns,
   required: false, minItems: 0, maxItems: 24, audience: "client", label, ui: ui(icon, "refList", place), default: [], help: helpText }, extra);
+// U2b: lijsten voor Character maken (modellen om te slepen en kleuren).
+const lookParts = (label, icon, helpText) => ({ type: "assetList", assetType: "model", required: false, minItems: 0, maxItems: 24, maxLength: 160,
+  audience: "client", label, ui: ui(icon, "assetList", "instellingen"), default: [], help: helpText });
+const colorList = (label, icon, helpText) => ({ type: "colorList", required: false, maxItems: 12, audience: "client", label,
+  ui: ui(icon, "colorList", "instellingen"), default: null, help: helpText });
 const AMOUNT = Object.freeze({ key: "amount", label: "Aantal", icon: "🔢", min: 1, max: 1000000, default: 1 });
 
 const POS_HELP = help(
@@ -66,6 +71,8 @@ const MOVE_GROUP = "🤸 Blokken en rollen";
 const FLY_GROUP = "🦅 Vliegen";
 const FLY_ON = Object.freeze({ key: "fly", is: [true] });
 const PLAYER_LOOK_GROUP = "🧍 Uiterlijk en animaties";
+// U2b: Character maken, lengte van/tot in een uitklapblok.
+const LOOK_HEIGHT_GROUP = "📏 Lengte";
 const PLAYER_ANIMATION_STATES = Object.freeze([
   { key: "idle", label: "Idle", icon: "🧍" },
   { key: "walk", label: "Walk", icon: "🚶" },
@@ -537,6 +544,41 @@ export const GAME_KINDS = {
       attachPoints: { type: "attachPoints", required: false, maxItems: 40, audience: "client", label: "Bevestigpunten per uiterlijk",
         ui: ui("✋", "attachPoints", "instellingen", { group: PLAYER_LOOK_GROUP }), default: null,
         help: help("Waar een wapen, schild of fakkel aan het lichaam van ieder uiterlijk hangt. Het bot (bijv. RightHand) wordt vanzelf gevonden.", "Meestal niets doen. Zit een wapen bij één uiterlijk scheef, open dan een item, blok 👕 Aan het lichaam, kies dat uiterlijk bij 🧍 Passen en zet ✋ Punt aan.", "Wapen zit bij alle items van één uiterlijk scheef → pas het punt van dat uiterlijk aan (niet het item).") },
+    }
+  },
+  // U2b (Kevin 2-12): character maken. Eén kaart voor alle klassen: de keuzes die een speler heeft bij een nieuw character
+  // (en later via ✂️ Uiterlijk in Characters). Het lichaam blijft per klasse (Klasse > 🧍 Uiterlijk).
+  character_look_settings: {
+    label: "Character maken",
+    icon: "✂️",
+    place: "instellingen",
+    singleton: true,
+    domain: "project",
+    fields: {
+      faces: lookParts("Gezichten", "🙂",
+        help("Andere hoofden waaruit een speler kiest. Een gezicht vervangt het hoofd van het lichaam (het stuk met Hoofd in de naam).",
+          "Een glb met alleen het hoofd en hetzelfde skelet als het lichaam, net als een harnasstuk; noem het bijv. Man_Hoofd_02. Leeg = iedereen het hoofd van zijn lichaam.",
+          "Gezicht zweeft of buigt niet mee → het hoofd heeft niet hetzelfde skelet; doe in Blender Data Transfer zoals bij harnas.")),
+      hair: lookParts("Kapsels", "💇",
+        help("Kapsels waaruit een speler kiest. Hij kan ook Geen kiezen.",
+          "Een glb met het kapsel en hetzelfde skelet als het lichaam. Maak de haartextuur licht of grijs; dan wordt de haarkleur het mooist.",
+          "Kapsel prikt door een helm → zet bij de helm (👕 Aan het lichaam) Verbergt van het lijf op haar.")),
+      beards: lookParts("Baarden", "🧔",
+        help("Baarden waaruit een speler kiest. Hij kan ook Geen kiezen.",
+          "Een glb met de baard en hetzelfde skelet als het lichaam. De baard krijgt dezelfde kleur als het haar.",
+          "Baard prikt door een helm → zet bij de helm Verbergt van het lijf op baard.")),
+      skinColors: colorList("Huidkleuren", "🎨",
+        help("De huidkleuren waaruit een speler kiest. De kleur gaat over de textuur heen: wit = niets anders, donkerder = donkerder.",
+          "4 tot 8 kleuren, licht beginnen. Huid kleurt alleen een materiaal met huid of skin in de naam (Blender); heeft het lichaam dat niet, dan kleurt het hele lichaam mee, kleren ook.",
+          "Kleren kleuren mee → maak in Blender van de huid een eigen materiaal met Huid in de naam (dezelfde textuur).")),
+      hairColors: colorList("Haarkleuren", "🖌️",
+        help("De haarkleuren waaruit een speler kiest (voor kapsel en baard).",
+          "4 tot 8 kleuren: blond, bruin, zwart, rood, grijs.",
+          "Kleur is te donker → maak de haartextuur in Blender lichter.")),
+      heightMinPct: int("Kleinste lengte", "📏", 95, 50, 150, "instellingen", { range: [80, 120], unit: "%", group: LOOK_HEIGHT_GROUP },
+        help("Hoe klein een speler zichzelf mag maken, in procent van het lichaam.", "90-95 %.", "Te kleine spelers zie je niet meer achter een hek → hoger.")),
+      heightMaxPct: int("Grootste lengte", "📏", 105, 50, 150, "instellingen", { range: [80, 120], unit: "%", group: LOOK_HEIGHT_GROUP },
+        help("Hoe groot een speler zichzelf mag maken, in procent van het lichaam.", "105-110 %. Gelijk aan Kleinste lengte = geen keuze.", "Te grote spelers passen niet door een deur → lager."))
     }
   },
   // Healing (2-11): de regels voor regeneratie, effecten, doodgaan en level omhoog. Gelden voor alle klassen.

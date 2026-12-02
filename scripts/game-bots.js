@@ -22,6 +22,7 @@ import WebSocket from "ws";
 import { JOIN_TICKET_PATH, PROTOCOL_NAME, PROTOCOL_VERSION, WS_PATH } from "../apps/web/public/shared/protocol-v1.js";
 import { createPlayerNavigator } from "../apps/web/public/shared/player-navigation.js";
 import { walkabilityForFlags } from "../apps/web/public/shared/movement-kernel.js";
+import { lookHasChoices, lookOptions, randomLook } from "../apps/web/public/shared/character-look.js";
 
 const BASE = String(process.env.GK_BOTS_BASE || "http://127.0.0.1:3001").replace(/\/$/, "");
 const ORIGIN = process.env.GK_BOTS_ORIGIN || BASE;
@@ -1088,12 +1089,19 @@ async function startBot(bot) {
   // Nog geen character: een willekeurige klasse en uiterlijk kiezen (zoals een nieuwe speler).
   const characters = await call(bot, "GET", "/api/game/characters");
   const classes = Array.isArray(characters.json?.classes) ? characters.json.classes : [];
+  // U2b (Kevin 2-12): ook een willekeurig gezicht, kapsel, baard, kleuren en lengte (Instellingen > Character maken).
+  // Een bot die al een character heeft maar nog geen look krijgt er nu een, zodat je meteen verschil ziet.
+  const looks = lookOptions(characters.json?.look || null);
   if (classes.length && !classes.some((entry) => entry.character)) {
     const entry = classes[Math.floor(Math.random() * classes.length)];
     const models = Array.isArray(entry.models) ? entry.models : [];
     const body = { classId: entry.classId };
     if (models.length) body.modelAssetId = models[Math.floor(Math.random() * models.length)];
+    if (lookHasChoices(looks)) body.look = randomLook(looks) || {};
     await call(bot, "POST", "/api/game/characters/play", body);
+  } else if (lookHasChoices(looks)) {
+    const own = classes.find((entry) => entry.character?.active) || classes.find((entry) => entry.character) || null;
+    if (own && !own.character.look) await call(bot, "POST", "/api/game/characters/play", { classId: own.classId, look: randomLook(looks) || {} });
   }
   const player = await call(bot, "GET", "/api/game/player?world=0");
   if (player.status !== 200) throw new Error("speler laden " + player.status);

@@ -543,6 +543,21 @@
 .gkLook { width: 52px; height: 52px; padding: 3px; border-radius: 10px; border: 1px solid var(--gk-line); background: var(--gk-bg2); }
 .gkLook img { width: 100%; height: 100%; object-fit: cover; border-radius: 7px; display: block; }
 .gkLook.gkOn { box-shadow: var(--gk-glow); }
+/* U2b (Kevin 2-12): character maken: voorbeeld met draaiknoppen, rijen met keuzes, kleurvakjes en lengte. */
+.gkMakerView { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 220px; }
+.gkMakerView img { width: 200px; height: 200px; object-fit: contain; display: block; }
+.gkMakerWait { width: 200px; height: 200px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--gk-muted); }
+.gkMakerWait .gkIco { width: 40px; height: 40px; opacity: 0.6; }
+.gkMakerTurn { min-width: 40px; }
+.gkMakerRow { margin: 10px 0; }
+.gkMakerRow h4 { margin: 0 0 6px; font-size: 14px; color: var(--gk-muted); }
+.gkMakerRow .gkLook .gkIco { width: 100%; height: 100%; opacity: 0.6; }
+.gkSwatch { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 2px solid var(--gk-line); background: var(--gk-bg2); }
+.gkSwatch .gkIco { width: 60%; height: 60%; opacity: 0.6; }
+.gkSwatch.gkOn { box-shadow: var(--gk-glow); border-color: #fff; }
+.gkMakerRange { flex: 1 1 160px; min-width: 120px; }
+.gkMakerVal { min-width: 52px; text-align: right; font-weight: 700; }
+.gkMakerRow .gkLooks { align-items: center; }
 .gkRow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; width: 100%; max-width: 100%; min-width: 0; min-height: 48px; padding: 4px 10px; box-sizing: border-box; overflow: hidden; border-radius: 12px; background: var(--gk-cell); border: 1px solid var(--gk-line); }
 .gkRow > .gkIco { width: 24px; height: 24px; flex: none; }
 .gkRow span { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }

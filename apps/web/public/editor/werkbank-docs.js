@@ -10,7 +10,7 @@ import { cleanXpCurve, xpCostAt, xpTotals } from "../shared/level-math.js";
 import { areaCenterMm, areaCirclePointsMm, areaRectPointsMm, areaSoort, convertAreaSoort } from "../shared/area-soorten.js?v=20261123-muur14";
 import { QUEST_START_MODES, hasOwnSteps, objectiveText, questGraphIssues, questStartIssues, questStartMode, requirementText, stepsFromSimple } from "../shared/quest-graph.js?v=20261110-fase5";
 import { openQuestBuilder } from "./quest-builder.js?v=20261110-fase5";
-import { ATTACH_POINTS, attachPointDef, attachPointForItem, normalizeBodyHides, tintOfItem } from "../shared/equipment-attach.js?v=20261201-u4";
+import { ATTACH_POINTS, attachPointDef, attachPointForItem, normalizeBodyHides, tintOfItem } from "../shared/equipment-attach.js?v=20261202-u2b";
 import { tintImage, tintedIconUrl } from "../shared/tint-icon.js?v=20261202-kleur";
 
 const DOC_MIME = "application/x-gk-doc";
@@ -919,6 +919,35 @@ export function createDocBench(options = {}) {
     return wrap;
   }
 
+  // U2b (Kevin 2-12): een lijstje kleuren (huidkleuren, haarkleuren). Klik een vakje om de kleur te wijzigen, ✕ haalt hem
+  // weg, ➕ voegt een kleur toe.
+  function colorListControl(field, value, onChange) {
+    const list = Array.isArray(value) ? value.slice() : [];
+    const wrap = el("div", { class: "wbdColorList" });
+    const save = (next) => onChange(next.length ? next : null);
+    list.forEach((color, index) => {
+      const input = el("input", { type: "color", class: "wbdColor", title: "Klik om deze kleur te wijzigen" });
+      input.value = color;
+      input.addEventListener("change", () => {
+        const next = list.slice();
+        next[index] = input.value.toLowerCase();
+        save(Array.from(new Set(next)));
+      });
+      const remove = el("button", { type: "button", class: "wbdColorRemove", title: "Kleur weghalen", text: "✕" });
+      remove.addEventListener("click", () => save(list.filter((_, at) => at !== index)));
+      wrap.append(el("span", { class: "wbdColorItem" }, [input, remove]));
+    });
+    if (list.length < (field.maxItems || 12)) {
+      const add = el("button", { type: "button", class: "wbdMini wbdColorAdd", title: "Kleur toevoegen", text: "➕ kleur" });
+      add.addEventListener("click", () => {
+        const fresh = ["#f1c9a5", "#d9a47a", "#b07850", "#7a4e30", "#4a2e1c", "#e8d08a", "#8a5a30", "#2a2018", "#b04020", "#a0a0a0"].find((color) => !list.includes(color)) || "#888888";
+        save(list.concat([fresh]));
+      });
+      wrap.append(add);
+    }
+    return wrap;
+  }
+
   // Fase 6: de XP-grafiek. Links level 1, rechts het hoogste level; de hoogte van de lijn = hoeveel XP dat level kost.
   // Sleep een punt, klik op een lege plek voor een nieuw punt, dubbelklik (of ✕) haalt een punt weg.
   // Zonder punten geldt overal "XP per level": dat zie je als stippellijn.
@@ -1060,6 +1089,7 @@ export function createDocBench(options = {}) {
       input.addEventListener("change", () => onChange(input.value));
       return input;
     }
+    if (type === "colorList") return colorListControl(field, value, onChange);
     if (type === "tags") {
       const input = el("input", { type: "text", class: "wbdText", placeholder: "label, label" });
       input.value = Array.isArray(value) ? value.join(", ") : "";
@@ -1339,7 +1369,7 @@ export function createDocBench(options = {}) {
       const fieldControl = lockedRoadType
         ? el("div", { class: "wbdNote", text: "🛣️ Weg is een vast type en kan niet in een ander vlak worden veranderd." })
         : control(key, field, body, isNew, onChange);
-      const row = fieldRow(key, shown, fieldControl, ["loot", "refList", "assetList", "animationProfiles", "attachPoints", "curve", "route"].includes(field.ui?.control) || field.ui?.multiline);
+      const row = fieldRow(key, shown, fieldControl, ["loot", "refList", "assetList", "animationProfiles", "attachPoints", "curve", "route", "colorList"].includes(field.ui?.control) || field.ui?.multiline);
       if (field.ui?.group) groupBox(field.ui.group).fields.append(row);
       else (field.ui?.more && !bare ? more : visible).append(row);
     }

@@ -10,6 +10,7 @@ import { createHudMinimap } from "./gk-minimap.js?v=20261124-binnen2";
 import { formatDuration } from "../../shared/effect-math.js?v=20261102-heal2";
 import { labelOffset } from "./label-placement.js?v=20261118-label-lock1";
 import { tintImage } from "../../shared/tint-icon.js?v=20261202-kleur";
+import { LOOK_PARTS, lookHasChoices, lookOptions, normalizeLook, randomLook } from "../../shared/character-look.js?v=20261202-u2b";
 
 const STORE_KEY = "gk:hud:v1";
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -2964,7 +2965,7 @@ export function createGkHud(api) {
     // Fase 8 herstel 3: met Post of Ruilen onderin kun je uit de tas slepen (dan krijgen de vakjes een sleep-greep).
     if (view === "bag") parts.push(root.dataset.dock || "", Boolean(ui.post.compose), openTrade()?.state || "");
     if (view === "skills") parts.push(d.s03?.skills?.slots, (d.s03?.skills?.list || []).map(function (e) { return e.abilityId + (e.unlocked ? "" : ":" + e.lock); }), d.s03?.skills?.auto, d.s03?.progression?.level, d.isAdmin);
-    if (view === "chars") parts.push(ui.chars, ui.charsBusy);
+    if (view === "chars") parts.push(ui.chars, ui.charsBusy, ui.maker, makerPreview());
     if (view === "friends") parts.push(d.friends);
     if (view === "lore") parts.push(d.loreReads, Object.keys(d.lore || {}).length);
     // Kevin 2-12: merge/blobs/autoLoot erbij, anders schakelde het knopje pas om na verversen.
@@ -4041,6 +4042,11 @@ export function createGkHud(api) {
   }
   function sheetChars() {
     loadCharacters(false);
+    if (ui.maker && ui.chars && !ui.chars.error) {
+      const made = sheetMaker();
+      if (made) return made;
+    }
+    const lookChoices = lookHasChoices(makerOptions());
     const body = h("div", { class: "gkBody" });
     const list = h("div", { class: "gkList" });
     if (!ui.chars) list.append(emptyNote("hourglass", "Laden..."));
@@ -4054,17 +4060,15 @@ export function createGkHud(api) {
         h("div", { class: "gkStats" }, [stat("hearts", fmt(entry.healthMax)), stat("broadsword", fmt(entry.attackPower)), stat("checked-shield", fmt(entry.armor)), stat("healing", fmt(entry.healPower))]),
         entry.description ? h("p", { text: entry.description }) : null
       ]);
+      // U2b (Kevin 2-12): lichaam, gezicht, kapsel, baard, kleuren en lengte kies je in het maakvenster (✂️ Uiterlijk).
       const models = Array.isArray(entry.models) ? entry.models : [];
-      if (models.length > 1) {
-        const current = character?.modelAssetId || models[0];
-        card.append(h("div", { class: "gkLooks" }, models.map(function (assetId) {
-          const url = api.assetUrl(assetId, true);
-          return h("button", { type: "button", class: "gkLook" + (assetId === current ? " gkOn" : ""), "data-act": "play", "data-class": entry.classId, "data-model": assetId, title: "Dit uiterlijk" },
-            [url ? h("img", { src: url, alt: "" }) : ico("person")]);
-        })));
-      }
-      if (!character?.active) card.append(h("div", { class: "gkBtns" }, [h("button", { type: "button", class: "gkBtn gkGo", "data-act": "play", "data-class": entry.classId },
-        [ico(character ? "pointy-hat" : "sparkles", "plain"), character ? "Spelen" : "Nieuw character"])]));
+      const canMake = models.length > 1 || lookChoices;
+      const btns = [];
+      if (!character?.active) btns.push(h("button", { type: "button", class: "gkBtn gkGo", "data-act": !character && canMake ? "makerOpen" : "play", "data-class": entry.classId },
+        [ico(character ? "pointy-hat" : "sparkles", "plain"), character ? "Spelen" : "Nieuw character"]));
+      if (character && canMake) btns.push(h("button", { type: "button", class: "gkBtn", "data-act": "makerOpen", "data-class": entry.classId, title: "Lichaam, gezicht, haar, kleuren en lengte" },
+        [ico("palette", "plain"), "Uiterlijk"]));
+      if (btns.length) card.append(h("div", { class: "gkBtns" }, btns));
       list.append(card);
     }
     body.append(list);
@@ -5666,7 +5670,7 @@ export function createGkHud(api) {
     }
     if (store.tab !== id) store.item = null;
     store.tab = id;
-    if (id === "chars") loadCharacters(true);
+    if (id === "chars") { ui.maker = null; loadCharacters(true); }
     if (id === "lore" && api.loreBook) api.loreBook();
     // Openen tijdens een gevecht: dan wil je het echt zien, dus niet meteen weer inklappen.
     ui.combatAt = -1e9;
@@ -6260,6 +6264,13 @@ export function createGkHud(api) {
         save(); ui.effective = ""; render(); break;
       case "size": store.size = id; save(); ui.effective = ""; render(); break;
       case "play": playCharacter(el.dataset.class, el.dataset.model || null); break;
+      // U2b: character maken.
+      case "makerOpen": openMaker(el.dataset.class); break;
+      case "makerClose": ui.maker = null; renderSheet(); break;
+      case "makerSet": setMaker(key, el.dataset.val || ""); break;
+      case "makerTurn": if (ui.maker) { ui.maker.turn = ((ui.maker.turn || 0) + 45 * (Number(el.dataset.dir) || 1) + 360) % 360; renderSheet(); } break;
+      case "makerRandom": if (ui.maker) { ui.maker.look = Object.assign({}, randomLook(makerOptions()) || {}); renderSheet(); } break;
+      case "makerSave": saveMaker(); break;
       case "logout": api.logout(); break;
       // MMO (3-11): groep.
       case "mate": {
@@ -6409,11 +6420,96 @@ export function createGkHud(api) {
     }
   }
 
-  function playCharacter(classId, modelAssetId) {
+  // U2b (Kevin 2-12): character maken. De keuzes komen van Instellingen > ✂️ Character maken (de server stuurt ze mee
+  // met de characters); het voorbeeld is een plaatje van het lichaam met de look (zonder uitrusting), te draaien met ◀ ▶.
+  function makerOptions() {
+    return lookOptions(ui.chars?.look || null);
+  }
+  function makerEntry() {
+    return ui.maker ? (ui.chars?.classes || []).find(function (entry) { return entry.classId === ui.maker.classId; }) || null : null;
+  }
+  function makerPreview() {
+    if (!ui.maker || typeof api.lookPreview !== "function") return null;
+    return api.lookPreview(ui.maker.model || null, normalizeLook(ui.maker.look, makerOptions()), ui.maker.turn || 0);
+  }
+  function openMaker(classId) {
+    const entry = (ui.chars?.classes || []).find(function (candidate) { return candidate.classId === classId; });
+    if (!entry) return;
+    const models = Array.isArray(entry.models) ? entry.models : [];
+    const character = entry.character || null;
+    ui.maker = { classId, isNew: !character, model: character?.modelAssetId || models[0] || "", look: Object.assign({}, character?.look || {}), turn: 0 };
+    renderSheet();
+  }
+  function setMaker(key, value) {
+    if (!ui.maker) return;
+    if (key === "model") ui.maker.model = value;
+    else if (value) ui.maker.look[key] = value;
+    else delete ui.maker.look[key];
+    renderSheet();
+  }
+  function sheetMaker() {
+    const m = ui.maker;
+    const entry = makerEntry();
+    if (!entry) { ui.maker = null; return null; }
+    const opts = makerOptions();
+    const look = normalizeLook(m.look, opts) || {};
+    const body = h("div", { class: "gkBody gkMaker" });
+    const url = makerPreview();
+    body.append(h("div", { class: "gkMakerView" }, [
+      h("button", { type: "button", class: "gkBtn gkMakerTurn", "data-act": "makerTurn", "data-dir": "-1", title: "Draaien" }, ["◀"]),
+      url ? h("img", { src: url, alt: "" }) : h("div", { class: "gkMakerWait" }, [ico("hourglass"), h("span", { text: "Laden..." })]),
+      h("button", { type: "button", class: "gkBtn gkMakerTurn", "data-act": "makerTurn", "data-dir": "1", title: "Draaien" }, ["▶"])
+    ]));
+    const row = function (title, items) {
+      return h("div", { class: "gkMakerRow" }, [h("h4", { text: title }), h("div", { class: "gkLooks" }, items)]);
+    };
+    const thumb = function (key, value, on, title) {
+      const src = value ? api.assetUrl(value, true) : null;
+      return h("button", { type: "button", class: "gkLook" + (on ? " gkOn" : ""), "data-act": "makerSet", "data-key": key, "data-val": value, title },
+        [src ? h("img", { src, alt: "" }) : ico(value ? "person" : "cancel")]);
+    };
+    const swatch = function (key, color, on) {
+      return h("button", { type: "button", class: "gkSwatch" + (on ? " gkOn" : ""), "data-act": "makerSet", "data-key": key, "data-val": color,
+        title: color ? color : "Eigen kleur", style: color ? "background:" + color : null }, color ? [] : [ico("cancel")]);
+    };
+    const models = Array.isArray(entry.models) ? entry.models : [];
+    if (models.length > 1) body.append(row("Lichaam", models.map(function (assetId) { return thumb("model", assetId, assetId === m.model, "Dit lichaam"); })));
+    for (const part of LOOK_PARTS) {
+      const list = opts[part.list] || [];
+      if (!list.length) continue;
+      body.append(row(part.name, [thumb(part.key, "", !look[part.key], part.key === "face" ? "Eigen gezicht" : "Geen")]
+        .concat(list.map(function (assetId) { return thumb(part.key, assetId, look[part.key] === assetId, part.name); }))));
+    }
+    if (opts.skinColors.length) body.append(row("Huidkleur", [swatch("skin", "", !look.skin)].concat(opts.skinColors.map(function (color) { return swatch("skin", color, look.skin === color); }))));
+    if (opts.hairColors.length && (opts.hair.length || opts.beards.length)) {
+      body.append(row("Haarkleur", [swatch("hairColor", "", !look.hairColor)].concat(opts.hairColors.map(function (color) { return swatch("hairColor", color, look.hairColor === color); }))));
+    }
+    if (opts.heightMinPct !== opts.heightMaxPct) {
+      const value = look.height || 100;
+      body.append(row("Lengte", [h("input", { type: "range", class: "gkMakerRange", min: opts.heightMinPct, max: opts.heightMaxPct, step: 1, value, "data-look-height": "1" }),
+        h("span", { class: "gkMakerVal", text: value + " %" })]));
+    }
+    const btns = [h("button", { type: "button", class: "gkBtn", "data-act": "makerClose" }, [ico("cancel", "plain"), "Terug"])];
+    if (lookHasChoices(opts)) btns.push(h("button", { type: "button", class: "gkBtn", "data-act": "makerRandom", title: "Willekeurig" }, [ico("sparkles", "plain"), "Verras me"]));
+    btns.push(h("button", { type: "button", class: "gkBtn gkGo", "data-act": "makerSave", disabled: ui.charsBusy || null },
+      [ico("check-mark", "plain"), m.isNew ? "Maak en speel" : "Opslaan"]));
+    body.append(h("div", { class: "gkBtns" }, btns));
+    return [head("palette", (m.isNew ? "Nieuw character: " : "Uiterlijk: ") + entry.displayName), body];
+  }
+  function saveMaker() {
+    if (!ui.maker) return;
+    const look = normalizeLook(ui.maker.look, makerOptions()) || {};
+    playCharacter(ui.maker.classId, ui.maker.model || null, look);
+  }
+
+  function playCharacter(classId, modelAssetId, look) {
     if (!classId || ui.charsBusy) return;
     ui.charsBusy = true;
     renderSheet();
-    api.postJson("/api/game/characters/play", modelAssetId ? { classId, modelAssetId } : { classId }).then(function () {
+    const payload = { classId };
+    if (modelAssetId) payload.modelAssetId = modelAssetId;
+    if (look) payload.look = look;
+    api.postJson("/api/game/characters/play", payload).then(function () {
       api.onSwitched();
     }).catch(function (error) {
       ui.charsBusy = false;
@@ -6732,6 +6828,13 @@ export function createGkHud(api) {
   function onFieldInput(event) {
     const el = event.target;
     if (!el || !root.contains(el) || !el.dataset) return;
+    // U2b: lengte in het maakvenster. Tijdens slepen alleen het getal; bij loslaten bewaren (anders springt de schuif).
+    if (el.dataset.lookHeight && ui.maker) {
+      const value = Math.round(num(el.value, 100));
+      if (el.nextElementSibling) el.nextElementSibling.textContent = value + " %";
+      if (event.type === "change") ui.maker.look.height = value;
+      return;
+    }
     if (el.dataset.marketField && ui.market) {
       ui.market[el.dataset.marketField] = num(el.value, 0);
       const line = root.querySelector("[data-mkt-confirm]");

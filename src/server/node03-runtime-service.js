@@ -4,6 +4,7 @@ import { runOperation } from "./persistence/operation-contract.js";
 
 import { economyValues } from "../shared/authoring/kinds/economy.js";
 import { professionProgress } from "../shared/authoring/kinds/profession.js";
+import { lookOptions, normalizeLook } from "../../apps/web/public/shared/character-look.js";
 import { isCombatIntent, sanitizeCombatIntent } from "./runtime/combat-adapter.js";
 import { computeDamage } from "../../apps/web/public/shared/combat-math.js";
 import { tintOfItem } from "../../apps/web/public/shared/equipment-attach.js";
@@ -412,6 +413,16 @@ function respawnDelayMs(catalogs, respawnPolicyRef) {
 
 const WORLD_ENTITY_ACTIONS = new Set(["attack", "gather", "pickup", "reset_demo", "reset"]);
 
+
+// U2b: de look staat als JSON in player_profiles.look_json (null = het lichaam zoals het is).
+function parseLookJson(text) {
+  if (!text) return null;
+  try { const value = JSON.parse(text); return value && typeof value === "object" && !Array.isArray(value) ? value : null; } catch { return null; }
+}
+function lookJsonOf(look) {
+  return look ? JSON.stringify(look) : null;
+}
+
 export class Node03RuntimeService {
   constructor(db, repository, mmoService) {
     this.db = db;
@@ -660,20 +671,27 @@ export class Node03RuntimeService {
       .find((profile) => !known.has(profile.selected_character_id)) || null;
   }
 
+  // U2b (Kevin 2-12): de keuzes van Instellingen > ✂️ Character maken uit de actieve build.
+  characterLookOptions() {
+    try { return lookOptions(this.mmoService.getPublishedWorldContext().world?.gameProject || null); } catch { return lookOptions(null); }
+  }
+
   // Characters-venster: per klasse jouw character (level, uiterlijk) of nog niets.
   charactersForRequest(req) {
     const { user } = this.mmoService.getSessionContextFromRequest(req);
     const classes = this.playerClasses();
     const active = this.mmoService.activeProfileForUser(user.id);
     const levelOf = this.db.prepare("SELECT level FROM player_progression WHERE player_id = ? LIMIT 1");
+    const look = this.characterLookOptions();
     return {
       ok: true,
+      look,
       classes: classes.map((entry) => {
         const profile = this.profileForClass(user.id, entry.classId, classes);
         if (!profile) return Object.assign({}, entry, { character: null });
         const model = entry.models.includes(profile.model_asset_id) ? profile.model_asset_id : (entry.models[0] || null);
         return Object.assign({}, entry, { character: { profileId: profile.id, level: safeInteger(levelOf.get(profile.id)?.level, 1),
-          modelAssetId: model, active: profile.id === active?.id } });
+          modelAssetId: model, active: profile.id === active?.id, look: normalizeLook(parseLookJson(profile.look_json), look) } });
       })
     };
   }
@@ -688,17 +706,20 @@ export class Node03RuntimeService {
     if (!entry) throw fail("Die klasse bestaat niet (meer).");
     const modelAssetId = safeString(body.modelAssetId, "");
     if (modelAssetId && !entry.models.includes(modelAssetId)) throw fail("Dat uiterlijk hoort niet bij deze klasse.");
+    // U2b: gezicht, kapsel, baard, kleuren en lengte. Alleen wat in Character maken staat; de rest valt weg.
+    const hasLook = body.look !== undefined;
+    const lookJson = hasLook ? lookJsonOf(normalizeLook(body.look, this.characterLookOptions())) : null;
     const stamp = now();
     let profile = this.profileForClass(user.id, classId, classes);
     if (!profile) {
       const worldId = this.mmoService.getPublishedWorldContext().worldId;
       const profileId = randomId("player");
-      this.db.prepare("INSERT INTO player_profiles (id, user_id, display_name, selected_character_id, current_world_id, current_zone_id, model_asset_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)")
-        .run(profileId, user.id, user.username || "player", classId, worldId, modelAssetId || null, stamp, stamp);
+      this.db.prepare("INSERT INTO player_profiles (id, user_id, display_name, selected_character_id, current_world_id, current_zone_id, model_asset_id, look_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)")
+        .run(profileId, user.id, user.username || "player", classId, worldId, modelAssetId || null, lookJson, stamp, stamp);
       profile = { id: profileId };
     } else {
-      this.db.prepare("UPDATE player_profiles SET selected_character_id = ?, model_asset_id = COALESCE(?, model_asset_id), updated_at = ? WHERE id = ?")
-        .run(classId, modelAssetId || null, stamp, profile.id);
+      this.db.prepare("UPDATE player_profiles SET selected_character_id = ?, model_asset_id = COALESCE(?, model_asset_id), look_json = CASE WHEN ? THEN ? ELSE look_json END, updated_at = ? WHERE id = ?")
+        .run(classId, modelAssetId || null, hasLook ? 1 : 0, lookJson, stamp, profile.id);
     }
     this.db.prepare("UPDATE users SET active_profile_id = ? WHERE id = ?").run(profile.id, user.id);
     return { ok: true, profileId: profile.id };
