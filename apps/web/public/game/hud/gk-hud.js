@@ -110,6 +110,8 @@ const DEFAULTS = { panel: null, tab: "bag", filter: "all", scroll: {}, item: nul
   shadow: 20,
   // Kevin 2-12: bomen en objecten per soort in 1 bundel, tot zoveel meter (0 = alles, zoals vroeger per vak).
   trees: 60,
+  // Kevin 2-12: Bomen en objecten tot gaat voor de editor (ook verder). 0 = zoals de editor (Project > Objecten laden tot).
+  objects: 0,
   // Camera-keuze (19-11): "" = zoals de game is ingesteld, of "top-down" / "third-person" (alleen als de maker dat toestaat).
   camera: "",
   // Healing (2-11): kleine zwevende getallen boven spelers en vijanden (aan/uit in Instellingen).
@@ -2054,13 +2056,13 @@ export function createGkHud(api) {
   }
   // U5 (1-12): wapens en schaduw van andere spelers tot zo ver weg (0-200 m, 0 = altijd).
   function treeRangeValue() {
-    return Math.max(0, Math.min(400, Math.round(num(store.trees, 60))));
+    return Math.max(0, Math.min(500, Math.round(num(store.objects, 0))));
   }
   function treeRangeControl() {
     const value = treeRangeValue();
     return h("label", { class: "gkScaleControl", title: "Bomen en objecten tot" }, [
-      h("input", { type: "range", min: 0, max: 300, step: 10, value, "data-tree-range": "", "aria-label": "Bomen en objecten tot" }),
-      h("output", { text: value ? value + " m" : "Alles" })
+      h("input", { type: "range", min: 0, max: 500, step: 10, value, "data-tree-range": "", "aria-label": "Bomen en objecten tot" }),
+      h("output", { text: value ? value + " m" : "Editor" })
     ]);
   }
   function shadowRangeValue() {
@@ -4161,7 +4163,7 @@ export function createGkHud(api) {
         realLampControl()]),
       h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Voeten op de grond", h("small", { text: "Elke voet op zijn eigen hoogte (bult, helling, trap) voor characters tot zo ver weg, hooguit 8 tegelijk. Lager is lichter voor de computer. 0 = uit." })]),
         footIkControl()]),
-      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Bomen en objecten tot", h("small", { text: "Bomen, stenen en andere vaste dingen tot zo ver weg; elke soort in 1 keer getekend. Lager is veel lichter voor de computer. 0 = alles (oude manier)." })]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Bomen en objecten tot", h("small", { text: "Bomen, huizen, NPC's en andere dingen tot zo ver weg. Gaat voor de editor (Project > Objecten laden tot), ook verder. Lager is veel lichter voor de computer. 0 = zoals de editor." })]),
         treeRangeControl()]),
       h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Schaduw tot", h("small", { text: "Alleen wat zo dichtbij staat werpt schaduw (bomen, characters). Kleiner is veel lichter voor de computer en de schaduw wordt scherper. 0 = geen schaduw." })]),
         shadowRangeControl()]),
@@ -4538,7 +4540,7 @@ export function createGkHud(api) {
   }
 
   function syncSettings() {
-    const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.blobs, store.gearRange, store.shadow, store.trees, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
+    const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.blobs, store.gearRange, store.shadow, store.objects, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
       store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthPacketLoss, store.healthBattery, store.healthClock, data().healthDefaults]);
     if (ui.sig.settings === signature) return;
     ui.sig.settings = signature;
@@ -6584,9 +6586,9 @@ export function createGkHud(api) {
       return;
     }
     if (event.target.matches("[data-tree-range]")) {
-      store.trees = Math.max(0, Math.min(400, Math.round(Number(event.target.value) || 0)));
-      event.target.nextElementSibling.textContent = store.trees ? store.trees + " m" : "Alles";
-      if (typeof api.setTreeRange === "function") api.setTreeRange(store.trees);
+      store.objects = Math.max(0, Math.min(500, Math.round(Number(event.target.value) || 0)));
+      event.target.nextElementSibling.textContent = store.objects ? store.objects + " m" : "Editor";
+      if (typeof api.setTreeRange === "function") api.setTreeRange(store.objects);
       save();
       return;
     }

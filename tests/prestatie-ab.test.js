@@ -66,3 +66,11 @@ test("E: rijtje rechtsboven: CPU mob als de GPU niet te meten is, de accu en de 
   assert.match(game, /deviceCpuPercent: gpuLoad \? gpuLoad\.cpuPercent : null,/);
   assert.match(runtime, /const cpuPercent = cpuMs === null \|\| frameMs === null \? null : Math\.max\(0, Math\.min\(100, cpuMs \/ frameMs \* 100\)\);/);
 });
+
+test("F: Bomen en objecten tot (Spelbeeld) gaat voor de editor, ook verder: dan laadt de game meer vakken", () => {
+  assert.match(runtime, /return objectRangeOverride \|\| farCull\.base;/);
+  assert.match(runtime, /policy\.gameViewRadiusChunks = radius;\n {6}policy\.maxLoadedChunks = Math\.max\(81, \(2 \* radius \+ 3\) \*\* 2\);/);
+  assert.match(runtime, /policy\.gameViewRadiusChunks = policy\.gkOwn\.radius;/, "0 = weer precies de editor");
+  assert.match(hud, /h\("input", \{ type: "range", min: 0, max: 500, step: 10, value, "data-tree-range": ""/);
+  assert.match(hud, /objects: 0,/);
+});

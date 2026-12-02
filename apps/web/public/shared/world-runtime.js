@@ -10352,13 +10352,33 @@ function resolveChunkDebugCenter(policy) {
     }
     return false;
   }
+  // Kevin 2-12: Spelbeeld "Bomen en objecten tot" gaat voor de editor (Project > Objecten laden tot), ook verder:
+  // dan laadt de game ook meer vakken om je heen. 0 = zoals de editor.
+  let objectRangeOverride = null;
   function setTreeRange(value) {
-    const next = clamp(Math.round(num(value, 60)), 0, 400);
-    if (next === treePool.range) return;
-    treePool.range = next;
-    treePool.dirty = true;
-    if (next === 0) releaseTreePools();
+    const raw = Math.round(num(value, 0));
+    const next = raw > 0 ? clamp(raw, 1, 500) : null;
+    if (next === objectRangeOverride) return;
+    objectRangeOverride = next;
+    syncObjectRange();
     requestRender("tree-range");
+  }
+  function syncObjectRange() {
+    treePool.range = objectRangeOverride || farCull.base || 60;
+    treePool.dirty = true;
+    farCull.checkedAt = -Infinity;
+    const policy = mode === "game" ? world?.chunkLoading?.game : null;
+    if (!policy) return;
+    // De waarden van de editor 1 keer bewaren (per wereld), zodat 0 weer precies de editor is.
+    if (!policy.gkOwn) policy.gkOwn = { radius: policy.gameViewRadiusChunks, max: policy.maxLoadedChunks };
+    if (objectRangeOverride) {
+      const radius = Math.max(1, Math.ceil(objectRangeOverride / Math.max(1, num(policy.chunkWidth, 14))));
+      policy.gameViewRadiusChunks = radius;
+      policy.maxLoadedChunks = Math.max(81, (2 * radius + 3) ** 2);
+    } else {
+      policy.gameViewRadiusChunks = policy.gkOwn.radius;
+      policy.maxLoadedChunks = policy.gkOwn.max;
+    }
   }
   function releaseTreePools() {
     for (const entry of treePool.pools.values()) {
@@ -10475,9 +10495,7 @@ function resolveChunkDebugCenter(policy) {
   const farBox = new THREE.Box3();
   const farBoxPart = new THREE.Box3();
   function farRange() {
-    const base = farCull.base;
-    const own = treePool.range > 0 ? treePool.range : 0;
-    return base && own ? Math.min(base, own) : base || own;
+    return objectRangeOverride || farCull.base;
   }
   function farCulled(object) {
     for (let node = object; node && node !== content; node = node.parent) if (node.userData?.gkFarCulled === true) return true;
@@ -14969,6 +14987,7 @@ function resolveChunkDebugCenter(policy) {
     // Kevin 2-12: verder dan "Objecten laden tot" is alles weg (updateFarCull); 0 telt als 1 m (alleen jij).
     const objectDistance = Number(cam?.thirdPerson?.objectDistance);
     farCull.base = Number.isFinite(objectDistance) ? Math.max(1, objectDistance) : 0;
+    syncObjectRange();
     camMode = resolvedGameCameraMode(cam);
     camSmoothedDistance = Infinity;
     camLastOrbitAt = 0;
