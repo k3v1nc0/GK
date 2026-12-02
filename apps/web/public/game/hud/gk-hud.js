@@ -1333,7 +1333,7 @@ export function createGkHud(api) {
           h("small", { text: "×" + fmt(row.quantity) }),
           h("button", { type: "button", class: "gkBtn gkLootTake", "data-act": "loot-take", "data-key": row.key, disabled: busy ? true : null }, ["Pakken"])]);
       })),
-      h("div", { class: "gkLootNote", text: "Loop je verder dan " + fmt(loot.rangeM) + " m weg, dan gaat dit venster dicht. De buit blijft nog even liggen." }),
+      h("div", { class: "gkLootNote", text: "Binnen " + fmt(loot.rangeM) + " m." }),
       h("div", { class: "gkInviteBtns" }, [
         h("button", { type: "button", class: "gkInviteYes", "data-act": "loot-all", disabled: busy ? true : null }, [ico("check-mark"), h("span", { text: "Alles pakken" })]),
         h("button", { type: "button", class: "gkInviteNo", "data-act": "loot-close" }, [ico("cancel"), h("span", { text: "Sluiten" })])]));
