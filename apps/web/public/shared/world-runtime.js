@@ -19685,6 +19685,8 @@ function resolveChunkDebugCenter(policy) {
     // Klassen: elke speler zijn eigen uiterlijk; anders het standaard-spelermodel van de wereld.
     if (modelAssetId && assetById(worldData, modelAssetId)?.sourcePath) {
       // Uitrusting U1c: het geladen model onthouden, zodat zijn wapen en schild eraan kunnen hangen.
+      // Kevin 2-12: ook voor het plaatje van ver weg (welk model deze speler heeft).
+      root.userData.gkModelAssetId = modelAssetId;
       loadModelInto(root, modelAssetId, worldData, function (clone) { root.userData.gkModelClone = clone; }, {
         castShadow: true,
         receiveShadow: true

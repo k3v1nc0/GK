@@ -99,6 +99,7 @@ test("H: verre spelers als plaatje van zichzelf (8 kanten, 1 tekenbeurt); Projec
   assert.match(runtime, /if \(root\?\.userData\?\.gkImpostor === true\) continue;/, "een plaatje beweegt niet");
   assert.match(runtime, /if \(clone\.userData\?\.gkImpostor === true\) \{ clone\.userData\.gkMergeLater = true; continue; \}/);
   assert.match(runtime, /setFullPlayers: setFullPlayers,/);
+  assert.match(runtime, /root\.userData\.gkModelAssetId = modelAssetId;\n {6}loadModelInto\(root, modelAssetId, worldData,/, "andere spelers weten hun model (anders nooit een plaatje)");
   assert.match(game, /state\.runtime\.setFullPlayers\(gkHudFull\);/);
   assert.match(hud, /"data-full-players": ""/);
   assert.match(hud, /fullPlayers: 4 \}/, "Midden = 4 spelers helemaal");
