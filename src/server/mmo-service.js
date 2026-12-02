@@ -260,6 +260,18 @@ function spawnFromWorld(world) {
   };
 }
 
+// U2b-2: plek en camera van het kiesscherm: de 🎬-dummy uit de editor, anders de startplek.
+export function characterStageFor(world, gameWorld = world) {
+  const at = world?.characterStage;
+  const clampNum = (value, fallback, min, max) => Math.min(max, Math.max(min, num(value, fallback)));
+  if (at && typeof at === "object") {
+    return { x: num(at.x, 0), y: num(at.y, 0), z: num(at.z, 0), rotationY: num(at.rotationY, 0),
+      camDistance: clampNum(at.camDistance, 3.5, 1, 15), camHeight: clampNum(at.camHeight, 1, 0, 3), source: "dummy" };
+  }
+  const spawn = spawnFromWorld(gameWorld);
+  return { x: spawn.x, y: spawn.y, z: spawn.z, rotationY: spawn.rotationY, camDistance: 3.5, camHeight: 1, source: "spawn" };
+}
+
 const DEFAULT_FOG_CONFIG = {
   enabled: false,
   fogColor: "#05070a",
@@ -2022,9 +2034,15 @@ export class MmoService {
     if (options.lean) {
       return JSON.stringify(Object.assign({}, snapshot, { gameWorld: gameWorld && typeof gameWorld === "object" ? { player: gameWorld.player || null } : null }));
     }
-    if (!gameWorld || typeof gameWorld !== "object") return JSON.stringify(snapshot);
+    return this.jsonWithGameWorld(snapshot);
+  }
+
+  // payload.gameWorld als tekst uit de cache (per build/zone/spawn één keer omgezet).
+  jsonWithGameWorld(payload) {
+    const gameWorld = payload.gameWorld;
+    if (!gameWorld || typeof gameWorld !== "object") return JSON.stringify(payload);
     const base = this.worldCache?.world || null;
-    if (!base) return JSON.stringify(snapshot);
+    if (!base) return JSON.stringify(payload);
     if (!this.gameWorldJsonCache || this.gameWorldJsonCache.base !== base) this.gameWorldJsonCache = { base, byKey: new Map() };
     const spawn = gameWorld.spawn || {};
     const key = [gameWorld.activeZoneId || "", spawn.spawnId || "", spawn.x, spawn.y, spawn.z, spawn.facing].join("|");
@@ -2035,10 +2053,28 @@ export class MmoService {
       this.gameWorldJsonCache.byKey.set(key, worldJson);
     }
     if (!this.gameWorldMarker) this.gameWorldMarker = "__gk_world_" + crypto.randomUUID() + "__";
-    const text = JSON.stringify(Object.assign({}, snapshot, { gameWorld: this.gameWorldMarker }));
+    const text = JSON.stringify(Object.assign({}, payload, { gameWorld: this.gameWorldMarker }));
     const marker = JSON.stringify(this.gameWorldMarker);
     const at = text.indexOf(marker);
-    return at < 0 ? JSON.stringify(snapshot) : text.slice(0, at) + worldJson + text.slice(at + marker.length);
+    return at < 0 ? JSON.stringify(payload) : text.slice(0, at) + worldJson + text.slice(at + marker.length);
+  }
+
+  // U2b-2 (Kevin 2-12): het kiesscherm in de wereld. Alleen lezen: hier ontstaat nog geen profiel of plek,
+  // zodat een nieuw account pas een character heeft als het er echt een kiest.
+  getStageJson(req) {
+    const sessionContext = this.getSessionContextFromRequest(req);
+    this.authService.touchSession(sessionContext.session.id, false);
+    const worldContext = this.getPublishedWorldContext();
+    const gameWorld = worldForZone(worldContext.world, activeZoneIdForWorld(worldContext.world));
+    return this.jsonWithGameWorld({
+      ok: true,
+      csrfToken: this.authService.csrfTokenForSessionId(sessionContext.session.id),
+      user: this.authService.publicUser(sessionContext.user),
+      worldId: worldContext.worldId,
+      worldPublishedAt: worldContext.publishedAt,
+      stage: characterStageFor(worldContext.world, gameWorld),
+      gameWorld
+    });
   }
 
   publicPositionForPlayer(position, session, worldId) {

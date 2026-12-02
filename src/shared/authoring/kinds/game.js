@@ -71,6 +71,9 @@ const MOVE_GROUP = "🤸 Blokken en rollen";
 const FLY_GROUP = "🦅 Vliegen";
 const FLY_ON = Object.freeze({ key: "fly", is: [true] });
 const PLAYER_LOOK_GROUP = "🧍 Uiterlijk en animaties";
+// U2b-2: kiesscherm in de wereld (een 🧊 Model als dummy).
+const STAGE_GROUP = "🎬 Kiesscherm";
+const STAGE_ON = Object.freeze({ key: "characterStage", is: [true] });
 // U2b: Character maken, lengte van/tot in een uitklapblok.
 const LOOK_HEIGHT_GROUP = "📏 Lengte";
 const PLAYER_ANIMATION_STATES = Object.freeze([
@@ -465,6 +468,19 @@ export const GAME_KINDS = {
       flySound: { type: "asset", assetType: "audio", required: false, maxLength: 160, audience: "client", label: "Geluid",
         ui: ui("🔊", "asset", "werkbank", { group: FLY_GROUP, when: FLY_ON }), default: null,
         help: help("Een geluid dat je hoort als ze in de buurt vliegen (gekwetter, vleugels, gebrul). Hoe dichterbij, hoe harder.", "Sleep een geluid (mp3, ogg of wav) dat mooi rondloopt. Leeg = stil.", "Het is te hard of te druk → kies een zachter geluid; spelers zetten het uit met Muziek en geluid.") },
+      // U2b-2 (Kevin 2-12): dit model is de dummy van het kiesscherm. Een nieuwe speler (of wie uitlogt) staat hier in de
+      // wereld en draait 360° om zijn character heen. De dummy zelf zie je alleen in de editor.
+      characterStage: { type: "boolean", required: false, audience: "client", label: "Hier kies je je character",
+        ui: ui("🎬", "toggle", "werkbank", { group: STAGE_GROUP }), default: false,
+        help: help("Is dit de plek van het kiesscherm? Een nieuwe speler, en wie uitlogt, staat hier met zijn character in de wereld en kiest klasse, lichaam en uiterlijk.",
+          "Zet een dummy neer (bijv. Man.glb), draai hem naar waar de camera moet staan (R) en bouw de scène eromheen. Maar 1 model met dit vinkje; de dummy zie je niet in de game.",
+          "Je ziet in de game de dummy → dan staat het vinkje uit. Er staat een verkeerde plek → kijk of een ander model het vinkje ook heeft.") },
+      stageCamDistance: { type: "number", required: false, min: 1, max: 15, audience: "client", label: "Camera-afstand",
+        ui: ui("🎥", "slider", "werkbank", { step: 0.1, unit: "m", range: [1.5, 8], group: STAGE_GROUP, when: STAGE_ON }), default: 3.5,
+        help: help("Hoe ver de camera van je character staat als het kiesscherm begint.", "3-4 m: je ziet het hele character. De speler kan daarna zelf zoomen.", "Character te klein → kleiner.") },
+      stageCamHeight: { type: "number", required: false, min: 0, max: 3, audience: "client", label: "Camera kijkt naar hoogte",
+        ui: ui("↕️", "slider", "werkbank", { step: 0.05, unit: "m", range: [0, 2], group: STAGE_GROUP, when: STAGE_ON }), default: 1,
+        help: help("Naar welke hoogte van het character de camera kijkt (en waar hij omheen draait).", "1 m = midden van het lijf; 1,6 m = het gezicht.", "Je kijkt naar de voeten → hoger.") },
       // L1 (26-11): een lantaarn, fakkel of kampvuur geeft licht (gloed + lichtplek op de grond), zie light-fields.js.
       ...lightFields("dit model"),
       ...flagGate("dit model"),

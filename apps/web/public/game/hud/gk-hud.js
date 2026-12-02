@@ -4046,15 +4046,19 @@ export function createGkHud(api) {
       const made = sheetMaker();
       if (made) return made;
     }
-    const lookChoices = lookHasChoices(makerOptions());
     const body = h("div", { class: "gkBody" });
+    // U2b-2: op het kiesscherm staat het character van je actieve klasse in de wereld.
+    if (ui.stage && ui.chars?.classes && typeof api.stageShow === "function") {
+      const shown = ui.chars.classes.find(function (entry) { return entry.character?.active; }) || ui.chars.classes.find(function (entry) { return entry.character; }) || ui.chars.classes[0];
+      if (shown) api.stageShow({ classId: shown.classId, model: shown.character?.modelAssetId || (shown.models || [])[0] || null, look: shown.character?.look || null });
+    }
     const list = h("div", { class: "gkList" });
     if (!ui.chars) list.append(emptyNote("hourglass", "Laden..."));
     else if (ui.chars.error) list.append(emptyNote("info", ui.chars.error));
     else if (!ui.chars.classes.length) list.append(emptyNote("pointy-hat", "Er zijn nog geen klassen. Maak ze in de editor onder Instellingen > Klassen."));
     for (const entry of ui.chars?.classes || []) {
       const character = entry.character;
-      const status = character ? (character.active ? "Je speelt nu" : "Level " + character.level) : "Nog niet gespeeld";
+      const status = character ? (character.active && !ui.stage ? "Je speelt nu" : "Level " + character.level) : "Nog niet gespeeld";
       const card = h("div", { class: "gkCard" + (character?.active ? " gkOn" : "") }, [
         h("h3", null, [ico("pointy-hat"), h("span", { text: entry.displayName }), h("small", { text: status })]),
         h("div", { class: "gkStats" }, [stat("hearts", fmt(entry.healthMax)), stat("broadsword", fmt(entry.attackPower)), stat("checked-shield", fmt(entry.armor)), stat("healing", fmt(entry.healPower))]),
@@ -4062,9 +4066,11 @@ export function createGkHud(api) {
       ]);
       // U2b (Kevin 2-12): lichaam, gezicht, kapsel, baard, kleuren en lengte kies je in het maakvenster (✂️ Uiterlijk).
       const models = Array.isArray(entry.models) ? entry.models : [];
-      const canMake = models.length > 1 || lookChoices;
+      // Kevin 2-12: de knop staat er altijd (ook als er nog niets te kiezen is: dan zegt het venster wat je moet doen).
+      const canMake = true;
       const btns = [];
-      if (!character?.active) btns.push(h("button", { type: "button", class: "gkBtn gkGo", "data-act": !character && canMake ? "makerOpen" : "play", "data-class": entry.classId },
+      // Op het kiesscherm kun je ook met je laatste character verder spelen.
+      if (!character?.active || ui.stage) btns.push(h("button", { type: "button", class: "gkBtn gkGo", "data-act": !character && canMake ? "makerOpen" : "play", "data-class": entry.classId },
         [ico(character ? "pointy-hat" : "sparkles", "plain"), character ? "Spelen" : "Nieuw character"]));
       if (character && canMake) btns.push(h("button", { type: "button", class: "gkBtn", "data-act": "makerOpen", "data-class": entry.classId, title: "Lichaam, gezicht, haar, kleuren en lengte" },
         [ico("palette", "plain"), "Uiterlijk"]));
@@ -4350,7 +4356,9 @@ export function createGkHud(api) {
   function sheetLogout() {
     return [head("exit-door", "Uitloggen"), h("div", { class: "gkBody" }, [h("div", { class: "gkList" }, [
       emptyNote("exit-door", "Wil je stoppen met spelen? Je character, tas en plek blijven bewaard."),
-      h("div", { class: "gkBtns" }, [h("button", { type: "button", class: "gkBtn gkWarn", "data-act": "logout" }, [ico("exit-door", "plain"), "Uitloggen"]),
+      // U2b-2 (Kevin 2-12): uitloggen = terug naar het kiesscherm in de wereld; afmelden = echt weg (inlogscherm).
+      h("div", { class: "gkBtns" }, [h("button", { type: "button", class: "gkBtn gkGo", "data-act": "toStage" }, [ico("pointy-hat", "plain"), "Uitloggen (characters)"]),
+        h("button", { type: "button", class: "gkBtn gkWarn", "data-act": "logout" }, [ico("exit-door", "plain"), "Afmelden"]),
         h("button", { type: "button", class: "gkBtn", "data-act": "tab", "data-id": "settings" }, [ico("check-mark", "plain"), "Terug"])])
     ])])];
   }
@@ -6272,6 +6280,7 @@ export function createGkHud(api) {
       case "makerRandom": if (ui.maker) { ui.maker.look = Object.assign({}, randomLook(makerOptions()) || {}); renderSheet(); } break;
       case "makerSave": saveMaker(); break;
       case "logout": api.logout(); break;
+      case "toStage": if (typeof api.toStage === "function") api.toStage(); break;
       // MMO (3-11): groep.
       case "mate": {
         if (data().s03?.healSpell) toggleHealTarget(id);
@@ -6429,7 +6438,7 @@ export function createGkHud(api) {
     return ui.maker ? (ui.chars?.classes || []).find(function (entry) { return entry.classId === ui.maker.classId; }) || null : null;
   }
   function makerPreview() {
-    if (!ui.maker || typeof api.lookPreview !== "function") return null;
+    if (!ui.maker || ui.stage || typeof api.lookPreview !== "function") return null;
     return api.lookPreview(ui.maker.model || null, normalizeLook(ui.maker.look, makerOptions()), ui.maker.turn || 0);
   }
   function openMaker(classId) {
@@ -6454,12 +6463,21 @@ export function createGkHud(api) {
     const opts = makerOptions();
     const look = normalizeLook(m.look, opts) || {};
     const body = h("div", { class: "gkBody gkMaker" });
-    const url = makerPreview();
-    body.append(h("div", { class: "gkMakerView" }, [
-      h("button", { type: "button", class: "gkBtn gkMakerTurn", "data-act": "makerTurn", "data-dir": "-1", title: "Draaien" }, ["◀"]),
-      url ? h("img", { src: url, alt: "" }) : h("div", { class: "gkMakerWait" }, [ico("hourglass"), h("span", { text: "Laden..." })]),
-      h("button", { type: "button", class: "gkBtn gkMakerTurn", "data-act": "makerTurn", "data-dir": "1", title: "Draaien" }, ["▶"])
-    ]));
+    if (ui.stage) {
+      // U2b-2: op het kiesscherm is de wereld het voorbeeld (slepen = om je character heen draaien).
+      if (typeof api.stageShow === "function") api.stageShow({ classId: m.classId, model: m.model || null, look });
+      body.append(h("p", { class: "gkMakerHint", text: "Sleep in het beeld om om je character heen te draaien; scroll of knijp om in te zoomen." }));
+    } else {
+      const url = makerPreview();
+      body.append(h("div", { class: "gkMakerView" }, [
+        h("button", { type: "button", class: "gkBtn gkMakerTurn", "data-act": "makerTurn", "data-dir": "-1", title: "Draaien" }, ["◀"]),
+        url ? h("img", { src: url, alt: "" }) : h("div", { class: "gkMakerWait" }, [ico("hourglass"), h("span", { text: "Laden..." })]),
+        h("button", { type: "button", class: "gkBtn gkMakerTurn", "data-act": "makerTurn", "data-dir": "1", title: "Draaien" }, ["▶"])
+      ]));
+    }
+    if (!lookHasChoices(opts) && (entry.models || []).length < 2) {
+      body.append(emptyNote("info", "Er is nog niets te kiezen. Vul in de editor Instellingen > ✂️ Character maken in (kapsels, kleuren, lengte) en doe een Build."));
+    }
     const row = function (title, items) {
       return h("div", { class: "gkMakerRow" }, [h("h4", { text: title }), h("div", { class: "gkLooks" }, items)]);
     };
@@ -6492,7 +6510,7 @@ export function createGkHud(api) {
     const btns = [h("button", { type: "button", class: "gkBtn", "data-act": "makerClose" }, [ico("cancel", "plain"), "Terug"])];
     if (lookHasChoices(opts)) btns.push(h("button", { type: "button", class: "gkBtn", "data-act": "makerRandom", title: "Willekeurig" }, [ico("sparkles", "plain"), "Verras me"]));
     btns.push(h("button", { type: "button", class: "gkBtn gkGo", "data-act": "makerSave", disabled: ui.charsBusy || null },
-      [ico("check-mark", "plain"), m.isNew ? "Maak en speel" : "Opslaan"]));
+      [ico("check-mark", "plain"), m.isNew ? "Maak en speel" : (ui.stage ? "Opslaan en spelen" : "Opslaan")]));
     body.append(h("div", { class: "gkBtns" }, btns));
     return [head("palette", (m.isNew ? "Nieuw character: " : "Uiterlijk: ") + entry.displayName), body];
   }
@@ -6908,6 +6926,15 @@ export function createGkHud(api) {
         : "Tik op een portal op de kaart om te reizen.", { icon: "magic-portal", ms: 3000 });
     },
     openCharacters() { openTab("chars"); },
+    // U2b-2: kiesscherm in de wereld. Aan = alleen het Characters-paneel (geen balken, kaart of knoppen); uit = gewoon spelen.
+    setStage(on) {
+      ui.stage = on === true;
+      root.dataset.stage = ui.stage ? "1" : "";
+      ui.maker = null;
+      if (ui.stage) openTab("chars");
+      else { ui.charsBusy = false; setPanel("closed"); }
+      render();
+    },
     // Fase 8 herstel 2: game.js stuurt dit bij elke spelactie mee (de server onthoudt het).
     autoLoot() { return autoLootOn(); },
     // kind: "connected" | "connecting" | "reconnecting" | "disconnected" (uit game.js).

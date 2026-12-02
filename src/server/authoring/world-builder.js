@@ -959,7 +959,14 @@ function withGame(world, source, options) {
   const flyers = [];
   // Werkbank Fase 10 (10b): modellen met een verhaal (grafsteen, boek, bord): klik en lees; de server bewaart het in het kennisboek.
   const readables = [];
+  // U2b-2 (Kevin 2-12): het kiesscherm. In de game staat de dummy er niet; zijn plek en draaiing worden de plek van je character.
+  let characterStage = null;
   for (const model of game?.placedModels || []) {
+    if (model.characterStage && !editor) {
+      if (!characterStage) characterStage = { x: Number(model.x) || 0, y: Number(model.y) || 0, z: Number(model.z) || 0, rotationY: Number(model.rotationY) || 0,
+        camDistance: model.characterStage.camDistance, camHeight: model.characterStage.camHeight };
+      continue;
+    }
     if (model.fly && !editor) {
       if (model.modelAssetId && !model.flagId) flyers.push({ id: "flyer." + model.placedModelId, name: model.displayName || "", modelAssetId: model.modelAssetId, scale: model.scale, idleClip: model.idleClip || null,
         x: model.x, y: model.y, z: model.z, rotationY: model.rotationY || 0, count: model.fly.count, radius: model.fly.radius, height: model.fly.height, speed: model.fly.speed,
@@ -1251,6 +1258,8 @@ function withGame(world, source, options) {
     lore: Object.fromEntries((game?.lore || []).map((entry) => [entry.loreId, { title: entry.title, text: entry.text, category: entry.category }])),
     readables,
     portalRules: game?.portalRules || null,
+    // U2b-2: plek van het kiesscherm (null = de startplek).
+    characterStage,
     // Verbinding (3-11): Instellingen > Verbinding (MMO). Zonder kaart: null = de standaard van game en server.
     mmo: Object.assign({}, world.mmo || {}, { network: game?.network || null }),
     // Water (lopen) (3-11): Instellingen > Water (lopen). Zonder kaart: null = de standaard van de loopregels.

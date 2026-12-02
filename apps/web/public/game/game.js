@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-u2b";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-u2b2";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261202-u2b";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261202-u2b";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
@@ -9,7 +9,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
-import { createGkHud } from "./hud/gk-hud.js?v=20261202-u2b";
+import { createGkHud } from "./hud/gk-hud.js?v=20261202-u2b2";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -15342,6 +15342,8 @@ async function logout() {
 }
 
 async function pollVersion() {
+  // Kevin 2-12: op het kiesscherm niets laden; dat maakte een leeg profiel aan en startte het spel met het standaardmodel.
+  if (stage.on || stage.choosing) return;
   try {
     const response = await gameFetch("/api/game/version", { headers: { Accept: "application/json" } });
     if (response.status === 404) {
@@ -15709,7 +15711,13 @@ function ensureGkHud() {
     },
     fetchJson: function (url) { return gkHudJson(url); },
     postJson: function (url, body) { return gkHudJson(url, body || {}); },
-    onSwitched: function () { window.location.reload(); },
+    onSwitched: function () {
+      if (stage.on) finishStage();
+      else window.location.reload();
+    },
+    // U2b-2: kiesscherm (character tonen; uitloggen naar de characters).
+    stageShow: stageShow,
+    toStage: function () { window.location.href = "/game/?kies=1"; },
     logout: async function () {
       try { await gameFetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }); } catch {}
       window.location.href = "/login/?next=%2Fgame%2F";
@@ -15869,7 +15877,149 @@ function updateConnectionLight() {
   });
 }
 
-async function start() {
+// U2b-2 (Kevin 2-12): kiesscherm in de wereld (zoals ESO). Een nieuw account, of wie uitlogt naar de characters, staat op
+// de 🎬-plek uit de editor (anders de startplek). De camera draait 360° om het character; onderin laadt de wereld 0-100 %.
+// Hier loopt nog niets: geen toetsen, geen verbinding, geen profiel. Spelen = gewoon verder in dezelfde pagina.
+const stage = { on: false, choosing: false, data: null, model: undefined, lookKey: null, camSet: false, unbind: null, timer: 0 };
+
+function wantsStage() {
+  return new URLSearchParams(window.location.search).has("kies");
+}
+
+async function runStage(classes) {
+  const response = await gameFetch("/api/game/stage", { headers: { Accept: "application/json" } });
+  if (response.status === 401) {
+    window.location.href = "/login/?next=%2Fgame%2F";
+    return true;
+  }
+  const data = response.ok ? await response.json() : null;
+  if (!data?.ok || !data.gameWorld) return false;
+  stage.on = true;
+  stage.data = data;
+  state.csrfToken = data.csrfToken || state.csrfToken;
+  state.user = data.user || state.user;
+  if (wantsStage()) window.history.replaceState(null, "", window.location.pathname);
+  hideOverlay();
+  const runtime = ensureRuntime(data.gameWorld);
+  // Alles alvast ophalen; de balk loopt mee.
+  const progress = typeof runtime.preloadWorldModels === "function" ? runtime.preloadWorldModels(data.gameWorld) : null;
+  const tick = function () {
+    const now = progress ? progress() : { done: 1, total: 1 };
+    setStageBar(now.done, now.total);
+    if (now.done >= now.total) { window.clearInterval(stage.timer); stage.timer = 0; }
+  };
+  tick();
+  if (progress) stage.timer = window.setInterval(tick, 200);
+  const shown = classes.find(function (entry) { return entry?.character?.active; }) || classes.find(function (entry) { return entry?.character; }) || classes[0] || null;
+  stageShow({ classId: shown?.classId || null, model: shown?.character?.modelAssetId || (shown?.models || [])[0] || null, look: shown?.character?.look || null });
+  stage.unbind = bindStageControls();
+  ensureGkHud().setStage(true);
+  return true;
+}
+
+// Het character op het kiesscherm: ander lichaam = de wereld opnieuw opbouwen (modellen staan al klaar), ander uiterlijk = alleen omkleden.
+function stageShow(spec) {
+  if (!stage.on || !stage.data) return;
+  const runtime = state.runtime;
+  if (!runtime) return;
+  const model = spec?.model || null;
+  const at = stage.data.stage || {};
+  if (model !== stage.model) {
+    stage.model = model;
+    state.gameWorld = withOwnCharacterModel(stage.data.gameWorld, { modelAssetId: model, selectedCharacterId: spec?.classId || null });
+    runtime.setWorld(state.gameWorld, { playerState: { x: at.x, y: at.y, z: at.z, rotationY: at.rotationY, animationState: "idle" } });
+    state.runtimeWorldKey = "";
+    stage.lookKey = null;
+    updateDayNight();
+    if (!stage.camSet && typeof runtime.setStageCamera === "function") {
+      // Recht van voren, iets schuin en van boven.
+      runtime.setStageCamera({ yaw: num(at.rotationY, 0) + 20, pitch: 8, distance: at.camDistance, height: at.camHeight });
+      stage.camSet = true;
+    }
+  }
+  const key = lookKey(spec?.look || null);
+  if (key !== stage.lookKey) {
+    stage.lookKey = key;
+    runtime.setPlayerGear(lookGear(spec?.look || null));
+  }
+}
+
+// Slepen = om het character draaien, wiel of knijpen = zoomen. De gewone bediening is nog niet aan.
+function bindStageControls() {
+  const pointers = new Map();
+  let pinch = 0;
+  const down = function (event) {
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    try { canvas.setPointerCapture(event.pointerId); } catch {}
+  };
+  const move = function (event) {
+    const last = pointers.get(event.pointerId);
+    if (!last || !state.runtime) return;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size >= 2) {
+      const [a, b] = Array.from(pointers.values());
+      const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch > 0 && distance > 0) state.runtime.zoomGameCamera(pinch / distance);
+      pinch = distance;
+      return;
+    }
+    state.runtime.orbitGameCamera(event.clientX - last.x, event.clientY - last.y, event.pointerType === "touch" ? "touch" : "mouse");
+  };
+  const up = function (event) {
+    pointers.delete(event.pointerId);
+    pinch = 0;
+  };
+  const wheel = function (event) {
+    event.preventDefault();
+    if (state.runtime) state.runtime.zoomGameCamera(event.deltaY > 0 ? 1.1 : 1 / 1.1);
+  };
+  canvas.addEventListener("pointerdown", down);
+  canvas.addEventListener("pointermove", move);
+  canvas.addEventListener("pointerup", up);
+  canvas.addEventListener("pointercancel", up);
+  canvas.addEventListener("wheel", wheel, { passive: false });
+  return function () {
+    canvas.removeEventListener("pointerdown", down);
+    canvas.removeEventListener("pointermove", move);
+    canvas.removeEventListener("pointerup", up);
+    canvas.removeEventListener("pointercancel", up);
+    canvas.removeEventListener("wheel", wheel);
+  };
+}
+
+function setStageBar(done, total) {
+  let bar = document.getElementById("gkStageBar");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "gkStageBar";
+    bar.innerHTML = '<div class="gkStageTrack"><i></i></div><span></span>';
+    document.body.appendChild(bar);
+  }
+  const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100;
+  bar.querySelector("i").style.width = pct + "%";
+  bar.querySelector("span").textContent = pct >= 100 ? "Wereld geladen: 100 %" : "Wereld laden... " + pct + " %";
+  bar.classList.toggle("gkDone", pct >= 100);
+}
+
+// Spelen gekozen: kiesscherm uit en gewoon verder (de modellen blijven in het geheugen, dus de wereld staat er snel).
+async function finishStage() {
+  stage.on = false;
+  if (stage.unbind) stage.unbind();
+  stage.unbind = null;
+  window.clearInterval(stage.timer);
+  document.getElementById("gkStageBar")?.remove();
+  if (state.runtime && typeof state.runtime.setStageCamera === "function") state.runtime.setStageCamera(null);
+  if (gkHud) gkHud.setStage(false);
+  state.runtimeWorldKey = "";
+  bindGameInput();
+  const loaded = await loadSessionState({ forceWorld: true, showLoading: true });
+  if (loaded) startRemoteFrameLoop();
+}
+
+let gameInputBound = false;
+function bindGameInput() {
+  if (gameInputBound) return;
+  gameInputBound = true;
   stepMovement(performance.now());
   startMovementFrameLoop();
   bindKeyboardControls();
@@ -15880,6 +16030,9 @@ async function start() {
   window.addEventListener("pageshow", handlePageShow);
   window.addEventListener("beforeunload", function () { clearMovementInput("beforeunload"); });
   window.addEventListener("pagehide", function () { clearMovementInput("pagehide"); });
+}
+
+async function start() {
   try {
     // Een nieuw of volledig gereset account kiest eerst een character. Deze read-only controle
     // draait vóór /api/game/player, omdat die route anders alvast een leeg profiel zou aanmaken.
@@ -15891,15 +16044,22 @@ async function start() {
     const characters = charactersResponse.ok ? await charactersResponse.json() : null;
     const classes = Array.isArray(characters?.classes) ? characters.classes : [];
     const mustChooseCharacter = classes.length > 0 && !classes.some((entry) => entry?.character);
-    if (mustChooseCharacter) {
-      // De characterkeuze is een POST. Haal alleen het CSRF-token op; /api/auth/me maakt geen
-      // spelerprofiel aan en doorbreekt de verplichte keuze dus niet.
+    // U2b-2: eerst het kiesscherm in de wereld (nieuw account, of uitgelogd naar de characters).
+    const staged = (mustChooseCharacter || wantsStage()) && classes.length > 0 ? await runStage(classes).catch(function () { return false; }) : false;
+    if (staged) {
+      // Het kiesscherm loopt; Spelen gaat verder via finishStage().
+    } else if (mustChooseCharacter) {
+      // Geen wereld voor het kiesscherm: alleen het Characters-venster. Haal alleen het CSRF-token op;
+      // /api/auth/me maakt geen spelerprofiel aan en doorbreekt de verplichte keuze dus niet.
+      stage.choosing = true;
+      bindGameInput();
       const authResponse = await gameFetch("/api/auth/me", { headers: { Accept: "application/json" } });
       const auth = authResponse.ok ? await authResponse.json() : null;
       state.csrfToken = auth?.csrfToken || "";
       hideOverlay();
       ensureGkHud().openCharacters();
     } else {
+      bindGameInput();
       const loaded = await loadSessionState({ forceWorld: true, showLoading: true });
       if (loaded) startRemoteFrameLoop();
     }

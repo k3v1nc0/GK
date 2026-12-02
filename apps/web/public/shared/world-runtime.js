@@ -15559,8 +15559,56 @@ function resolveChunkDebugCenter(policy) {
     camYaw += clamp(turn, -step, step);
   }
 
+  // U2b-2 (Kevin 2-12): kiesscherm. De camera draait 360° om je character (los van de gewone camera-instellingen).
+  // spec = { yaw, pitch, distance, height } in graden/meters; null = uit. Het paneel schuift het beeld zelf opzij (setViewInset).
+  let stageCam = null;
+  const stageLook = new THREE.Vector3();
+  function setStageCamera(spec) {
+    stageCam = spec && typeof spec === "object" && mode === "game" ? {
+      yaw: num(spec.yaw, 0), pitch: clamp(num(spec.pitch, 8), -5, 60), distance: clamp(num(spec.distance, 3.5), 1, 15),
+      height: clamp(num(spec.height, 1), 0, 3)
+    } : null;
+    camSmoothedDistance = NaN;
+    requestRender("stage-camera");
+    return Boolean(stageCam);
+  }
+  function updateStageCamera() {
+    const pitchRad = stageCam.pitch * DEG_TO_RAD;
+    const yawRad = stageCam.yaw * DEG_TO_RAD;
+    const d = stageCam.distance;
+    stageLook.set(player.pos.x, player.pos.y + stageCam.height, player.pos.z);
+    const cosPitch = Math.cos(pitchRad);
+    camera.position.set(stageLook.x + Math.sin(yawRad) * cosPitch * d, stageLook.y + Math.sin(pitchRad) * d, stageLook.z + Math.cos(yawRad) * cosPitch * d);
+    const floor = cameraGroundY(camera.position.x, camera.position.z) + 0.2;
+    if (camera.position.y < floor) camera.position.y = floor;
+    camera.lookAt(stageLook);
+  }
+
+  // U2b-2: alle modellen van de wereld alvast ophalen (laadbalk). Geeft een functie terug die { done, total } meldt.
+  function preloadWorldModels(worldData = world) {
+    const ids = [];
+    const seen = new Set();
+    for (const asset of [...(worldData?.assets || []), ...extraRuntimeAssets.values()]) {
+      if (!asset?.id || !asset.sourcePath || asset.assetType !== "model" || seen.has(asset.id)) continue;
+      seen.add(asset.id);
+      if (ensureModelRecord(asset, worldData)) ids.push(asset.id);
+    }
+    return function progress() {
+      let done = 0;
+      for (const id of ids) if (modelCache.get(id)?.status !== "loading") done += 1;
+      return { done, total: ids.length };
+    };
+  }
+
   // Draaien met de muis of een vinger (pixels). Top-down draait alleen rond (de hoek blijft gelijk).
   function orbitGameCamera(dxPixels, dyPixels, source = "mouse") {
+    if (stageCam) {
+      const speed = 0.3 * (source === "touch" ? camTouchSpeed : camOrbitSpeed);
+      stageCam.yaw -= num(dxPixels, 0) * speed;
+      stageCam.pitch = clamp(stageCam.pitch + num(dyPixels, 0) * speed, -5, 60);
+      requestRender("stage-orbit");
+      return true;
+    }
     if (mode !== "game" || !camOrbitEnabled) return false;
     const degreesPerPixel = 0.3 * (source === "touch" ? camTouchSpeed : camOrbitSpeed);
     camYaw -= num(dxPixels, 0) * degreesPerPixel;
@@ -15575,6 +15623,11 @@ function resolveChunkDebugCenter(policy) {
     if (mode !== "game") return false;
     const next = num(factor, 1);
     if (!(next > 0)) return false;
+    if (stageCam) {
+      stageCam.distance = clamp(stageCam.distance * next, 1, 15);
+      requestRender("stage-zoom");
+      return true;
+    }
     setZoom(camDistance * next);
     requestRender("camera-zoom");
     return true;
@@ -15608,6 +15661,10 @@ function resolveChunkDebugCenter(policy) {
   }
 
   function updateCameraPosition() {
+    if (stageCam) {
+      updateStageCamera();
+      return;
+    }
     if (mode === "game" && camMode === "third-person") {
       updateThirdPersonCamera();
       return;
@@ -24393,6 +24450,8 @@ function resolveChunkDebugCenter(policy) {
     getCameraGroundBasis: getCameraGroundBasis,
     orbitGameCamera: orbitGameCamera,
     zoomGameCamera: zoomGameCamera,
+    setStageCamera: setStageCamera,
+    preloadWorldModels: preloadWorldModels,
     setGameCameraMode: setGameCameraMode,
     setGameCameraFollowLimit: setGameCameraFollowLimit,
     getGameCameraState: getGameCameraState,

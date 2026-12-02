@@ -7,8 +7,9 @@ import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { validateDocument } from "../src/shared/authoring/kinds.js";
 import { compileCanonical } from "../src/server/authoring/build-service.js";
+import { compileGameSection } from "../src/server/authoring/game-compiler.js";
 import { buildRuntimeWorld } from "../src/server/authoring/world-builder.js";
-import { characterLookFor } from "../src/server/mmo-service.js";
+import { characterLookFor, characterStageFor } from "../src/server/mmo-service.js";
 import { lookGear, lookHasChoices, lookKey, lookOptions, normalizeLook, randomLook, withLookGear } from "../apps/web/public/shared/character-look.js";
 import { isSkinMaterial } from "../apps/web/public/shared/equipment-attach.js";
 
@@ -88,4 +89,22 @@ test("migratie 035: look per character bewaard; de server stuurt alleen geldige 
   assert.deepEqual(characterLookFor(world, profile), { hair: "asset.haar_1", skin: "#f1c9a5", height: 110 });
   assert.equal(characterLookFor({ gameProject: {} }, profile), null);
   db.close();
+});
+
+test("U2b-2 kiesscherm: de 🎬-dummy wordt de plek van je character en staat niet in de game", () => {
+  const dummy = { placedModelId: "pm.dummy", displayName: "Dummy", modelAssetId: "asset.man", x: 12, y: 1, z: -4, rotationY: 90,
+    characterStage: true, stageCamDistance: 4, stageCamHeight: 1.2 };
+  const section = compileGameSection([doc("placed_model", "placed_model:pm.dummy", dummy)], {});
+  assert.deepEqual(section.server.placedModels[0].characterStage, { camDistance: 4, camHeight: 1.2 });
+  const world = buildRuntimeWorld({ game: section.server });
+  assert.deepEqual(world.characterStage, { x: 12, y: 1, z: -4, rotationY: 90, camDistance: 4, camHeight: 1.2 });
+  assert.ok(!world.entities.some((entity) => String(entity.id || "").includes("pm.dummy")), "in de game staat de dummy er niet");
+  assert.deepEqual(characterStageFor(world), { x: 12, y: 1, z: -4, rotationY: 90, camDistance: 4, camHeight: 1.2, source: "dummy" });
+  // Zonder dummy: de startplek.
+  assert.equal(characterStageFor({ spawn: { x: 3, z: 5, facing: 180 } }).source, "spawn");
+  // Het kiesscherm maakt geen profiel aan en pollVersion laadt er niets (anders start het spel met het standaardmodel).
+  const mmo = fs.readFileSync("src/server/mmo-service.js", "utf8");
+  const stageFn = mmo.slice(mmo.indexOf("getStageJson(req) {"), mmo.indexOf("\n  publicPositionForPlayer(position"));
+  assert.ok(stageFn.length > 0 && !stageFn.includes("ensurePlayerProfile") && !stageFn.includes("ensurePlayerPosition"));
+  assert.match(fs.readFileSync("apps/web/public/game/game.js", "utf8"), /if \(stage\.on \|\| stage\.choosing\) return;/);
 });

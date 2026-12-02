@@ -676,6 +676,12 @@ async function handleApi(req, res, url) {
     if (req.method === "POST" && url.pathname === "/api/game/characters/play") {
       return sendJson(res, 200, node03RuntimeService.playCharacterForRequest(req, await readJson(req)));
     }
+    // U2b-2 (Kevin 2-12): kiesscherm in de wereld (maakt nog geen profiel aan).
+    if (req.method === "GET" && url.pathname === "/api/game/stage") {
+      const text = mmoService.getStageJson(req);
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      return res.end(text);
+    }
     if (req.method === "GET" && url.pathname === "/api/game/player") {
       // Kevin 21-11: ?world=0 (bots) = zonder de hele wereld; anders de wereldtekst uit de cache.
       const text = mmoService.getPlayerSnapshotJson(req, { lean: url.searchParams.get("world") === "0" });

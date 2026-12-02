@@ -354,7 +354,11 @@ export function compileGameSection(documents, options = {}) {
       // Werkbank Fase 10 (10b): een verhaal om te lezen (een vliegend model lees je niet).
       ...(loreOf(doc) ? { loreId: loreOf(doc) } : {}),
       // L1 (26-11): 💡 Licht (gloed + lichtplek); een vliegend model geeft geen licht.
-      ...(doc.body.fly !== true && lightOf(doc.body) ? { light: lightOf(doc.body) } : {})
+      ...(doc.body.fly !== true && lightOf(doc.body) ? { light: lightOf(doc.body) } : {}),
+      // U2b-2: de dummy van het kiesscherm (camera-afstand en kijkhoogte).
+      ...(doc.body.characterStage === true ? { characterStage: {
+        camDistance: Math.min(15, Math.max(1, Number(doc.body.stageCamDistance) || 3.5)),
+        camHeight: Math.min(3, Math.max(0, Number.isFinite(Number(doc.body.stageCamHeight)) ? Number(doc.body.stageCamHeight) : 1)) } } : {})
     };
   });
   // Werkbank Fase 10 (10b): verhalen (📚 kennisboek). De tekst gaat naar de game; de server kent ze om het lezen te bewaren.
