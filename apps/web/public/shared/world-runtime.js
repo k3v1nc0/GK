@@ -21657,6 +21657,19 @@ function resolveChunkDebugCenter(policy) {
     if (rendererProfile.software === true) addRow("softwareRenderer", "Let op");
     if (metrics.showRenderer !== false) addRow("renderer", "Renderer");
     if (metrics.showDrawCalls !== false) addRow("drawCalls", "Draw");
+    // Kevin 2-12: waar de draws vandaan komen (per soort + de duurste modellen), om gericht onder de 60 te komen.
+    // Kevin 2-12: tris hooguit 70.000, dus ook per soort en de zwaarste modellen.
+    if (metrics.showDrawCalls !== false) {
+      for (const [key, labelText] of [["drawSplit", "Draw per soort"], ["drawTop", "Meeste draws"], ["trisSplit", "Tris per soort"], ["trisTop", "Meeste tris"]]) {
+        addRow(key, labelText);
+        // Lange lijst: onder elkaar, onder het label (het paneel is smal).
+        rowStates[key].row.style.flexWrap = "wrap";
+        rowStates[key].row.style.whiteSpace = "normal";
+        rowStates[key].value.style.whiteSpace = "pre-line";
+        rowStates[key].value.style.flex = "1 1 100%";
+        rowStates[key].value.style.textAlign = "left";
+      }
+    }
     if (metrics.showTriangles !== false) addRow("triangles", "Tris");
     if (metrics.showGeometries !== false) addRow("geometries", "Geo");
     if (metrics.showTextures !== false) addRow("textures", "Tex");
@@ -22414,6 +22427,86 @@ function resolveChunkDebugCenter(policy) {
     return debugState();
   }
 
+  // Kevin 2-12 (meten voor "onder 60 draws"): een schatting uit de scène, 1x per seconde en alleen als het meet-paneel
+  // open is. Telt wat de videokaart tekent: in beeld (per soort) en nog eens voor de schaduw van de zon.
+  // Soorten: bundel = gebundelde bomen/objecten (per vak per model), character = buigend model, plaatje = naam/balk,
+  // wereld = losse objecten in een vak, overig = grond, water, lucht, wegen, lampgloed.
+  const drawSplitState = { at: -Infinity, split: "", top: "", trisSplit: "", trisTop: "" };
+  const drawFrustum = new THREE.Frustum();
+  const drawMatrix = new THREE.Matrix4();
+  function drawSourceName(object) {
+    let node = object;
+    let fallback = "";
+    for (let depth = 0; node && depth < 10; depth += 1) {
+      if (node.userData?.batchKind && node.name) return node.name.replace(/\.(glb|gltf)$/i, "");
+      if (node.parent === content || node.parent === scene) { fallback = node.name || node.type; break; }
+      node = node.parent;
+    }
+    return String(fallback || object.name || object.type).slice(0, 24);
+  }
+  function inChunk(object) {
+    for (let node = object, depth = 0; node && depth < 10; node = node.parent, depth += 1) {
+      if (node.userData?.chunkKey || node.userData?.chunkRuntimeType) return true;
+    }
+    return false;
+  }
+  function measureDraws(now) {
+    if (now - drawSplitState.at < 1000 || !scene || !camera) return drawSplitState;
+    drawSplitState.at = now;
+    let sun = null;
+    scene.traverseVisible(function (object) { if (!sun && object.isDirectionalLight && object.castShadow) sun = object; });
+    const shadowOn = Boolean(renderer?.shadowMap?.enabled && sun);
+    const shadowFrustum = new THREE.Frustum();
+    if (shadowOn) {
+      sun.shadow.camera.updateMatrixWorld();
+      drawMatrix.multiplyMatrices(sun.shadow.camera.projectionMatrix, sun.shadow.camera.matrixWorldInverse);
+      shadowFrustum.setFromProjectionMatrix(drawMatrix);
+    }
+    camera.updateMatrixWorld();
+    drawMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    drawFrustum.setFromProjectionMatrix(drawMatrix);
+    const counts = { bundel: 0, character: 0, plaatje: 0, wereld: 0, overig: 0, schaduw: 0 };
+    const tris = { bundel: 0, character: 0, plaatje: 0, wereld: 0, overig: 0, schaduw: 0 };
+    const byName = new Map();
+    const trisByName = new Map();
+    const trianglesOf = (object) => {
+      if (object.isSprite) return 2;
+      const geometry = object.geometry;
+      if (!geometry?.attributes?.position) return 0;
+      const elements = geometry.index ? geometry.index.count : geometry.attributes.position.count;
+      const perDraw = object.isLine || object.isPoints ? 0 : Math.floor(Math.min(elements, geometry.drawRange?.count ?? Infinity) / 3);
+      return perDraw * (object.isInstancedMesh ? Math.max(0, object.count || 0) : 1);
+    };
+    const seen = (object, frustum) => {
+      if (!object.frustumCulled) return true;
+      try { return object.isSprite ? frustum.intersectsSprite(object) : frustum.intersectsObject(object); } catch (error) { return true; }
+    };
+    scene.traverseVisible(function (object) {
+      if (!(object.isMesh || object.isSprite || object.isLine || object.isPoints) || !object.material) return;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      if (!materials.some((material) => material && material.visible !== false)) return;
+      const draws = Array.isArray(object.material) ? Math.max(1, object.geometry?.groups?.length || 0) : 1;
+      if (seen(object, drawFrustum)) {
+        const kind = object.isSprite ? "plaatje" : object.isInstancedMesh ? "bundel" : object.isSkinnedMesh ? "character" : inChunk(object) ? "wereld" : "overig";
+        const count = trianglesOf(object);
+        counts[kind] += draws;
+        tris[kind] += count;
+        const name = drawSourceName(object);
+        byName.set(name, (byName.get(name) || 0) + draws);
+        trisByName.set(name, (trisByName.get(name) || 0) + count);
+      }
+      if (shadowOn && object.castShadow && object.isMesh && seen(object, shadowFrustum)) { counts.schaduw += draws; tris.schaduw += trianglesOf(object); }
+    });
+    drawSplitState.split = "bundel " + counts.bundel + " · char " + counts.character + " · plaatje " + counts.plaatje
+      + "\nwereld " + counts.wereld + " · overig " + counts.overig + " · schaduw " + counts.schaduw;
+    drawSplitState.top = Array.from(byName.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5).map((entry) => entry[0] + " " + entry[1]).join("\n");
+    const k = (value) => (value >= 1000 ? Math.round(value / 1000) + "k" : String(value));
+    drawSplitState.trisSplit = "bundel " + k(tris.bundel) + " · char " + k(tris.character) + " · wereld " + k(tris.wereld)
+      + "\noverig " + k(tris.overig) + " · schaduw " + k(tris.schaduw);
+    drawSplitState.trisTop = Array.from(trisByName.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5).map((entry) => entry[0] + " " + k(entry[1])).join("\n");
+    return drawSplitState;
+  }
+
   function updatePerformanceHud(now) {
     if (!hudNodes.performance.size) return;
     if (perfHudNextUpdateAt && now < perfHudNextUpdateAt) return;
@@ -22457,6 +22550,13 @@ function resolveChunkDebugCenter(policy) {
     }
       if (metrics.showDrawCalls !== false && entry.rows.drawCalls) {
         setPerformanceRowValue(entry.rows.drawCalls, formatBudgetedCount(snapshot.drawCalls, thresholds.drawCallsWarn), toneLowerIsBetter(snapshot.drawCalls, thresholds.drawCallsWarn, thresholds.drawCallsDanger));
+      }
+      if (entry.rows.drawSplit && entry.rows.drawTop) {
+        const split = measureDraws(now);
+        setPerformanceRowValue(entry.rows.drawSplit, split.split, "neutral");
+        setPerformanceRowValue(entry.rows.drawTop, split.top, "neutral");
+        if (entry.rows.trisSplit) setPerformanceRowValue(entry.rows.trisSplit, split.trisSplit, "neutral");
+        if (entry.rows.trisTop) setPerformanceRowValue(entry.rows.trisTop, split.trisTop, "neutral");
       }
       if (metrics.showTriangles !== false && entry.rows.triangles) {
         setPerformanceRowValue(entry.rows.triangles, formatBudgetedCount(snapshot.triangles, thresholds.trianglesWarn), toneLowerIsBetter(snapshot.triangles, thresholds.trianglesWarn, thresholds.trianglesDanger));
