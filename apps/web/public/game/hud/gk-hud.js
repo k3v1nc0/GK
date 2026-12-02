@@ -112,6 +112,10 @@ const DEFAULTS = { panel: null, tab: "bag", filter: "all", scroll: {}, item: nul
   trees: 60,
   // Kevin 2-12: Bomen en objecten tot gaat voor de editor (ook verder). 0 = zoals de editor (Project > Objecten laden tot).
   objects: 0,
+  // Kevin 2-12: Mist en zicht tot gaat voor de editor (Project > Zichtafstand), ook verder. 0 = zoals de editor.
+  view: 0,
+  // Kevin 2-12: Beeldkwaliteit low/mid/high zet de schuifjes hierboven; custom = zelf (alle schuifjes in beeld).
+  quality: "mid",
   // Camera-keuze (19-11): "" = zoals de game is ingesteld, of "top-down" / "third-person" (alleen als de maker dat toestaat).
   camera: "",
   // Healing (2-11): kleine zwevende getallen boven spelers en vijanden (aan/uit in Instellingen).
@@ -125,6 +129,13 @@ const DEFAULTS = { panel: null, tab: "bag", filter: "all", scroll: {}, item: nul
   // MMO stap 2 (3-11): laatst gekozen tabje in de chat.
   chatTab: "all" };
 const PIXEL_STEPS = [0.7, 1, 1.5, 2];
+// Kevin 2-12: Spelbeeld in Laag, Midden, Hoog of Eigen (dan alle schuifjes zelf). Binnen de grens van 60 draws en 70.000 tris.
+const QUALITY = {
+  low: { pixels: 1, lamps: 4, realLamps: 0, feet: 0, objects: 40, view: 80, shadow: 0, merge: true, blobs: true, gearRange: 15 },
+  mid: { pixels: 1, lamps: 8, realLamps: 1, feet: 10, objects: 70, view: 140, shadow: 15, merge: true, blobs: true, gearRange: 30 },
+  high: { pixels: 1.5, lamps: 16, realLamps: 3, feet: 20, objects: 150, view: 250, shadow: 30, merge: true, blobs: true, gearRange: 60 }
+};
+const QUALITY_STEPS = [["low", "Laag"], ["mid", "Midden"], ["high", "Hoog"], ["custom", "Eigen"]];
 // Kaarten: big/mini = wat je ziet per soort (ontbreekt = aan, dus een nieuwe soort staat vanzelf aan), span = meters in beeld
 // op de grote kaart, bigIcon/miniIcon = grootte van de kaarticonen, rotate = minimap draait mee, pin = je eigen pin {x, z}.
 // bigText/miniText = grootte van de gebiedsnamen (die zoomen ook mee met de kaart).
@@ -363,6 +374,7 @@ function loadStore(authored) {
 export function createGkHud(api) {
   let authoredMap = mapPresentation(typeof api.mapPresentation === "function" ? api.mapPresentation() : null);
   const store = loadStore(authoredMap);
+  if (QUALITY[store.quality]) Object.assign(store, QUALITY[store.quality]);
   const ui = {
     bots: null,             // Kevin 20-11: stand van de bots (admin, Instellingen > Bots)
     botsBusy: false,
@@ -2065,6 +2077,16 @@ export function createGkHud(api) {
       h("output", { text: value ? value + " m" : "Editor" })
     ]);
   }
+  function viewRangeValue() {
+    return Math.max(0, Math.min(500, Math.round(num(store.view, 0))));
+  }
+  function viewRangeControl() {
+    const value = viewRangeValue();
+    return h("label", { class: "gkScaleControl", title: "Mist en zicht tot" }, [
+      h("input", { type: "range", min: 0, max: 500, step: 10, value, "data-view-range": "", "aria-label": "Mist en zicht tot" }),
+      h("output", { text: value ? value + " m" : "Editor" })
+    ]);
+  }
   function shadowRangeValue() {
     return Math.max(0, Math.min(100, Math.round(num(store.shadow, 20))));
   }
@@ -2926,7 +2948,8 @@ export function createGkHud(api) {
     if (view === "chars") parts.push(ui.chars, ui.charsBusy);
     if (view === "friends") parts.push(d.friends);
     if (view === "lore") parts.push(d.loreReads, Object.keys(d.lore || {}).length);
-    if (view === "settings") parts.push(d.isAdmin, d.defeated, store.floatNums, store.nameWorld, store.namePlayers, store.nameSelf, store.pixels, store.camera, d.cameraChoice,
+    // Kevin 2-12: merge/blobs/autoLoot erbij, anders schakelde het knopje pas om na verversen.
+    if (view === "settings") parts.push(d.isAdmin, d.defeated, store.floatNums, store.nameWorld, store.namePlayers, store.nameSelf, store.pixels, store.camera, d.cameraChoice, store.merge, store.blobs, store.autoLoot, store.quality, ui.tipOpen,
       store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthPacketLoss, store.healthBattery, store.healthClock, d.healthDefaults, ui.bots, ui.botsBusy);
     const signature = JSON.stringify(parts);
     if (ui.sig.sheet === signature) return;
@@ -4119,10 +4142,19 @@ export function createGkHud(api) {
     if (options.first) toast("📚 Nieuw in je kennisboek: " + ((data().lore || {})[loreId].title || "Verhaal") + " (J)", { icon: "open-book", ms: 3500 });
   }
 
+  // Kevin 2-12: uitleg achter een rond i-knopje (zoals in de editor), zodat Instellingen compact en makkelijk te lezen is.
+  // Muis erop = uitleg als tooltip; tikken = uitleg open of dicht onder de naam.
+  function tipLabel(label, note) {
+    if (!note) return h("span", { text: label });
+    const open = ui.tipOpen === label;
+    return h("span", null, [label, h("button", { type: "button", class: "gkInfo" + (open ? " gkOn" : ""), title: note, "aria-label": "Uitleg",
+      "aria-expanded": open ? "true" : "false", "data-act": "tip", "data-id": label }, ["i"]), open ? h("small", { text: note }) : null]);
+  }
+
   function sheetSettings() {
     const d = data();
     const toggle = function (id, icon, label, note, on) {
-      return h("div", { class: "gkRow" }, [ico(icon), h("span", null, [label, note ? h("small", { text: note }) : null]),
+      return h("div", { class: "gkRow" }, [ico(icon), tipLabel(label, note),
         h("button", { type: "button", class: "gkSwitch" + (on ? " gkOn" : ""), "data-act": "set", "data-id": id, role: "switch", "aria-checked": on ? "true" : "false", title: label })]);
     };
     const sizes = h("div", { class: "gkSeg" }, [["s", "S"], ["m", "M"], ["l", "L"]].map(function (pair) {
@@ -4138,9 +4170,46 @@ export function createGkHud(api) {
       toggle("healthBattery", "info", "Accu", "Hoeveel er nog in de accu van je telefoon of laptop zit (⚡ = laadt op). Alleen als de browser het laat zien.", healthSettingOn("healthBattery")),
       toggle("healthClock", "hourglass", "Tijd", "De echte tijd, alleen bij volledig scherm (dan zie je de klok van je telefoon of computer niet).", healthSettingOn("healthClock"))
     ];
+    // Kevin 2-12: Spelbeeld in Laag, Midden, Hoog of Eigen; alleen bij Eigen zie je alle schuifjes en knoppen.
+    const quality = QUALITY[store.quality] ? store.quality : "custom";
+    const customRows = quality !== "custom" ? [] : [
+      h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Scherpte", "1 = standaard. Hoger is scherper (fijn op een telefoon), maar zwaarder voor de computer."),
+        h("div", { class: "gkSeg" }, PIXEL_STEPS.map(function (step) {
+          return h("button", { type: "button", class: Number(store.pixels) === step ? "gkOn" : null, "data-act": "pixels", "data-id": String(step) }, [String(step)]);
+        }))]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Lampen tegelijk", "Alleen de dichtstbijzijnde lampen branden; ze gaan aan en uit als je loopt. Lager is lichter voor de computer. 0 = alle."),
+        lampLimitControl()]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Echte lampen", "Zoveel lampen dichtbij kleuren muren, grond en characters echt. Zwaar voor een oude laptop: 0 = alleen de gloed. Bij het schuiven hapert het beeld heel even."),
+        realLampControl()]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Voeten op de grond", "Elke voet op zijn eigen hoogte (bult, helling, trap) voor characters tot zo ver weg, hooguit 8 tegelijk. Lager is lichter voor de computer. 0 = uit."),
+        footIkControl()]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Bomen en objecten tot", "Bomen, huizen, NPC's en andere dingen tot zo ver weg. Gaat voor de editor (Project > Objecten laden tot), ook verder. Lager is veel lichter voor de computer. 0 = zoals de editor."),
+        treeRangeControl()]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Mist en zicht tot", "Tot hoe ver je kijkt met de camera achter je; daar loopt de wereld weg in de mist. Gaat voor de editor (Project > Zichtafstand), ook verder. Korter is veel lichter voor de computer (minder land). 0 = zoals de editor."),
+        viewRangeControl()]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Schaduw tot", "Alleen wat zo dichtbij staat werpt schaduw (bomen, characters). Kleiner is veel lichter voor de computer en de schaduw wordt scherper. 0 = geen schaduw."),
+        shadowRangeControl()]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Uitrusting samenvoegen", "Lijf en harnas van een speler worden 1 geheel met 1 plaatje (1 tekenbeurt per speler), en wapens van anderen worden per soort in 1 keer getekend. Zet even uit om het verschil te zien (Draw in het meet-paneel)."),
+        h("div", { class: "gkSeg" }, [
+          h("button", { type: "button", class: store.merge !== false ? "gkOn" : null, "data-act": "merge", "data-id": "on" }, ["Aan"]),
+          h("button", { type: "button", class: store.merge === false ? "gkOn" : null, "data-act": "merge", "data-id": "off" }, ["Uit"])
+        ])]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Schaduw van anderen", "Vlekje = een zachte vlek onder andere spelers, NPC's en vijanden; alle vlekjes samen kosten 1 tekenbeurt. Echt = hun echte schaduw (zwaar met veel spelers). Jij houdt altijd je echte schaduw."),
+        h("div", { class: "gkSeg" }, [
+          h("button", { type: "button", class: store.blobs !== false ? "gkOn" : null, "data-act": "blobs", "data-id": "on" }, ["Vlekje"]),
+          h("button", { type: "button", class: store.blobs === false ? "gkOn" : null, "data-act": "blobs", "data-id": "off" }, ["Echt"])
+        ])]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Wapens van anderen tot", "Verder weg zie je andere spelers zonder wapen en zonder schaduw. Lager is lichter voor de computer. 0 = altijd."),
+        gearRangeControl()]),
+    ];
     const viewRows = [
+      h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Beeldkwaliteit", "Laag = licht voor een telefoon of oude laptop. Midden = de gewone keuze. Hoog = verder kijken, meer schaduw en lampen (zwaarder). Eigen = alle schuifjes en knoppen zelf instellen."),
+        h("div", { class: "gkSeg" }, QUALITY_STEPS.map(function (pair) {
+          return h("button", { type: "button", class: quality === pair[0] ? "gkOn" : null, "data-act": "quality", "data-id": pair[0] }, [pair[1]]);
+        }))])
+    ].concat(customRows, [
       toggle("minimap", "compass", "Minimap", "Rechtsboven. Klik op de kaart om te lopen; zoom alleen met de ronde knop rechtsonder. M of de kaartknop opent de grote kaart.", store.minimap),
-      h("div", { class: "gkRow" }, [ico("treasure-map"), h("span", null, ["Kaarten", h("small", { text: "Wat je op de grote en kleine kaart ziet, grootte van de kaarticonen, je pin." })]),
+      h("div", { class: "gkRow" }, [ico("treasure-map"), tipLabel("Kaarten", "Wat je op de grote en kleine kaart ziet, grootte van de kaarticonen, je pin."),
         h("button", { type: "button", class: "gkBtn", "data-act": "bigmap-open" }, ["Instellen"])]),
       toggle("nameWorld", "talk", "Namen van NPC's en spullen", "Boven NPC's, vijanden, grondstoffen en items.", store.nameWorld),
       toggle("namePlayers", "person", "Namen van andere spelers", null, store.namePlayers),
@@ -4148,51 +4217,25 @@ export function createGkHud(api) {
       has("float_numbers_hud") ? toggle("floatNums", "heart-plus", "Zwevende getallen", "Klein boven spelers en vijanden: rood schade, groen genezen, blauw mana.", store.floatNums !== false) : null,
       toggle("music", store.music ? "musical-notes" : "speaker-off", "Muziek en geluid", null, store.music),
       toggle("combatFold", "crossed-swords", "Paneel klein tijdens gevecht", "Op een telefoon of smal venster: na het gevecht komt het terug.", store.combatFold),
-      h("div", { class: "gkRow" }, [ico("resize"), h("span", null, ["Grootte van het scherm", h("small", { text: "Knoppen, kaart en paneel." })]), sizes]),
-      data().cameraChoice ? h("div", { class: "gkRow" }, [ico("compass"), h("span", null, ["Camera", h("small", { text: "Van boven: klik of tik om te lopen. Achter je: draai met de rechtermuisknop of door te slepen, loop met WASD of de joystick." })]),
+      h("div", { class: "gkRow" }, [ico("resize"), tipLabel("Grootte van het scherm", "Knoppen, kaart en paneel."), sizes]),
+      data().cameraChoice ? h("div", { class: "gkRow" }, [ico("compass"), tipLabel("Camera", "Van boven: klik of tik om te lopen. Achter je: draai met de rechtermuisknop of door te slepen, loop met WASD of de joystick."),
         h("div", { class: "gkSeg" }, [["", "Standaard"], ["top-down", "Van boven"], ["third-person", "Achter je"]].map(function (pair) {
           return h("button", { type: "button", class: (store.camera || "") === pair[0] ? "gkOn" : null, "data-act": "camera", "data-id": pair[0] }, [pair[1]]);
         }))]) : null,
-      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Scherpte", h("small", { text: "1 = standaard. Hoger is scherper (fijn op een telefoon), maar zwaarder voor de computer." })]),
-        h("div", { class: "gkSeg" }, PIXEL_STEPS.map(function (step) {
-          return h("button", { type: "button", class: Number(store.pixels) === step ? "gkOn" : null, "data-act": "pixels", "data-id": String(step) }, [String(step)]);
-        }))]),
-      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Lampen tegelijk", h("small", { text: "Alleen de dichtstbijzijnde lampen branden; ze gaan aan en uit als je loopt. Lager is lichter voor de computer. 0 = alle." })]),
-        lampLimitControl()]),
-      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Echte lampen", h("small", { text: "Zoveel lampen dichtbij kleuren muren, grond en characters echt. Zwaar voor een oude laptop: 0 = alleen de gloed. Bij het schuiven hapert het beeld heel even." })]),
-        realLampControl()]),
-      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Voeten op de grond", h("small", { text: "Elke voet op zijn eigen hoogte (bult, helling, trap) voor characters tot zo ver weg, hooguit 8 tegelijk. Lager is lichter voor de computer. 0 = uit." })]),
-        footIkControl()]),
-      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Bomen en objecten tot", h("small", { text: "Bomen, huizen, NPC's en andere dingen tot zo ver weg. Gaat voor de editor (Project > Objecten laden tot), ook verder. Lager is veel lichter voor de computer. 0 = zoals de editor." })]),
-        treeRangeControl()]),
-      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Schaduw tot", h("small", { text: "Alleen wat zo dichtbij staat werpt schaduw (bomen, characters). Kleiner is veel lichter voor de computer en de schaduw wordt scherper. 0 = geen schaduw." })]),
-        shadowRangeControl()]),
-      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Uitrusting samenvoegen", h("small", { text: "Lijf en harnas van een speler worden 1 geheel met 1 plaatje (1 tekenbeurt per speler), en wapens van anderen worden per soort in 1 keer getekend. Zet even uit om het verschil te zien (Draw in het meet-paneel)." })]),
-        h("div", { class: "gkSeg" }, [
-          h("button", { type: "button", class: store.merge !== false ? "gkOn" : null, "data-act": "merge", "data-id": "on" }, ["Aan"]),
-          h("button", { type: "button", class: store.merge === false ? "gkOn" : null, "data-act": "merge", "data-id": "off" }, ["Uit"])
-        ])]),
-      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Schaduw van anderen", h("small", { text: "Vlekje = een zachte vlek onder andere spelers, NPC's en vijanden; alle vlekjes samen kosten 1 tekenbeurt. Echt = hun echte schaduw (zwaar met veel spelers). Jij houdt altijd je echte schaduw." })]),
-        h("div", { class: "gkSeg" }, [
-          h("button", { type: "button", class: store.blobs !== false ? "gkOn" : null, "data-act": "blobs", "data-id": "on" }, ["Vlekje"]),
-          h("button", { type: "button", class: store.blobs === false ? "gkOn" : null, "data-act": "blobs", "data-id": "off" }, ["Echt"])
-        ])]),
-      h("div", { class: "gkRow" }, [ico("sparkles"), h("span", null, ["Wapens van anderen tot", h("small", { text: "Verder weg zie je andere spelers zonder wapen en zonder schaduw. Lager is lichter voor de computer. 0 = altijd." })]),
-        gearRangeControl()]),
       h("div", { class: "gkRow" }, [ico("knapsack"), h("span", { text: "Grootte interface" }), interfaceScaleControl()]),
-      h("div", { class: "gkRow" }, [ico("palette"), h("span", null, ["Kleur van de iconen", h("small", { text: "Kleur = elk icoon zijn eigen kleur." })]),
+      h("div", { class: "gkRow" }, [ico("palette"), tipLabel("Kleur van de iconen", "Kleur = elk icoon zijn eigen kleur."),
         h("div", { class: "gkSeg" }, ICON_COLORS.map(function (pair) {
           return h("button", { type: "button", class: (store.icoColor === pair[0] ? "gkOn" : "") + " gkSwatch gkSwatch--" + pair[0], "data-act": "icocolor", "data-id": pair[0], title: pair[1] }, [pair[1]]);
         }))]),
       toggle("icoAnim", "sparkles", "Bewegende iconen", "Het actieve tabblad en de knoppen bewegen zachtjes.", store.icoAnim),
       d.isAdmin ? toggle("debug", "crown", "Prestatie-info (admin)", "FPS, frame-tijd, GPU en netwerk linksonder.", store.debug) : null
-    ].filter(Boolean);
+    ]).filter(Boolean);
     const list = h("div", { class: "gkList" }, [
-      h("div", { class: "gkRow" }, [ico("magic-portal"), h("span", null, ["Vastgelopen?", h("small", { text: "Terug naar je laatste portal of respawnplek." })]),
+      h("div", { class: "gkRow" }, [ico("magic-portal"), tipLabel("Vastgelopen?", "Terug naar je laatste portal of respawnplek."),
         h("button", { type: "button", class: "gkBtn", "data-act": "unstuck", disabled: d.busy?.n03 || d.defeated }, ["Unstuck"])]),
-      h("div", { class: "gkRow" }, [ico("pointy-hat"), h("span", null, ["Characters", h("small", { text: "Kies of wissel van character." })]),
+      h("div", { class: "gkRow" }, [ico("pointy-hat"), tipLabel("Characters", "Kies of wissel van character."),
         h("button", { type: "button", class: "gkBtn", "data-act": "tab", "data-id": "chars" }, ["Openen"])]),
-      h("div", { class: "gkRow" }, [ico("exit-door"), h("span", null, ["Uitloggen", h("small", { text: "Stoppen met spelen; je voortgang blijft bewaard." })]),
+      h("div", { class: "gkRow" }, [ico("exit-door"), tipLabel("Uitloggen", "Stoppen met spelen; je voortgang blijft bewaard."),
         h("button", { type: "button", class: "gkBtn gkWarn", "data-act": "tab", "data-id": "logout" }, ["Openen"])]),
       toggle("autoLoot", "chest", "Automatisch buit pakken", "Aan = alle buit gaat meteen in je tas. Uit = bij een mix (bijv. goud én een vacht) kies je zelf wat je meeneemt; één soort gaat altijd meteen in je tas.", store.autoLoot === true),
       sectionGroup("settings-server", "Serverstatus onderin", serverRows, true),
@@ -4252,23 +4295,23 @@ export function createGkHud(api) {
         + (doing ? " · nu: " + doing : "") + (Array.isArray(b.errors) && b.errors.length ? " · laatste fout: " + b.errors[b.errors.length - 1] : "")
       : "Ze komen in een kring naast je staan en spelen als echte spelers (eigen verbinding).";
     return [
-      h("div", { class: "gkRow" }, [ico("person"), h("span", null, ["Bots loslaten", h("small", { text: "Bots lopen, vechten, verzamelen en doen quests, zoals spelers. Hooguit " + max + " tegelijk." })]),
+      h("div", { class: "gkRow" }, [ico("person"), tipLabel("Bots loslaten", "Bots lopen, vechten, verzamelen en doen quests, zoals spelers. Hooguit " + max + " tegelijk."),
         h("div", { class: "gkSeg" }, [5, 10, 25].map(function (n) {
           return h("button", { type: "button", "data-act": "bots-add", "data-id": String(n), disabled: ui.botsBusy || running >= max }, ["+" + n]);
         }))]),
       // Kevin 21-11: één bot met logboek, om te zien waar hij vastloopt (bijv. bij de brug).
-      h("div", { class: "gkRow" }, [ico("scroll-unfurled"), h("span", null, ["1 bot met logboek", h("small", { text: "Zet hem waar je wilt testen (bijv. voor de brug). Alles wat hij doet komt hieronder en in een bestand op de server." })]),
+      h("div", { class: "gkRow" }, [ico("scroll-unfurled"), tipLabel("1 bot met logboek", "Zet hem waar je wilt testen (bijv. voor de brug). Alles wat hij doet komt hieronder en in een bestand op de server."),
         h("button", { type: "button", class: "gkBtn", "data-act": "bots-trace", disabled: ui.botsBusy || running >= max }, ["+1"])]),
       b.trace ? h("div", { class: "gkRow" }, [h("span", null, ["Logboek " + b.trace.name + (b.trace.file ? " (" + b.trace.file + ")" : "")].concat((b.trace.lines || []).map(function (line) {
         return h("small", { text: line });
       })))]) : null,
-      h("div", { class: "gkRow" }, [ico("crossed-swords"), h("span", null, [running ? running + " bots (" + num(b.connected, 0) + " verbonden, " + num(b.minutes, 0) + " min)" : "Geen bots", h("small", { text: detail })]),
+      h("div", { class: "gkRow" }, [ico("crossed-swords"), running ? h("span", null, [running + " bots (" + num(b.connected, 0) + " verbonden, " + num(b.minutes, 0) + " min)", h("small", { text: detail })]) : tipLabel("Geen bots", detail),
         h("button", { type: "button", class: "gkBtn gkWarn", "data-act": "bots-stop", disabled: ui.botsBusy || !running }, ["Alle bots weg"])]),
       // Kevin 21-11: schone lei: alle bot-accounts helemaal wissen (level, tas, quests, account). Twee keer klikken.
-      h("div", { class: "gkRow" }, [ico("trash-can"), h("span", null, ["Schone lei", h("small", { text: "Wist alle bot-accounts helemaal (level, tas, quests, account). Nieuwe bots beginnen op level 1." })]),
+      h("div", { class: "gkRow" }, [ico("trash-can"), tipLabel("Schone lei", "Wist alle bot-accounts helemaal (level, tas, quests, account). Nieuwe bots beginnen op level 1."),
         h("button", { type: "button", class: "gkBtn gkWarn", "data-act": "bots-wipe", disabled: Boolean(ui.botsBusy) }, [ui.botsWipeArmed && Date.now() - ui.botsWipeArmed < 5000 ? "Zeker? Klik nog eens" : "Alles wissen"])]),
       // Kevin 21-11: meten waar de servertijd heen gaat (15 s CPU-profiel in de server zelf).
-      h("div", { class: "gkRow" }, [ico("hourglass"), h("span", null, ["Waar gaat de servertijd heen?", h("small", { text: "Meet 15 seconden terwijl de bots lopen. Maak daarna een schermfoto van de uitkomst." })]),
+      h("div", { class: "gkRow" }, [ico("hourglass"), tipLabel("Waar gaat de servertijd heen?", "Meet 15 seconden terwijl de bots lopen. Maak daarna een schermfoto van de uitkomst."),
         h("button", { type: "button", class: "gkBtn", "data-act": "bots-profile", disabled: Boolean(ui.botsBusy) }, [ui.botsBusy === "profile" ? "Meet..." : "Meten"])]),
       b.profileSoon ? h("div", { class: "gkRow" }, [h("span", null, ["Meting volgt vanzelf, 45 s na de laatste groep (15 s meten)."])]) : null,
       b.profile ? h("div", { class: "gkRow" }, [h("span", null, [
@@ -4540,7 +4583,7 @@ export function createGkHud(api) {
   }
 
   function syncSettings() {
-    const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.blobs, store.gearRange, store.shadow, store.objects, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
+    const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.blobs, store.gearRange, store.shadow, store.objects, store.view, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
       store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthPacketLoss, store.healthBattery, store.healthClock, data().healthDefaults]);
     if (ui.sig.settings === signature) return;
     ui.sig.settings = signature;
@@ -4559,6 +4602,7 @@ export function createGkHud(api) {
     if (typeof api.setGearRange === "function") api.setGearRange(gearRangeValue());
     if (typeof api.setShadowRange === "function") api.setShadowRange(shadowRangeValue());
     if (typeof api.setTreeRange === "function") api.setTreeRange(treeRangeValue());
+    if (typeof api.setViewRange === "function") api.setViewRange(viewRangeValue());
     if (typeof api.setCameraMode === "function") api.setCameraMode(data().cameraChoice ? (store.camera || null) : null);
     api.setMusic(store.music);
     api.setDebug(Boolean(store.debug && data().isAdmin), debugSlot);
@@ -6023,6 +6067,11 @@ export function createGkHud(api) {
       case "pixels": store.pixels = Number(id) || 1; save(); render(); break;
       case "merge": store.merge = id !== "off"; if (typeof api.setGearMerge === "function") api.setGearMerge(store.merge); save(); render(); break;
       case "blobs": store.blobs = id !== "off"; if (typeof api.setBlobShadows === "function") api.setBlobShadows(store.blobs); save(); render(); break;
+      case "quality":
+        if (QUALITY[id]) Object.assign(store, QUALITY[id]);
+        store.quality = QUALITY[id] ? id : "custom";
+        save(); render(); break;
+      case "tip": ui.tipOpen = ui.tipOpen === id ? "" : id; renderSheet(); break;
       case "camera": store.camera = id === "top-down" || id === "third-person" ? id : ""; save(); render(); break;
       case "icocolor": store.icoColor = id; save(); render(); break;
       case "respawn": api.run03("respawn", null, {}); break;
@@ -6589,6 +6638,13 @@ export function createGkHud(api) {
       store.objects = Math.max(0, Math.min(500, Math.round(Number(event.target.value) || 0)));
       event.target.nextElementSibling.textContent = store.objects ? store.objects + " m" : "Editor";
       if (typeof api.setTreeRange === "function") api.setTreeRange(store.objects);
+      save();
+      return;
+    }
+    if (event.target.matches("[data-view-range]")) {
+      store.view = Math.max(0, Math.min(500, Math.round(Number(event.target.value) || 0)));
+      event.target.nextElementSibling.textContent = store.view ? store.view + " m" : "Editor";
+      if (typeof api.setViewRange === "function") api.setViewRange(store.view);
       save();
       return;
     }

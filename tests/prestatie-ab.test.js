@@ -74,3 +74,15 @@ test("F: Bomen en objecten tot (Spelbeeld) gaat voor de editor, ook verder: dan 
   assert.match(hud, /h\("input", \{ type: "range", min: 0, max: 500, step: 10, value, "data-tree-range": ""/);
   assert.match(hud, /objects: 0,/);
 });
+
+test("G: knoppen schakelen meteen om, Mist en zicht tot gaat voor de editor, uitleg achter i, Spelbeeld Laag/Midden/Hoog/Eigen", () => {
+  assert.match(hud, /store\.merge, store\.blobs, store\.autoLoot, store\.quality, ui\.tipOpen,/, "het blad tekent opnieuw na een klik op Aan/Uit of Vlekje/Echt");
+  assert.match(runtime, /camViewDistance = camViewBase > 0 \? \(viewRangeOverride \|\| camViewBase\) : 0;/);
+  assert.match(runtime, /setViewRange: setViewRange,/);
+  assert.match(game, /state\.runtime\.setViewRange\(gkHudView\);/);
+  assert.match(hud, /"data-view-range": ""/);
+  assert.match(hud, /class: "gkInfo" \+ \(open \? " gkOn" : ""\), title: note,/);
+  assert.doesNotMatch(hud.slice(hud.indexOf("function sheetSettings()"), hud.indexOf("function botRows()")), /h\("small"/, "geen losse uitleg-tekst meer in Instellingen");
+  assert.match(hud, /const customRows = quality !== "custom" \? \[\] : \[/, "schuifjes alleen bij Eigen");
+  assert.match(hud, /if \(QUALITY\[store\.quality\]\) Object\.assign\(store, QUALITY\[store\.quality\]\);/);
+});

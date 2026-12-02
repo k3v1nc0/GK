@@ -5108,6 +5108,8 @@ export function createGkWorldRuntime(canvas, options = {}) {
   let camFollowLimitDeg = 0; // de game zegt per beweging hoe ver de camera mag meedraaien (0 = niet)
   let camCollision = false;
   let camViewDistance = 0;
+  let camViewBase = 0; // Zichtafstand uit de editor (Project > Camera); 0 = van boven
+  let viewRangeOverride = null; // Spelbeeld "Mist en zicht tot" (null = zoals de editor)
   let camFog = true; // Kevin 20-11: mist in de verte (third-person) mag uit
   let camLastOrbitAt = 0;
   let camSmoothedDistance = Infinity;
@@ -15010,7 +15012,7 @@ function resolveChunkDebugCenter(policy) {
       camFollowSpeed = Math.max(1, num(tp.followSpeed, 120));
       camCollision = tp.collision !== false;
       // Kevin 2-12: de schuif gaat vanaf 0; onder de 10 m zie je niets meer, dus minstens 10 m.
-      camViewDistance = Math.max(10, num(tp.viewDistance, 220));
+      camViewBase = Math.max(10, num(tp.viewDistance, 220));
       camFog = tp.fog !== false;
       // Begin achter de speler.
       camYaw = num(player.facing, 0) / DEG_TO_RAD + 180;
@@ -15023,9 +15025,23 @@ function resolveChunkDebugCenter(policy) {
       camInvertY = false;
       camAutoFollow = false;
       camCollision = false;
-      camViewDistance = 0;
+      camViewBase = 0;
     }
     camTouchSpeed = Math.max(0.05, num(cam?.touch?.turnSpeed, 1));
+    syncViewRange();
+  }
+
+  // Kevin 2-12: Spelbeeld "Mist en zicht tot" gaat voor de editor (Project > Zichtafstand), ook verder; 0 = zoals de editor.
+  // Alleen met de camera achter je (van boven heeft geen zichtafstand).
+  function setViewRange(value) {
+    const n = Math.round(Number(value) || 0);
+    const next = n > 0 ? Math.max(10, Math.min(500, n)) : null;
+    if (next === viewRangeOverride) return;
+    viewRangeOverride = next;
+    syncViewRange();
+  }
+  function syncViewRange() {
+    camViewDistance = camViewBase > 0 ? (viewRangeOverride || camViewBase) : 0;
     // Kevin 2-12: land alleen tot de Zichtafstand (van boven: zoals altijd).
     terrainLayer.setViewDistance(camViewDistance);
     applyGameCameraFog();
@@ -23956,6 +23972,7 @@ function resolveChunkDebugCenter(policy) {
     setGearRange: setGearRange,
     setShadowRange: setShadowRange,
     setTreeRange: setTreeRange,
+    setViewRange: setViewRange,
     lookPortrait: lookPortrait,
     setRealLampCount: setRealLampCount,
     getPlayerState: getPlayerState,

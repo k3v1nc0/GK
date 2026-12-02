@@ -547,6 +547,12 @@
 .gkRow > .gkIco { width: 24px; height: 24px; flex: none; }
 .gkRow span { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
 .gkRow small { display: block; color: var(--gk-muted); font-weight: 500; }
+/* Kevin 2-12: uitleg achter een rond i-knopje (zoals .wbdInfo in de editor); tikken = uitleg open of dicht. */
+.gkRow .gkInfo { position: relative; display: inline-grid; place-items: center; width: 18px; height: 18px; margin: 0 0 0 6px; padding: 0; vertical-align: 1px;
+  border-radius: 50%; border: 1px solid #3a4b5d; background: #12202e; color: #6fb6ff; font: italic 700 11px Georgia, serif; line-height: 1; }
+.gkRow .gkInfo::after { content: ""; position: absolute; inset: -8px; }
+.gkRow .gkInfo:hover, .gkRow .gkInfo.gkOn { background: #1b3048; }
+.gkRow .gkInfo + small { margin-top: 2px; }
 .gkRow > .gkBtn { flex: 0 1 auto; min-width: 0; margin-left: auto; }
 .gkRow > .gkSwitch, .gkRow > .gkSeg { margin-left: auto; max-width: 100%; }
 .gkRow > .gkSeg { overflow-x: auto; scrollbar-width: thin; }
