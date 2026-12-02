@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-mist";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-rol";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261201-u4";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
@@ -7997,7 +7997,7 @@ function setBlocking(on) {
   if (gkHud) gkHud.render();
   return true;
 }
-// Rollen: de kant op die je loopt; sta je stil, dan naar achteren.
+// Rollen: de kant op die je loopt; sta je stil, dan naar voren (de kant waar je naar kijkt, Kevin 2-12).
 function startRoll() {
   const now = performance.now();
   if (!isMmoGameplayReady() || isNode03Defeated() || stunActive(now) || rollActive(now)) return false;
@@ -8006,7 +8006,7 @@ function startRoll() {
   let dir = hasMovementInput() ? currentMoveVector() : null;
   if (!dir || Math.hypot(dir.x, dir.z) < 0.01) {
     const facing = num(state.runtime?.getPlayerState?.()?.rotationY, 0) * Math.PI / 180;
-    dir = { x: -Math.sin(facing), z: -Math.cos(facing) };
+    dir = { x: Math.sin(facing), z: Math.cos(facing) };
   }
   const length = Math.hypot(dir.x, dir.z) || 1;
   if (playerMoveState.blocking) setBlocking(false);

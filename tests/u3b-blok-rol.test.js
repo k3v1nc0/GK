@@ -95,3 +95,13 @@ test("protocol: server laat player:block en player:roll toe (anders sloot hij de
   assert.equal(check({ type: "player:roll", payload: { dx: 5, dz: 0 } }).ok, false);
   assert.equal(check({ type: "player:block", payload: {} }).ok, false);
 });
+
+test("U3b herstel (Kevin 2-12): altijd rollen (stil = naar voren) en blokken + lopen = benen lopen, bovenlijf blokt", () => {
+  const game = fs.readFileSync("apps/web/public/game/game.js", "utf8");
+  assert.match(game, /dir = \{ x: Math\.sin\(facing\), z: Math\.cos\(facing\) \};/);
+  const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
+  assert.match(runtime, /if \(normalizedState === "idle" \|\| record\.currentState === "roll"\) return record\.currentClipName;/);
+  assert.match(runtime, /if \(lockedUntil === Infinity\) \{ updateBlockWalk\(root, record\); return record\.currentClipName; \}/);
+  assert.match(runtime, /if \(stateKey === "block"\) updateBlockWalk\(root, record\);/);
+  assert.match(runtime, /endBlockWalk\(record, fadeSeconds, false\);/);
+});

@@ -17094,10 +17094,11 @@ function resolveChunkDebugCenter(policy) {
     if (movementState) {
       root.userData.movementAnimationState = normalizedState;
       const lockedUntil = Number(root.userData.actionAnimationUntil) || 0;
-      if (lockedUntil === Infinity) return record.currentClipName;
+      if (lockedUntil === Infinity) { updateBlockWalk(root, record); return record.currentClipName; }
       if (lockedUntil > performance.now()) {
         // Kevin 30-11: stilstaan wacht tot de klap klaar is; lopen of rennen breekt hem meteen af (niet vast blijven zitten).
-        if (normalizedState === "idle") return record.currentClipName;
+        // Kevin 2-12: een rol loopt altijd uit, ook als je vanuit stilstand of een andere loop-stand rolt (anders zag je lopen).
+        if (normalizedState === "idle" || record.currentState === "roll") return record.currentClipName;
         root.userData.actionAnimationUntil = 0;
         root.userData.actionAnimationToken = (Number(root.userData.actionAnimationToken) || 0) + 1;
       }
@@ -17113,6 +17114,7 @@ function resolveChunkDebugCenter(policy) {
     nextAction.setEffectiveTimeScale(playbackScale);
     const playOnce = ["attack", "cast", "block", "roll", "hit", "stunned", "death"].includes(normalizedState);
     record.currentState = normalizedState;
+    endBlockWalk(record, fadeSeconds, false);
     if (record.currentClipName === clipName) {
       // Kevin 30-11: dezelfde klap nog een keer = opnieuw beginnen (anders bleef hij in het laatste beeld hangen).
       if (!playOnce || normalizedState === "death") return clipName;
@@ -17140,6 +17142,79 @@ function resolveChunkDebugCenter(policy) {
     record.currentAction = nextAction;
     record.currentClipName = clipName;
     return clipName;
+  }
+
+  // Kevin 2-12: blokken en lopen tegelijk. Benen (heup en benen) = Walk of Run, bovenlijf (vanaf de rug omhoog) = Block.
+  // Stilstaan = de hele Block. Het zijn stukjes van dezelfde clips (per model 1 keer gemaakt), geen nieuwe animaties nodig.
+  function splitClip(record, clipName, upper) {
+    if (!record.splitClips) record.splitClips = new Map();
+    const key = clipName + (upper ? "|boven" : "|onder");
+    if (record.splitClips.has(key)) return record.splitClips.get(key);
+    if (record.upperNodes === undefined) {
+      let spine = null;
+      record.root.traverse(function (child) {
+        if (!spine && /spine/i.test(child.name || "") && !/spine/i.test(child.parent?.name || "")) spine = child;
+      });
+      record.upperNodes = spine ? new Set() : null;
+      if (spine) spine.traverse(function (child) { record.upperNodes.add(child.name); record.upperNodes.add(child.uuid); });
+    }
+    const clip = (record.clips || []).find((entry) => String(entry?.name || "").trim() === clipName) || null;
+    const tracks = clip && record.upperNodes
+      ? clip.tracks.filter((track) => record.upperNodes.has(String(track.name).split(".")[0]) === upper)
+      : [];
+    const part = tracks.length ? new THREE.AnimationClip(key, clip.duration, tracks) : null;
+    record.splitClips.set(key, part);
+    return part;
+  }
+
+  function updateBlockWalk(root, record) {
+    const move = root.userData.movementAnimationState;
+    const want = record.currentState === "block" && root.userData.actionAnimationUntil === Infinity
+      && (move === "walk" || move === "run") ? move : null;
+    const now = record.blockWalk || null;
+    if ((now ? now.move : null) === want) return;
+    const fade = 0.2;
+    if (!want) { endBlockWalk(record, fade, true); return; }
+    const locoName = resolveClipNameForState(root, record.clips, want, record.assetMetadata || {});
+    const lowerClip = locoName ? splitClip(record, locoName, false) : null;
+    const upperClip = now ? null : splitClip(record, record.currentClipName, true);
+    if (!lowerClip || (!now && (!upperClip || !record.currentAction))) return;
+    const lower = record.mixer.clipAction(lowerClip);
+    lower.reset();
+    lower.setLoop(THREE.LoopRepeat, Infinity);
+    const locoFull = record.actions.get(locoName);
+    if (locoFull && locoFull.isRunning()) lower.time = locoFull.time;
+    lower.fadeIn(fade).play();
+    if (now) {
+      if (now.lower !== lower) now.lower.fadeOut(fade);
+      now.lower = lower;
+      now.move = want;
+      return;
+    }
+    const full = record.currentAction;
+    const upper = record.mixer.clipAction(upperClip);
+    upper.reset();
+    upper.setLoop(THREE.LoopOnce, 1);
+    upper.clampWhenFinished = true;
+    upper.time = full.time;
+    upper.fadeIn(fade).play();
+    full.fadeOut(fade);
+    record.blockWalk = { move: want, upper: upper, lower: lower, full: full };
+    requestRender("block-walk");
+  }
+
+  // Weer stil (backToFull: de hele Block terug) of klaar met blokken (de volgende animatie neemt het over).
+  function endBlockWalk(record, fade, backToFull) {
+    const bw = record.blockWalk;
+    if (!bw) return;
+    record.blockWalk = null;
+    bw.upper.fadeOut(fade);
+    bw.lower.fadeOut(fade);
+    if (backToFull && bw.full === record.currentAction) {
+      bw.full.enabled = true;
+      bw.full.fadeIn(fade);
+    }
+    requestRender("block-walk");
   }
 
   function animationRootForKey(id) {
@@ -17220,6 +17295,7 @@ function resolveChunkDebugCenter(policy) {
     root.userData.actionAnimationUntil = hold ? Infinity : performance.now() + durationMs;
     root.userData.actionPriority = priority;
     playAnimationState(root, stateKey, Number(options.fadeSeconds) >= 0 ? Number(options.fadeSeconds) : 0.08, clipName);
+    if (stateKey === "block") updateBlockWalk(root, record);
     if (!hold) window.setTimeout(function () {
       if (root.userData?.runtimeAlive === false || root.userData.actionAnimationToken !== token) return;
       root.userData.actionAnimationUntil = 0;
