@@ -552,9 +552,9 @@
 .gkMakerRow { margin: 10px 0; }
 .gkMakerRow h4 { margin: 0 0 6px; font-size: 14px; color: var(--gk-muted); }
 .gkMakerRow .gkLook .gkIco { width: 100%; height: 100%; opacity: 0.6; }
-.gkSwatch { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 2px solid var(--gk-line); background: var(--gk-bg2); }
-.gkSwatch .gkIco { width: 60%; height: 60%; opacity: 0.6; }
-.gkSwatch.gkOn { box-shadow: var(--gk-glow); border-color: #fff; }
+/* Kevin 2-12: kleuren als vierkantje, net als gezicht en kapsel. */
+.gkLookColor .gkIco { width: 100%; height: 100%; opacity: 0.6; }
+.gkLookColor.gkOn { border-color: #fff; }
 .gkMakerRange { flex: 1 1 160px; min-width: 120px; }
 .gkMakerVal { min-width: 52px; text-align: right; font-weight: 700; }
 .gkMakerRow .gkLooks { align-items: center; }

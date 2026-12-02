@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-u2b2";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-u2b4";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261202-u2b";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261202-u2b";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
@@ -9,7 +9,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
-import { createGkHud } from "./hud/gk-hud.js?v=20261202-u2b3";
+import { createGkHud } from "./hud/gk-hud.js?v=20261202-u2b4";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -15629,12 +15629,13 @@ function ensureGkHud() {
     playerPortrait: function () { return gkPlayerPortrait; },
     matePortrait: gkMatePortrait,
     // U2b (Kevin 2-12): character maken. Voorbeeld = lichaam + look (zonder uitrusting), van een kant (graden).
-    lookPreview: function (modelAssetId, look, angle) {
+    lookPreview: function (modelAssetId, look, angle, classId, gearIds) {
       // Klasse zonder eigen lichamen: het spelermodel van de kaart Wereld.
       const base = state.gameWorld?.player?.defaultModelAssetId !== undefined ? state.gameWorld.player.defaultModelAssetId : state.gameWorld?.player?.modelAssetId;
       const model = modelAssetId || base || null;
       if (!model || typeof state.runtime?.lookPortrait !== "function") return null;
-      const rows = lookGear(look || null);
+      // Kevin 2-12: met wat hij aan heeft (niet kaal).
+      const rows = characterGearRows(classId || null, model, gearIds, look);
       return state.runtime.lookPortrait(model, rows, JSON.stringify(rows), Number(angle) || 0);
     },
     // U3b: blokken (telefoon-knop vasthouden), rollen en de stand voor de knoppen.
@@ -15919,8 +15920,11 @@ async function runStage(classes) {
   if (new URLSearchParams(window.location.search).has("kies")) window.history.replaceState(null, "", window.location.pathname);
   hideOverlay();
   const runtime = ensureRuntime(data.gameWorld);
-  // Alles alvast ophalen; de balk loopt mee.
-  const progress = typeof runtime.preloadWorldModels === "function" ? runtime.preloadWorldModels(data.gameWorld) : null;
+  // Kevin 2-12 (4G): eerst het character en de omgeving waar hij staat; daarna de rest van de wereld, dichtbij eerst.
+  const shown = classes.find(function (entry) { return entry?.character?.active; }) || classes.find(function (entry) { return entry?.character; }) || classes[0] || null;
+  stageShow({ classId: shown?.classId || null, model: shown?.character?.modelAssetId || (shown?.models || [])[0] || null, look: shown?.character?.look || null, gearIds: shown?.gearIds || [] });
+  const at = data.stage || {};
+  const progress = typeof runtime.preloadWorldModels === "function" ? runtime.preloadWorldModels(state.gameWorld || data.gameWorld, { x: num(at.x, 0), z: num(at.z, 0) }) : null;
   const tick = function () {
     const now = progress ? progress() : { done: 1, total: 1 };
     setStageBar(now.done, now.total);
@@ -15928,8 +15932,6 @@ async function runStage(classes) {
   };
   tick();
   if (progress) stage.timer = window.setInterval(tick, 200);
-  const shown = classes.find(function (entry) { return entry?.character?.active; }) || classes.find(function (entry) { return entry?.character; }) || classes[0] || null;
-  stageShow({ classId: shown?.classId || null, model: shown?.character?.modelAssetId || (shown?.models || [])[0] || null, look: shown?.character?.look || null });
   stage.unbind = bindStageControls();
   ensureGkHud().setStage(true);
   return true;
@@ -15955,11 +15957,21 @@ function stageShow(spec) {
       stage.camSet = true;
     }
   }
-  const key = lookKey(spec?.look || null);
+  // Kevin 2-12: met wat hij aan heeft (nieuw character: de start-uitrusting), wapen inbegrepen.
+  const gearIds = Array.isArray(spec?.gearIds) ? spec.gearIds : [];
+  const key = lookKey(spec?.look || null) + "|" + gearIds.join(",");
   if (key !== stage.lookKey) {
     stage.lookKey = key;
-    runtime.setPlayerGear(lookGear(spec?.look || null));
+    runtime.setPlayerGear(characterGearRows(spec?.classId || null, model || state.gameWorld?.player?.modelAssetId || null, gearIds, spec?.look || null));
   }
+}
+
+// Uiterlijk + uitrusting van een character (kiesscherm en voorbeeld in het maakvenster), zoals syncRemoteGear.
+function characterGearRows(classId, model, gearIds, look) {
+  const project = state.gameProject || state.gameWorld?.gameProject || null;
+  const lookPoints = (classId && model && project?.catalogs?.playableCharacters?.[classId]?.attachPoints?.[model]) || null;
+  const ids = Array.isArray(gearIds) ? gearIds.filter(Boolean) : [];
+  return withLookGear(lookGear(look || null), ids.length ? gearFromItems(ids, project?.catalogs?.items || {}, lookPoints) : []);
 }
 
 // Slepen = om het character draaien, wiel of knijpen = zoomen. De gewone bediening is nog niet aan.

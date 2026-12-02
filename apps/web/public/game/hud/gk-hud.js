@@ -4051,7 +4051,7 @@ export function createGkHud(api) {
     // U2b-2: op het kiesscherm staat het character van je actieve klasse in de wereld.
     if (ui.stage && ui.chars?.classes && typeof api.stageShow === "function") {
       const shown = ui.chars.classes.find(function (entry) { return entry.character?.active; }) || ui.chars.classes.find(function (entry) { return entry.character; }) || ui.chars.classes[0];
-      if (shown) api.stageShow({ classId: shown.classId, model: shown.character?.modelAssetId || (shown.models || [])[0] || null, look: shown.character?.look || null });
+      if (shown) api.stageShow({ classId: shown.classId, model: shown.character?.modelAssetId || (shown.models || [])[0] || null, look: shown.character?.look || null, gearIds: shown.gearIds || [] });
     }
     const list = h("div", { class: "gkList" });
     if (!ui.chars) list.append(emptyNote("hourglass", "Laden..."));
@@ -6440,7 +6440,14 @@ export function createGkHud(api) {
   }
   function makerPreview() {
     if (!ui.maker || ui.stage || typeof api.lookPreview !== "function") return null;
-    return api.lookPreview(ui.maker.model || null, normalizeLook(ui.maker.look, makerOptions()), ui.maker.turn || 0);
+    return api.lookPreview(ui.maker.model || null, normalizeLook(ui.maker.look, makerOptions()), ui.maker.turn || 0, ui.maker.classId, makerEntry()?.gearIds || []);
+  }
+  // Kiesscherm: het character in de wereld met de keuzes van nu (extra = de lengte tijdens het slepen) en wat hij aan heeft.
+  function makerStageShow(extra) {
+    const entry = makerEntry();
+    if (!ui.maker || !entry || typeof api.stageShow !== "function") return;
+    const look = normalizeLook(Object.assign({}, ui.maker.look, extra || {}), makerOptions()) || {};
+    api.stageShow({ classId: ui.maker.classId, model: ui.maker.model || null, look, gearIds: entry.gearIds || [] });
   }
   function openMaker(classId) {
     const entry = (ui.chars?.classes || []).find(function (candidate) { return candidate.classId === classId; });
@@ -6466,7 +6473,7 @@ export function createGkHud(api) {
     const body = h("div", { class: "gkBody gkMaker" });
     if (ui.stage) {
       // U2b-2: op het kiesscherm is de wereld het voorbeeld (slepen = om je character heen draaien).
-      if (typeof api.stageShow === "function") api.stageShow({ classId: m.classId, model: m.model || null, look });
+      makerStageShow();
       body.append(h("p", { class: "gkMakerHint", text: "Sleep in het beeld om om je character heen te draaien; scroll of knijp om in te zoomen." }));
     } else {
       const url = makerPreview();
@@ -6488,7 +6495,7 @@ export function createGkHud(api) {
         [src ? h("img", { src, alt: "" }) : ico(value ? "person" : "cancel")]);
     };
     const swatch = function (key, color, on) {
-      return h("button", { type: "button", class: "gkSwatch" + (on ? " gkOn" : ""), "data-act": "makerSet", "data-key": key, "data-val": color,
+      return h("button", { type: "button", class: "gkLook gkLookColor" + (on ? " gkOn" : ""), "data-act": "makerSet", "data-key": key, "data-val": color,
         title: color ? color : "Eigen kleur", style: color ? "background:" + color : null }, color ? [] : [ico("cancel")]);
     };
     const models = Array.isArray(entry.models) ? entry.models : [];
@@ -6847,11 +6854,13 @@ export function createGkHud(api) {
   function onFieldInput(event) {
     const el = event.target;
     if (!el || !root.contains(el) || !el.dataset) return;
-    // U2b: lengte in het maakvenster. Tijdens slepen alleen het getal; bij loslaten bewaren (anders springt de schuif).
+    // U2b: lengte in het maakvenster. Tijdens slepen het getal en (kiesscherm) meteen het character; bij loslaten bewaren
+    // (eerder opnieuw tekenen laat de schuif springen).
     if (el.dataset.lookHeight && ui.maker) {
       const value = Math.round(num(el.value, 100));
       if (el.nextElementSibling) el.nextElementSibling.textContent = value + " %";
       if (event.type === "change") ui.maker.look.height = value;
+      else if (ui.stage) makerStageShow({ height: value });
       return;
     }
     if (el.dataset.marketField && ui.market) {

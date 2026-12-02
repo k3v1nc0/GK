@@ -648,6 +648,7 @@ export class Node03RuntimeService {
     try { catalogs = resolveCatalogs(this.mmoService.getPublishedWorldContext().world); } catch {}
     const items = catalogSection(catalogs, "items");
     const currencies = catalogSection(catalogs, "currencies");
+    const slots = catalogSection(catalogs, "equipmentSlots");
     return Object.values(catalogSection(catalogs, "playableCharacters"))
       .filter((character) => character?.classChoice === true)
       .sort((a, b) => safeNumber(a.sortOrder, 0) - safeNumber(b.sortOrder, 0))
@@ -656,9 +657,18 @@ export class Node03RuntimeService {
         const start = []
           .concat((character.startingItemGrants || []).map((grant) => grant.amount + "× " + (items[grant.itemRef]?.displayName || grant.itemRef)))
           .concat((character.startingCurrencyGrants || []).map((grant) => grant.amountMinor + " " + (currencies[grant.currencyRef]?.displayName || grant.currencyRef)));
+        // Kevin 2-12: wat een nieuw character meteen aan heeft (zoals ensureStarterEquipment: per vak het eerste start-item).
+        const usedSlots = new Set();
+        const startGearIds = [];
+        for (const grant of character.startingItemGrants || []) {
+          const slotId = safeString(items[grant.itemRef]?.equipmentSlotRef, "");
+          if (!slotId || !slots[slotId] || usedSlots.has(slotId)) continue;
+          usedSlots.add(slotId);
+          startGearIds.push(grant.itemRef);
+        }
         return { classId: character.id, displayName: character.displayName || character.id, description: character.description || "",
           healthMax: stats[HEALTH_STAT_ID] || 0, attackPower: stats[ATTACK_POWER_STAT_ID] || 0, armor: stats[ARMOR_STAT_ID] || 0,
-          healPower: stats[HEAL_POWER_STAT_ID] || 0, start, models: Array.isArray(character.modelAssetIds) ? character.modelAssetIds.slice() : [] };
+          healPower: stats[HEAL_POWER_STAT_ID] || 0, start, startGearIds, models: Array.isArray(character.modelAssetIds) ? character.modelAssetIds.slice() : [] };
       });
   }
 
@@ -683,15 +693,31 @@ export class Node03RuntimeService {
     const active = this.mmoService.activeProfileForUser(user.id);
     const levelOf = this.db.prepare("SELECT level FROM player_progression WHERE player_id = ? LIMIT 1");
     const look = this.characterLookOptions();
+    // Kevin 2-12: per character wat hij aan heeft (gearIds) en zijn echte stats (level + uitrusting), niet de startwaarden van de klasse.
+    let items = {};
+    try { items = catalogSection(resolveCatalogs(this.mmoService.getPublishedWorldContext().world), "items"); } catch {}
+    const gearOf = this.db.prepare("SELECT i.item_id FROM player_equipment e JOIN player_item_instances i ON i.id = e.item_instance_id WHERE e.player_id = ? ORDER BY e.slot_id");
+    const gearBonus = (ids) => ids.reduce((sum, id) => ({ attackPower: sum.attackPower + Math.max(0, safeInteger(items[id]?.attackPowerBonus, 0)),
+      armor: sum.armor + Math.max(0, safeInteger(items[id]?.armorBonus, 0)) }), { attackPower: 0, armor: 0 });
     return {
       ok: true,
       look,
       classes: classes.map((entry) => {
         const profile = this.profileForClass(user.id, entry.classId, classes);
-        if (!profile) return Object.assign({}, entry, { character: null });
+        if (!profile) {
+          const startBonus = gearBonus(entry.startGearIds);
+          return Object.assign({}, entry, { gearIds: entry.startGearIds, attackPower: entry.attackPower + startBonus.attackPower, armor: entry.armor + startBonus.armor, character: null });
+        }
         const model = entry.models.includes(profile.model_asset_id) ? profile.model_asset_id : (entry.models[0] || null);
-        return Object.assign({}, entry, { character: { profileId: profile.id, level: safeInteger(levelOf.get(profile.id)?.level, 1),
-          modelAssetId: model, active: profile.id === active?.id, look: normalizeLook(parseLookJson(profile.look_json), look) } });
+        const gearIds = gearOf.all(profile.id).map((row) => row.item_id);
+        const bonus = gearBonus(gearIds);
+        const stats = this.loadPlayerStats(profile.id).byId;
+        const stat = (statId, fallback) => (stats[statId] ? effectiveMaxStat(stats[statId], fallback) : fallback);
+        return Object.assign({}, entry, { gearIds,
+          healthMax: stat(HEALTH_STAT_ID, entry.healthMax), attackPower: stat(ATTACK_POWER_STAT_ID, entry.attackPower) + bonus.attackPower,
+          armor: stat(ARMOR_STAT_ID, entry.armor) + bonus.armor, healPower: stat(HEAL_POWER_STAT_ID, entry.healPower),
+          character: { profileId: profile.id, level: safeInteger(levelOf.get(profile.id)?.level, 1),
+            modelAssetId: model, active: profile.id === active?.id, look: normalizeLook(parseLookJson(profile.look_json), look) } });
       })
     };
   }

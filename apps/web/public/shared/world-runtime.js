@@ -15584,18 +15584,41 @@ function resolveChunkDebugCenter(policy) {
     camera.lookAt(stageLook);
   }
 
-  // U2b-2: alle modellen van de wereld alvast ophalen (laadbalk). Geeft een functie terug die { done, total } meldt.
-  function preloadWorldModels(worldData = world) {
-    const ids = [];
-    const seen = new Set();
+  // U2b-2: alle modellen van de wereld alvast ophalen (laadbalk). Geeft een functie terug die { done, total } meldt;
+  // elke aanroep zet de volgende in gang. Kevin 2-12 (4G): eerst je eigen character (en wat de wereld rond hem al laadt),
+  // daarna de rest, dichtstbijzijnde eerst en 3 tegelijk, zodat het beeld bij het character niet hoeft te wachten.
+  function preloadWorldModels(worldData = world, near = null) {
+    const assets = new Map();
     for (const asset of [...(worldData?.assets || []), ...extraRuntimeAssets.values()]) {
-      if (!asset?.id || !asset.sourcePath || asset.assetType !== "model" || seen.has(asset.id)) continue;
-      seen.add(asset.id);
-      if (ensureModelRecord(asset, worldData)) ids.push(asset.id);
+      if (asset?.id && asset.sourcePath && asset.assetType === "model" && !assets.has(asset.id)) assets.set(asset.id, asset);
     }
+    const distance = new Map();
+    const consider = function (id, at) {
+      if (!near || !id || !at || !assets.has(id)) return;
+      const d = Math.hypot(num(at.x, 0) - near.x, num(at.z, 0) - near.z);
+      if (!(distance.get(id) <= d)) distance.set(id, d);
+    };
+    for (const entity of Array.isArray(worldData?.entities) ? worldData.entities : []) consider(entity?.modelAssetId || entity?.sourceAssetId, entity?.transform?.position || entity);
+    for (const item of Array.isArray(worldData?.interactables) ? worldData.interactables : []) consider(item?.modelAssetId, item?.transform?.position || item);
+    const ids = Array.from(assets.keys());
+    const queue = ids.slice().sort(function (a, b) { return (distance.has(a) ? distance.get(a) : Infinity) - (distance.has(b) ? distance.get(b) : Infinity); });
+    const started = [];
+    const skipped = new Set();
+    const busy = function (id) { return modelCache.get(id)?.status === "loading"; };
+    const startedAt = performance.now();
     return function progress() {
+      const own = worldData?.player?.modelAssetId || null;
+      if (!own || !assets.has(own) || (modelCache.has(own) && !busy(own)) || performance.now() - startedAt > 8000) {
+        let loading = started.filter(busy).length;
+        while (loading < 3 && queue.length) {
+          const id = queue.shift();
+          started.push(id);
+          if (!ensureModelRecord(assets.get(id), worldData)) skipped.add(id);
+          else if (busy(id)) loading += 1;
+        }
+      }
       let done = 0;
-      for (const id of ids) if (modelCache.get(id)?.status !== "loading") done += 1;
+      for (const id of ids) if (skipped.has(id) || (modelCache.has(id) && !busy(id))) done += 1;
       return { done, total: ids.length };
     };
   }
