@@ -11160,7 +11160,7 @@ function resolveChunkDebugCenter(policy) {
         continue;
       }
       const asset = assetById(world, entry.assetId);
-      const record = asset?.sourcePath ? ensureModelRecord(asset, world) : null;
+      const record = asset?.sourcePath ? ensureModelRecord(asset, world, clone) : null;
       if (!record) continue;
       const hang = function (gltf) {
         if (!applied.alive || !gltf?.scene) return;
@@ -16764,60 +16764,83 @@ function resolveChunkDebugCenter(policy) {
     };
   }
 
-  function ensureModelRecord(asset, worldData) {
+  // Kevin 9-12 (Slow 4G): niet meer alle modellen tegelijk ophalen (dan deelt alles de lijn en komt je eigen character
+  // pas na een minuut, en de websocket krijgt geen ruimte: ping 30000, aanval doet niets). Nu een rij: eerst je eigen
+  // character en wat hij draagt (alleen), dan wat het dichtst bij je staat, dan de rest (zonder plek, zoals buit).
+  // Hooguit 2 tegelijk in de game. De volgorde wordt pas gekozen als er een plekje vrij is (je kunt intussen gelopen zijn).
+  const modelQueue = { waiting: [], running: 0, mineRunning: 0 };
+  const queuePoint = new THREE.Vector3();
+  function modelQueueMax() {
+    return mode === "game" ? 2 : 4;
+  }
+  function isMine(object) {
+    for (let node = object, depth = 0; node && depth < 4; node = node.parent, depth += 1) if (node === player.root) return true;
+    return false;
+  }
+  // where = een Object3D (de plek waar het model komt), een punt {x, z} of een lijst punten.
+  function noteModelWanted(record, where) {
+    if (!record || record.status !== "loading" || !where || !record.wanted) return;
+    const list = Array.isArray(where) ? where : [where];
+    for (const item of list) {
+      if (record.wanted.length >= 32) break;
+      if (item) record.wanted.push(item);
+    }
+  }
+  function modelPriority(record) {
+    const center = player.root ? player.root.position : camTarget;
+    let best = Infinity;
+    for (const item of record.wanted || []) {
+      if (item.isObject3D) {
+        if (item.userData?.runtimeAlive === false) continue;
+        if (isMine(item)) return -1;
+        item.updateWorldMatrix(true, false);
+        queuePoint.setFromMatrixPosition(item.matrixWorld);
+      } else queuePoint.set(num(item.x, 0), 0, num(item.z, 0));
+      const d = Math.hypot(queuePoint.x - center.x, queuePoint.z - center.z);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+  function pumpModelQueue() {
+    while (modelQueue.waiting.length && modelQueue.running < modelQueueMax() && !modelQueue.mineRunning) {
+      let pick = 0;
+      let best = Infinity;
+      for (let i = 0; i < modelQueue.waiting.length; i += 1) {
+        const priority = modelPriority(modelQueue.waiting[i].record);
+        if (priority < best) { best = priority; pick = i; }
+      }
+      const job = modelQueue.waiting.splice(pick, 1)[0];
+      job.mine = best < 0;
+      // Je eigen character gaat alleen, met de hele lijn voor zich.
+      if (job.mine && modelQueue.running > 0) { modelQueue.waiting.unshift(job); break; }
+      modelQueue.running += 1;
+      if (job.mine) modelQueue.mineRunning += 1;
+      job.start();
+    }
+  }
+  function finishModelJob(job) {
+    if (job.finished) return;
+    job.finished = true;
+    modelQueue.running = Math.max(0, modelQueue.running - 1);
+    if (job.mine) modelQueue.mineRunning = Math.max(0, modelQueue.mineRunning - 1);
+    job.record.wanted = null;
+    pumpModelQueue();
+  }
+
+  function ensureModelRecord(asset, worldData, where = null) {
     if (!asset?.sourcePath) return null;
     let record = modelCache.get(asset.id);
     // Kevin 1-12: een vervangen asset (zelfde id, nieuw bestand) laadt opnieuw zodra de wereld opnieuw opbouwt.
-    if (record && (!asset.sha256 || record.sha === asset.sha256)) return record;
-    record = { status: "loading", gltf: null, waiters: [], sha: asset.sha256 || null };
-    modelCache.set(asset.id, record);
-    const startedAt = performance.now();
-    const download = trackDownload();
-    if (debugWarningsVisibleInCurrentMode()) {
-      console.info("[timing] GLTFLoader load start asset=" + asset.id + " path=" + asset.sourcePath);
+    if (record && (!asset.sha256 || record.sha === asset.sha256)) {
+      noteModelWanted(record, where);
+      return record;
     }
-    try {
-      loader.load(asset.sourcePath, function (gltf) {
-        endDownload(download);
-        record.status = "ready";
-        record.gltf = gltf;
-        record.gltf.animations = normalizeAnimations(gltf.animations);
-        tuneMetalIn(gltf.scene);
-        if (debugWarningsVisibleInCurrentMode()) {
-          console.info("[timing] GLTFLoader load end asset=" + asset.id + " " + timingMs(startedAt) + "ms");
-        }
-        if (typeof onModelLoadTiming === "function") {
-          onModelLoadTiming({
-            assetId: asset.id,
-            assetName: asset.name,
-            sourcePath: asset.sourcePath,
-            durationMs: Number(timingMs(startedAt)),
-            ok: true
-          });
-        }
-        for (const waiter of record.waiters.splice(0)) waiter(gltf);
-      }, function (event) {
-        download.loaded = num(event?.loaded, 0);
-        if (event?.lengthComputable && event.total > 0) download.total = event.total;
-      }, function () {
-        endDownload(download);
-        record.status = "error";
-        loadErrors.push("Model: " + asset.name);
-        renderHud();
-        if (debugWarningsVisibleInCurrentMode()) {
-          console.info("[timing] GLTFLoader load end asset=" + asset.id + " " + timingMs(startedAt) + "ms error");
-        }
-        if (typeof onModelLoadTiming === "function") {
-          onModelLoadTiming({
-            assetId: asset.id,
-            assetName: asset.name,
-            sourcePath: asset.sourcePath,
-            durationMs: Number(timingMs(startedAt)),
-            ok: false
-          });
-        }
-      });
-    } catch (error) {
+    record = { status: "loading", gltf: null, waiters: [], sha: asset.sha256 || null, wanted: [] };
+    modelCache.set(asset.id, record);
+    noteModelWanted(record, where);
+    const download = trackDownload();
+    const job = { record: record, finished: false, mine: false, start: null };
+    const failed = function (startedAt) {
       endDownload(download);
       record.status = "error";
       loadErrors.push("Model: " + asset.name);
@@ -16834,7 +16857,51 @@ function resolveChunkDebugCenter(policy) {
           ok: false
         });
       }
-      throw error;
+      finishModelJob(job);
+    };
+    job.start = function () {
+      const startedAt = performance.now();
+      if (debugWarningsVisibleInCurrentMode()) {
+        console.info("[timing] GLTFLoader load start asset=" + asset.id + " path=" + asset.sourcePath);
+      }
+      try {
+        loader.load(asset.sourcePath, function (gltf) {
+          endDownload(download);
+          record.status = "ready";
+          record.gltf = gltf;
+          record.gltf.animations = normalizeAnimations(gltf.animations);
+          tuneMetalIn(gltf.scene);
+          if (debugWarningsVisibleInCurrentMode()) {
+            console.info("[timing] GLTFLoader load end asset=" + asset.id + " " + timingMs(startedAt) + "ms");
+          }
+          if (typeof onModelLoadTiming === "function") {
+            onModelLoadTiming({
+              assetId: asset.id,
+              assetName: asset.name,
+              sourcePath: asset.sourcePath,
+              durationMs: Number(timingMs(startedAt)),
+              ok: true
+            });
+          }
+          // Eerst het volgende model in gang zetten, dan pas dit model in de wereld zetten.
+          finishModelJob(job);
+          for (const waiter of record.waiters.splice(0)) waiter(gltf);
+        }, function (event) {
+          download.loaded = num(event?.loaded, 0);
+          if (event?.lengthComputable && event.total > 0) download.total = event.total;
+        }, function () {
+          failed(startedAt);
+        });
+      } catch (error) {
+        failed(startedAt);
+        console.warn("[models] laden mislukt: " + asset.id, error);
+      }
+    };
+    modelQueue.waiting.push(job);
+    // Pas na deze beurt kiezen: dan heeft alles wat nu tegelijk gevraagd wordt (hele vak) zijn plek doorgegeven.
+    if (!modelQueue.pumpQueued) {
+      modelQueue.pumpQueued = true;
+      Promise.resolve().then(function () { modelQueue.pumpQueued = false; pumpModelQueue(); });
     }
     return record;
   }
@@ -17050,7 +17117,7 @@ function resolveChunkDebugCenter(policy) {
   function loadModelInto(root, assetId, worldData, onReady, options = {}) {
     const asset = assetById(worldData, assetId);
     if (!asset?.sourcePath) return;
-    const record = ensureModelRecord(asset, worldData);
+    const record = ensureModelRecord(asset, worldData, root);
     if (!record) return;
     const generation = worldBuildGeneration;
     const attach = function (gltf) {
@@ -17189,7 +17256,7 @@ function resolveChunkDebugCenter(policy) {
     }
     const asset = assetById(worldData, assetId);
     if (!asset?.sourcePath || !Array.isArray(instances) || !instances.length) return;
-    const record = ensureModelRecord(asset, worldData);
+    const record = ensureModelRecord(asset, worldData, instances.slice(0, 16).map(function (instance) { return instance?.transform?.position || null; }));
     if (!record) return;
     const generation = worldBuildGeneration;
     const chunkPolicy = options.chunkPolicy || resolveChunkPolicy(worldData, mode);
@@ -19487,7 +19554,7 @@ function resolveChunkDebugCenter(policy) {
   function addStaticPropBatch(worldData, assetId, descriptors, options = {}) {
     const asset = assetById(worldData, assetId);
     if (!asset?.sourcePath || !Array.isArray(descriptors) || descriptors.length < 2) return false;
-    const record = ensureModelRecord(asset, worldData);
+    const record = ensureModelRecord(asset, worldData, descriptors.slice(0, 16).map(function (descriptor) { return descriptor?.transform?.position || null; }));
     if (!record) return false;
     const chunkPolicy = resolveChunkPolicy(worldData, mode);
     const chunkGroups = groupEntriesByChunkKey(descriptors, chunkPolicy, function (descriptor) {

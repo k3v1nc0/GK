@@ -3,6 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 import { WebSocketServer } from "ws";
 import { JOIN_TICKET_PATH, WS_PATH } from "../../apps/web/public/shared/protocol-v1.js";
 import { loadEnvFile } from "./env.js";
@@ -149,9 +150,25 @@ const mimeTypes = {
   ".wav": "audio/wav"
 };
 
+// Kevin 9-12 (Slow 4G): code en JSON ingepakt (gzip) versturen; scripts worden zo ~4x kleiner (world-runtime.js 1,1 MB -> 260 KB).
+// Modellen en plaatjes niet: die zijn al ingepakt (scheelt maar ~15 %) en het laadbalkje rekent met de echte grootte.
+const GZIP_EXTENSIONS = new Set([".js", ".mjs", ".css", ".html", ".json", ".svg", ".txt", ".md"]);
+const gzipCache = new Map();
+function wantsGzip(req) {
+  return /\bgzip\b/i.test(String(req?.headers?.["accept-encoding"] || ""));
+}
+
 function sendJson(res, status, data, headers) {
-  res.writeHead(status, Object.assign({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, headers || {}));
-  res.end(JSON.stringify(data));
+  const body = JSON.stringify(data);
+  const base = Object.assign({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, headers || {});
+  if (body && body.length > 1400 && wantsGzip(res.req)) {
+    const packed = zlib.gzipSync(body, { level: 5 });
+    res.writeHead(status, Object.assign(base, { "Content-Encoding": "gzip", Vary: "Accept-Encoding", "Content-Length": packed.length }));
+    res.end(packed);
+    return;
+  }
+  res.writeHead(status, base);
+  res.end(body);
 }
 
 function sendText(res, status, text) {
@@ -354,10 +371,35 @@ function serveFile(res, filePath, cache, req = null) {
     ETag: etag,
     "Last-Modified": stat.mtime.toUTCString()
   };
+  const gzip = GZIP_EXTENSIONS.has(ext) && stat.size > 1400;
+  if (gzip) headers.Vary = "Accept-Encoding";
   const ifNoneMatch = String(req?.headers?.["if-none-match"] || "");
   if (ifNoneMatch && ifNoneMatch.split(",").map(function (value) { return value.trim(); }).includes(etag)) {
     res.writeHead(304, headers);
     return res.end();
+  }
+  if (gzip && wantsGzip(req)) {
+    // 1x inpakken per versie van het bestand (etag), daarna uit het geheugen. Async, zodat de game-tick niet hapert.
+    const cached = gzipCache.get(filePath);
+    let packed = cached && cached.etag === etag ? cached.packed : null;
+    if (!packed) {
+      packed = new Promise(function (resolve, reject) {
+        fs.readFile(filePath, function (readError, raw) {
+          if (readError) return reject(readError);
+          zlib.gzip(raw, { level: 6 }, function (zipError, out) { if (zipError) reject(zipError); else resolve(out); });
+        });
+      });
+      gzipCache.set(filePath, { etag, packed });
+      packed.catch(function () { gzipCache.delete(filePath); });
+    }
+    packed.then(function (out) {
+      res.writeHead(200, Object.assign({ "Content-Encoding": "gzip", "Content-Length": out.length }, headers));
+      res.end(out);
+    }, function () {
+      if (!res.headersSent) sendText(res, 500, "Bestand kon niet worden gelezen.");
+      else res.destroy();
+    });
+    return;
   }
   const stream = fs.createReadStream(filePath);
   stream.once("error", function () {
