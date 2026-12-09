@@ -103,6 +103,10 @@ export const CAMERA_FIELDS = {
       "150-300 m; voor mobiel en een oude laptop 60-120 m.", "De game hapert als je naar de horizon kijkt → korter. Je ziet de rand van de wereld → korter (mist verbergt hem)."), { range: [0, 500] }),
   cameraTpObjectDistance: num("Objecten laden tot", "🌲", 56, 0, 500, 2, "m", TP_GROUP,
     help("Tot hoe ver om je heen bomen, huizen en andere modellen geladen worden (in vakken van 14 m, minstens het vak om je heen). Wat verder staat is in de game helemaal weg: ook huizen, muren, lampen, NPC's, andere spelers, hun namen en hun aanvallen. 0 = alleen jij. Verder = mooier, maar zwaarder.", "40-70 m op een oude laptop.", "Bomen en huizen floepen vlak voor je in beeld → verder. De game hapert → dichterbij."), { range: [0, 500] }),
+  // Kevin 9-12: wanneer een model echt van de server wordt gehaald (los van wat je ziet), zodat een grote wereld niet bij de start binnenkomt.
+  cameraTpDownloadDistance: num("Downloaden tot", "⬇️", 0, 0, 500, 2, "m", TP_GROUP,
+    help("Pas als een huis, boom, NPC of vijand zo dichtbij komt, wordt zijn model gedownload. Wat verder staat wacht tot je erheen loopt (je ziet dan het laadbalkje). 0 = vanzelf: Objecten laden tot + 20 m, net op tijd voordat het in beeld komt. Lager dan Objecten laden tot = je ziet het pas als het binnen is (handig om te testen).",
+      "0 (vanzelf). Om te testen even 10-20 m.", "Huizen floepen laat in beeld → 0 of hoger. Het begin laadt lang → lager (of Objecten laden tot lager)."), { range: [0, 500] }),
 
   // Mobiel: joystick en slepen (alleen in third-person op een telefoon of tablet).
   cameraTouchStickSide: { type: "select", required: false, options: ["left", "right"], optionIcons: { left: "⬅️", right: "➡️" },

@@ -10499,7 +10499,7 @@ function resolveChunkDebugCenter(policy) {
   // het per speler nog korter maken (de kleinste telt). Om de 300 ms. Zo'n ding krijgt een eigen .visible die altijd
   // false zegt: wat de rest van de code erin zet (rondlopende NPC, dood, AOI) bewaren we en komt terug als het weer
   // dichtbij is. Zo zijn ook stukken die later bijkomen (model klaar, flits bij een klap) meteen weg.
-  const farCull = { base: 0, checkedAt: -Infinity, lastRange: -1 };
+  const farCull = { base: 0, download: 0, checkedAt: -Infinity, lastRange: -1 };
   const farBox = new THREE.Box3();
   const farBoxPart = new THREE.Box3();
   function farRange() {
@@ -10562,6 +10562,8 @@ function resolveChunkDebugCenter(policy) {
     if (time - farCull.checkedAt < 300 && range === farCull.lastRange) return;
     farCull.checkedAt = time;
     farCull.lastRange = range;
+    // Kevin 9-12: modellen die nog wachten (te ver weg) opnieuw bekijken; je bent misschien dichterbij gelopen.
+    pumpWaitingModels();
     const center = player.root ? player.root.position : camTarget;
     let changed = false;
     for (const root of content.children) {
@@ -15315,6 +15317,8 @@ function resolveChunkDebugCenter(policy) {
     // Kevin 2-12: verder dan "Objecten laden tot" is alles weg (updateFarCull); 0 telt als 1 m (alleen jij).
     const objectDistance = Number(cam?.thirdPerson?.objectDistance);
     farCull.base = Number.isFinite(objectDistance) ? Math.max(1, objectDistance) : 0;
+    // Kevin 9-12: Downloaden tot (Project). 0 = vanzelf (Objecten laden tot + 20 m).
+    farCull.download = Math.max(0, num(cam?.thirdPerson?.downloadDistance, 0));
     // Kevin 2-12: Project > Spelers volledig (0 = iedereen helemaal); Spelbeeld in de game gaat voor.
     impostors.base = Math.max(0, Math.round(num(cam?.fullPlayers, 0)));
     gearMerge.checkedAt = -Infinity;
@@ -15589,10 +15593,10 @@ function resolveChunkDebugCenter(policy) {
   // U2b-2: de modellen alvast ophalen (laadbalk). Geeft een functie terug die { done, total } meldt;
   // elke aanroep zet de volgende in gang. Kevin 2-12 (4G): eerst je eigen character (en wat de wereld rond hem al laadt),
   // daarna de rest, dichtstbijzijnde eerst en 3 tegelijk, zodat het beeld bij het character niet hoeft te wachten.
-  // Kevin 9-12: met een plek (near) alleen wat binnen "Objecten laden tot" staat (+1 vak van 14 m) en je eigen
-  // character; de rest komt pas als je in de buurt komt (laadbalkje in de game).
+  // Kevin 9-12: met een plek (near) alleen wat binnen "Downloaden tot" staat en je eigen character; de rest komt
+  // pas als je in de buurt komt (laadbalkje in de game).
   function preloadWorldModels(worldData = world, near = null) {
-    const range = near ? farRange() : 0;
+    const range = near ? downloadRange() : 0;
     const assets = new Map();
     for (const asset of [...(worldData?.assets || []), ...extraRuntimeAssets.values()]) {
       if (asset?.id && asset.sourcePath && asset.assetType === "model" && !assets.has(asset.id)) assets.set(asset.id, asset);
@@ -15607,7 +15611,7 @@ function resolveChunkDebugCenter(policy) {
     for (const item of Array.isArray(worldData?.interactables) ? worldData.interactables : []) consider(item?.modelAssetId, item?.transform?.position || item);
     const ownModel = worldData?.player?.modelAssetId || null;
     const ids = Array.from(assets.keys()).filter(function (id) {
-      return !(range > 0) || id === ownModel || distance.get(id) <= range + 14;
+      return !(range > 0) || id === ownModel || distance.get(id) <= range;
     });
     const queue = ids.slice().sort(function (a, b) { return (distance.has(a) ? distance.get(a) : Infinity) - (distance.has(b) ? distance.get(b) : Infinity); });
     const started = [];
@@ -16788,8 +16792,18 @@ function resolveChunkDebugCenter(policy) {
       if (item) record.wanted.push(item);
     }
   }
+  // Kevin 9-12: pas downloaden als het model binnen "Downloaden tot" komt (Project; 0 = Objecten laden tot + 20 m).
+  // Een huis ver weg wacht dus tot je erheen loopt. Zonder plek (bijv. een portret): wel, maar als laatste.
+  const NO_PLACE = 1e9;
+  function downloadRange() {
+    if (mode !== "game") return 0;
+    if (farCull.download > 0) return farCull.download;
+    const objects = farRange();
+    return objects > 0 ? objects + 20 : 0;
+  }
   function modelPriority(record) {
     const center = player.root ? player.root.position : camTarget;
+    if (!record.wanted || !record.wanted.length) return NO_PLACE;
     let best = Infinity;
     for (const item of record.wanted || []) {
       if (item.isObject3D) {
@@ -16804,13 +16818,20 @@ function resolveChunkDebugCenter(policy) {
     return best;
   }
   function pumpModelQueue() {
+    const range = downloadRange();
     while (modelQueue.waiting.length && modelQueue.running < modelQueueMax() && !modelQueue.mineRunning) {
-      let pick = 0;
+      let pick = -1;
       let best = Infinity;
       for (let i = 0; i < modelQueue.waiting.length; i += 1) {
-        const priority = modelPriority(modelQueue.waiting[i].record);
-        if (priority < best) { best = priority; pick = i; }
+        const job = modelQueue.waiting[i];
+        const priority = modelPriority(job.record);
+        const eligible = priority < 0 || priority === NO_PLACE || !(range > 0) || priority <= range;
+        if (!eligible) continue;
+        // Komt zo binnen: telt mee in het laadbalkje (wat ver weg wacht niet).
+        if (!job.download) job.download = trackDownload();
+        if (priority < best || pick < 0) { best = priority; pick = i; }
       }
+      if (pick < 0) break;
       const job = modelQueue.waiting.splice(pick, 1)[0];
       job.mine = best < 0;
       // Je eigen character gaat alleen, met de hele lijn voor zich.
@@ -16819,6 +16840,9 @@ function resolveChunkDebugCenter(policy) {
       if (job.mine) modelQueue.mineRunning += 1;
       job.start();
     }
+  }
+  function pumpWaitingModels() {
+    if (modelQueue.waiting.length) pumpModelQueue();
   }
   function finishModelJob(job) {
     if (job.finished) return;
@@ -16840,10 +16864,9 @@ function resolveChunkDebugCenter(policy) {
     record = { status: "loading", gltf: null, waiters: [], sha: asset.sha256 || null, wanted: [] };
     modelCache.set(asset.id, record);
     noteModelWanted(record, where);
-    const download = trackDownload();
-    const job = { record: record, finished: false, mine: false, start: null };
+    const job = { record: record, finished: false, mine: false, start: null, download: null };
     const failed = function (startedAt) {
-      endDownload(download);
+      if (job.download) endDownload(job.download);
       record.status = "error";
       loadErrors.push("Model: " + asset.name);
       renderHud();
@@ -16863,6 +16886,7 @@ function resolveChunkDebugCenter(policy) {
     };
     job.start = function () {
       const startedAt = performance.now();
+      const download = job.download || (job.download = trackDownload());
       if (debugWarningsVisibleInCurrentMode()) {
         console.info("[timing] GLTFLoader load start asset=" + asset.id + " path=" + asset.sourcePath);
       }
