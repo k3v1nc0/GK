@@ -31,7 +31,7 @@ import {
 } from "./movement-kernel.js";
 import { terrainHeightAt } from "./terrain.js";
 import { minimapTileSignatures } from "./minimap-tile-sigs.js?v=20261124-bake1";
-import { createPlayerPathClient } from "./player-path-client.js?v=20261123-deur1";
+import { createPlayerPathClient } from "./player-path-client.js?v=20261209-pad1";
 import { createTerrainLayer, seedTerrainChunk, seedTerrainPaint } from "./terrain-render.js?v=20261202-blok";
 import { createWaterLayer } from "./water-render.js?v=20261030-terrein6";
 import { createSkyLayer } from "./sky-render.js?v=20261120-sky2";

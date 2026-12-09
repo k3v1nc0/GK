@@ -165,12 +165,17 @@ test("routewerker hergebruikt wereldgegevens en annuleert oude klikken", async (
   assert.equal(workers[0].messages[1].context, undefined, "wereld slechts eenmaal kopiëren");
   const third = client.findPath(start, goal, context);
   assert.equal((await second).reason, "cancelled");
-  assert.equal(workers[0].terminated, true);
+  // Kevin 9-12: de werker blijft leven (geen nieuwe werker die alles opnieuw moet ophalen); de nieuwe vraag wacht.
+  assert.equal(workers[0].terminated, false);
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].messages.length, 2, "derde vraag wacht tot de werker vrij is");
   workers[0].reply({ ok: true, points: [{ x: 999, z: 999 }] });
-  workers[1].reply({ ok: true, points: [goal] });
+  assert.equal(workers[0].messages.length, 3, "daarna gaat de nieuwste vraag naar dezelfde werker");
+  assert.equal(workers[0].messages[2].context, undefined, "wereld niet opnieuw kopiëren");
+  workers[0].reply({ ok: true, points: [goal] });
   assert.deepEqual((await third).points, [goal], "oud antwoord verandert de nieuwe route niet");
   client.destroy();
-  assert.equal(workers[1].terminated, true);
+  assert.equal(workers[0].terminated, true);
 });
 
 test("Kevin 23-11: model met mesh-grens (kasteel) is geen grote cirkel voor de padzoeker", () => {

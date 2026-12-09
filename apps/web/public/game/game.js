@@ -1,7 +1,7 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261209-laad2";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261209-laad3";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261202-u2b";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261202-u2b";
-import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
+import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
 import { shouldApplyServerPosition as shouldApplyServerRevision } from "../shared/revision-guard.js?v=20260708-mmo02-fix3";
 import { JOIN_TICKET_PATH, PROTOCOL_NAME, PROTOCOL_VERSION, WS_PATH } from "../shared/protocol-v1.js?v=20261025-f2-client1";
@@ -7446,6 +7446,7 @@ function maybeRunPendingNode03TargetAction(reason = "range") {
   const wasMoving = hasMovementInput();
   suspendPointerMovementForInteraction();
   state.node03.keyboardPausedForAction = true;
+  state.node03.keyboardPausedAt = performance.now();
   if (wasMoving) {
     // Binnen bereik op het scherm betekent nog niet binnen bereik op de server (die loopt iets achter).
     // Stuur daarom de huidige plek als laatste doel; de stop volgt pas als vangnet.
@@ -12649,7 +12650,18 @@ function resumePointerMovementAfterInteraction() {
 }
 
 function interactionOwnsMovement() {
-  return state.node03.keyboardPausedForAction || (state.pointer.active && state.pointer.interactionRoute === true);
+  // Kevin 9-12: de korte pauze rond een actie (klap, oppakken) duurt hooguit 2 s, ook als het antwoord van de server uitblijft.
+  const paused = state.node03.keyboardPausedForAction && performance.now() - num(state.node03.keyboardPausedAt, 0) < 2000;
+  return paused || (state.pointer.active && state.pointer.interactionRoute === true);
+}
+
+function cancelInteractionRouteForKeys() {
+  const auto = state.node03.autoAttack;
+  auto.chase = false;
+  auto.following = false;
+  clearNode03PendingTargetAction();
+  state.node03.suspendedPointerMovement = null;
+  clearPointerTarget(false);
 }
 
 function hasKeyboardMovementInput() {
@@ -14541,6 +14553,11 @@ function bindKeyboardControls() {
     if (!movementKey) return;
     event.preventDefault();
     if (!isMmoGameplayReady()) return;
+    // Kevin 9-12: lopen naar een vijand of NPC (klik of toets 1) liep vast als de route niet aankwam (trage lijn):
+    // dan deed WASD niets meer. Nu wint WASD altijd van zo'n looproute; de auto-aanval houdt zijn doel.
+    if (interactionOwnsMovement() && !state.node03.keyboardPausedForAction && state.pointer.active && state.pointer.interactionRoute === true) {
+      cancelInteractionRouteForKeys();
+    }
     if (interactionOwnsMovement()) {
       if (event.code === "KeyW" || event.code === "ArrowUp") setInput("move_forward", true);
       if (event.code === "KeyS" || event.code === "ArrowDown") setInput("move_back", true);
@@ -14758,6 +14775,9 @@ function handleGamePointerMove(event) {
 }
 
 function releaseGamePointer(event) {
+  // Kevin 9-12: muisknop los = camera draaien altijd klaar. Dit stond onder de vroege stops hieronder; tijdens het lopen
+  // naar een vijand (toets 1) bleef de camera dan aan de muis hangen alsof de rechtermuisknop nog ingedrukt was.
+  if (event && endCameraGesture(event)) return;
   const suspended = state.node03.suspendedPointerMovement;
   if (suspended?.held && (!event || event.pointerId === suspended.pointerId)) {
     state.node03.suspendedPointerMovement = null;
