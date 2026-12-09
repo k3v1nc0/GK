@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { CommandService } from "./authoring/command-service.js";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -184,6 +185,18 @@ export class AssetService {
 
   list() {
     return this.db.prepare("SELECT * FROM asset_library ORDER BY created_at DESC").all().map(toAsset);
+  }
+
+  usageSummary(graphRepository, liveWorld = undefined, liveBuild = null) {
+    // The running game uses the canonical build, not published_world_state.
+    const published = collectReferencedAssetIds(liveWorld === undefined ? graphRepository.getPublishedWorld() : liveWorld);
+    collectPlacedActorAssetIds(liveBuild, published);
+    const documents = this.documents ? this.documents.activeDocuments().filter((doc) => !doc.archived) : [];
+    const draft = new Set();
+    for (const doc of documents) collectReferencedAssetIds(doc.body, draft, CANONICAL_KINDS[doc.kind]?.fields);
+    if (!this.documents) collectReferencedAssetIds(graphRepository.getGraph(), draft);
+    return Object.fromEntries(this.list().map((asset) => [asset.id,
+      published.has(asset.id) ? "published" : draft.has(asset.id) ? "draft" : "unused"]));
   }
 
   get(id) {
@@ -1038,12 +1051,7 @@ export class AssetService {
     return this.list();
   }
 
-  replaceAssetReferences(oldAssetId, newAssetId, graphRepository) {
-    if (this.documents) {
-      const error = new Error("Open een kaart uit de gebruikslijst om daar de asset te wijzigen.");
-      error.status = 409;
-      throw error;
-    }
+  replaceAssetReferences(oldAssetId, newAssetId, graphRepository, actor = null) {
     const sourceAssetId = String(oldAssetId || "").trim();
     const replacementAssetId = String(newAssetId || "").trim();
     if (!sourceAssetId) {
@@ -1072,6 +1080,39 @@ export class AssetService {
       const error = new Error("Vervangen door dezelfde asset is niet toegestaan.");
       error.status = 400;
       throw error;
+    }
+    if (this.documents) {
+      if (oldAsset.assetType !== replacementAsset.assetType) {
+        const error = new Error("Kies een vervangende asset van hetzelfde type.");
+        error.status = 400;
+        throw error;
+      }
+      const commands = new CommandService(this.db, { documents: this.documents });
+      this.db.exec("BEGIN IMMEDIATE");
+      let usage;
+      try {
+        const documents = this.documents.activeDocuments();
+        usage = collectDocumentAssetUsage(documents, sourceAssetId);
+        for (const doc of documents) {
+          const entries = usage.filter((entry) => entry.docKey === doc.docKey);
+          if (!entries.length) continue;
+          const body = structuredClone(doc.body);
+          for (const entry of entries) {
+            const path = entry.fieldKey.split(".");
+            const key = path.pop();
+            const parent = path.reduce((value, part) => value[part], body);
+            parent[key] = Array.isArray(parent[key])
+              ? parent[key].map((id) => id === sourceAssetId ? replacementAssetId : id)
+              : replacementAssetId;
+          }
+          commands.apply({ command: "update", docKey: doc.docKey, expectedRevision: doc.revision, body }, actor, now());
+        }
+        this.db.exec("COMMIT");
+      } catch (error) {
+        this.db.exec("ROLLBACK");
+        throw error;
+      }
+      return { replaced: usage, assets: this.list(), documentsUpdated: true };
     }
     const graph = graphRepository && typeof graphRepository.getGraph === "function" ? graphRepository.getGraph() : null;
     if (!graph) {
@@ -1562,4 +1603,37 @@ function isJpeg(data) {
 
 function isWebp(data) {
   return data.length > 12 && data.slice(0, 4).toString("utf8") === "RIFF" && data.slice(8, 12).toString("utf8") === "WEBP";
+}
+
+// Read references once for the whole library, including nested asset lists and
+// the asset manifests of the published world and its zone packages.
+export function collectReferencedAssetIds(value, ids = new Set(), fields = {}) {
+  if (!value || typeof value !== "object") return ids;
+  for (const [key, child] of Object.entries(value)) {
+    if (/assetIds?$/i.test(key) || ["asset", "assetList"].includes(fields[key]?.type)) {
+      for (const id of Array.isArray(child) ? child : [child]) {
+        if (typeof id === "string" && id) ids.add(id);
+      }
+    } else if (key === "assets" && Array.isArray(child)) {
+      for (const asset of child) if (asset?.id) ids.add(asset.id);
+    }
+    if (child && typeof child === "object") collectReferencedAssetIds(child, ids, fields);
+  }
+  return ids;
+}
+
+// Enemy/resource models are rendered by the actor service, outside world.assets.
+// Only follow definitions that have a spawn (including quest-triggered enemies).
+export function collectPlacedActorAssetIds(build, ids = new Set()) {
+  const actors = build?.actors;
+  if (!actors) return ids;
+  for (const spawn of actors.spawns || []) collectReferencedAssetIds(actors.archetypes?.[spawn.actorId], ids);
+  for (const spawn of actors.resourceSpawns || []) collectReferencedAssetIds(actors.resources?.[spawn.resourceId], ids);
+  function visit(value) {
+    if (!value || typeof value !== "object") return;
+    if (value.actorId || value.actorRef) collectReferencedAssetIds(actors.archetypes?.[value.actorId || value.actorRef], ids);
+    for (const child of Object.values(value)) if (child && typeof child === "object") visit(child);
+  }
+  visit(build.game?.quests);
+  return ids;
 }

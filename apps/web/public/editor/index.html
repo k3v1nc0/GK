@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>GK Game Editor</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <link rel="stylesheet" href="./styles.css?v=20261208-assets-list1">
+    <link rel="stylesheet" href="./styles.css?v=20261209-assets-dropdown1">
     <link rel="stylesheet" href="./werkbank-docs.css?v=20261202-u2b3">
     <link rel="stylesheet" href="./mini-asset-picker.css?v=20261028-picker1">
     <script type="importmap">
@@ -241,7 +241,13 @@
           <button type="button" id="assetControlsToggle" class="assetControlsToggle" title="Sorteren &amp; weergave" aria-label="Sorteren &amp; weergave" aria-expanded="false">&#9881;</button>
         </div>
         <div id="assetControls" class="assetControls" hidden>
-          <select id="assetSort">
+          <select id="assetUsageFilter" aria-label="Filter op gebruik">
+            <option value="all">Alle gebruik</option>
+            <option value="published">In game (groen)</option>
+            <option value="draft">Kaart / concept (oranje)</option>
+            <option value="unused">Ongebruikt (grijs)</option>
+          </select>
+          <select id="assetSort" aria-label="Sorteer assets">
             <option value="date">Toegevoegd</option>
             <option value="updated">Gewijzigd</option>
             <option value="size">Grootte</option>
@@ -293,6 +299,6 @@
       <div id="allLayoutRoot" class="allLayoutRoot"></div>
       <div id="allLayoutOverflow" hidden></div>
     </main>
-    <script type="module" src="./editor.js?v=20261209-laad3"></script>
+    <script type="module" src="./editor.js?v=20261209-assets-dropdown1"></script>
   </body>
 </html>

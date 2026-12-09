@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -4782,6 +4783,7 @@ export function createGkWorldRuntime(canvas, options = {}) {
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
   const dracoLoader = new DRACOLoader();
   dracoLoader.setDecoderPath("/vendor/three/examples/jsm/libs/draco/gltf/");
   // De lokale Three.js-installatie bevat de JS-decoder, maar geen WASM-bestand.

@@ -1,6 +1,6 @@
-import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261209-laad3";
+import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261209-meshopt1";
 import { edgeBetweenPoints, editClosedEdges } from "./walkable-edge-tools.js?v=20261031-randen1";
-import { createTerrainEditor } from "./terrain-editor.js?v=20261124-zoek1";
+import { createTerrainEditor } from "./terrain-editor.js?v=20261209-grond1";
 import { createEditorSearch, TERRAIN_TOOL_FOR_KIND } from "./editor-search.js?v=20261130-u3h4";
 import { DATA_TYPE_OPTIONS, dataTypeColor, groupInterfaceDefault, isMultiValueDataType, mmoNetworkFieldNodePatch, slugifyGroupPortName, worldSettingsPresetNodePatch } from "../shared/node-types.js?v=20261106-perf1";
 import { AUTHORING_ROUTES, authoringLibraryGroupsForRoute, authoringRouteById, authoringWorkspacesForRoute, classifyAuthoringNodeType } from "./authoring-contract.js?v=20261106-perf1";
@@ -262,6 +262,7 @@ const state = {
   assetSortDirection: -1,
   assetView: readAssetView(),
   assetFilter: "all",
+  assetUsageFilter: "all",
   assetCardSize: loadStoredAssetCardSize(),
   mobilePanel: loadStoredMobilePanel(),
   allLayoutTree: null,
@@ -1975,6 +1976,7 @@ function scheduleAssetThumbnailPolling() {
 async function pollAssetThumbnails() {
   const data = await api("/api/assets");
   state.assets = data.assets || [];
+  state.assetUsage = data.usage || state.assetUsage || {};
   renderAssets();
   const pending = hasPendingThumbnails(state.assets);
   if (state.assetUploadAwaitingThumbnail && state.assetUploadLastAssetId) {
@@ -2622,7 +2624,7 @@ function managedAssetDraftValue(current, draft) {
 }
 
 function managedAssetUsageField(entry) {
-  if (entry.docKey) return null;
+  if (entry.docKey) return docBench.spec(entry.nodeType)?.fields?.[entry.fieldKey.split(".").pop()] || null;
   return state.nodeTypes?.[entry.nodeType]?.fields?.[entry.fieldKey] || null;
 }
 
@@ -2661,10 +2663,11 @@ function compatibleReplacementAssets(assetId, usage) {
   if (!asset) return [];
   const usageList = Array.isArray(usage) ? usage : [];
   return state.assets.filter(function (candidate) {
-    if (!candidate || candidate.id === assetId) return false;
+    if (!candidate || candidate.id === assetId || candidate.assetType !== asset.assetType) return false;
     return usageList.every(function (entry) {
       const field = managedAssetUsageField(entry);
-      return Boolean(field && field.type === "asset" && Array.isArray(field.assetTypes) && field.assetTypes.includes(candidate.assetType));
+      if (entry.docKey && !field) return true;
+      return Boolean(field && ["asset", "assetList"].includes(field.type) && (!Array.isArray(field.assetTypes) || field.assetTypes.includes(candidate.assetType)));
     });
   });
 }
@@ -2879,6 +2882,22 @@ function renderAssetManageOverlay() {
   saveButton.addEventListener("click", saveManagedAsset);
   actions.appendChild(saveButton);
 
+  const downloadButton = document.createElement("button");
+  downloadButton.type = "button";
+  downloadButton.className = "assetManageButton cancel";
+  downloadButton.textContent = "Download";
+  downloadButton.disabled = !asset.sourcePath;
+  downloadButton.title = "Download het originele bestand.";
+  downloadButton.addEventListener("click", function () {
+    const link = document.createElement("a");
+    link.href = asset.sourcePath;
+    link.download = asset.originalFileName || asset.sourcePath.split("/").pop() || asset.name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  });
+  actions.appendChild(downloadButton);
+
   if (state.assetManager.usage.length > 0) {
     const replaceWrap = document.createElement("div");
     replaceWrap.className = "assetManageReplace";
@@ -2897,9 +2916,7 @@ function renderAssetManageOverlay() {
     if (!compatibleAssets.length) {
       const note = document.createElement("div");
       note.className = "assetManageHint";
-      note.textContent = state.assetManager.usage.some(function (entry) { return entry.docKey; })
-        ? "Open een kaart uit de gebruikslijst om daar de asset te wijzigen."
-        : "Geen compatibele vervangers beschikbaar.";
+      note.textContent = "Geen andere assets van dit type beschikbaar.";
       replaceWrap.appendChild(note);
     }
     const replaceButton = document.createElement("button");
@@ -3039,6 +3056,28 @@ async function replaceManagedAsset() {
     state.assetManager.error = "Vervangende asset bestaat niet.";
     renderAssetManageOverlay();
     setStatus("Vervangende asset bestaat niet.", "error");
+    return;
+  }
+  if (state.assetManager.usage.some(function (entry) { return entry.docKey; })) {
+    state.assetManager.loadingUsage = true;
+    renderAssetManageOverlay();
+    try {
+      const response = await api("/api/assets/" + asset.id + "/replace", {
+        method: "POST", body: JSON.stringify({ replacementAssetId })
+      });
+      state.assets = response.assets || state.assets;
+      await docBench.load();
+      refreshViewportForDocs();
+      await reloadAssets();
+      await loadManagedAssetUsage(asset.id, state.assetManager.requestToken);
+      setStatus("Asset vervangen in de kaarten. Publiceer om dit in de game door te voeren.", "success");
+    } catch (error) {
+      state.assetManager.error = error.message;
+      setStatus(error.message, "error");
+    } finally {
+      state.assetManager.loadingUsage = false;
+      renderAssetManageOverlay();
+    }
     return;
   }
   const result = await applyGraphMutation(function () {
@@ -18477,6 +18516,7 @@ function renderWorkbenchLibrary(context) {
     button.setAttribute("aria-pressed", state.workbenchLibraryType === category.id ? "true" : "false");
     button.addEventListener("click", function () {
       state.workbenchLibraryType = category.id;
+      if (category.id === "assets") void reloadAssets().catch(function (error) { setStatus(error.message, "error"); });
       renderWorkbench();
     });
     tabs.appendChild(button);
@@ -30820,6 +30860,7 @@ async function duplicateSelection() {
 async function reloadAssets() {
   const data = await api("/api/assets");
   state.assets = data.assets || [];
+  state.assetUsage = data.usage || state.assetUsage || {};
   renderAssets();
   syncAssetThumbnailPolling();
   renderInspector();
@@ -30965,12 +31006,40 @@ function setAssetSort(key, toggle = false) {
   renderAssets();
 }
 
-function buildAssetTable(list) {
-  const columns = [["name", "Naam"], ["size", "Grootte"], ["updated", "Gewijzigd"], ["type", "Type"], ["category", "Categorie"], ["date", "Toegevoegd"], ["filename", "Bestandsnaam"]];
+function currentAssetUsage() {
+  const localReferences = new Set();
+  const assetIds = new Set(state.assets.map(function (asset) { return asset.id; }));
+  function collectLocal(value) {
+    if (typeof value === "string" && assetIds.has(value)) localReferences.add(value);
+    else if (value && typeof value === "object") Object.values(value).forEach(collectLocal);
+  }
+  if (docBench.workspace) collectLocal((docBench.workspace.documents || []).filter(function (doc) { return !doc.archived; }).map(function (doc) { return doc.body; }));
+  else collectLocal(state.graph);
+  if (typeof docBench.resumeState === "function") collectLocal(docBench.resumeState());
+  for (const [key, value] of Object.entries(state)) {
+    if (/Draft$/.test(key)) collectLocal(value);
+  }
+  return Object.fromEntries(state.assets.map(function (asset) {
+    const saved = state.assetUsage?.[asset.id];
+    return [asset.id, saved === "published" ? "published"
+      : saved === "draft" || localReferences.has(asset.id) ? "draft"
+      : saved === "unused" ? "unused" : "unknown"];
+  }));
+}
+
+function buildAssetTable(list, usageById) {
+  const columns = [["name", "Naam"], ["size", "Grootte"], ["updated", "Gewijzigd"], ["type", "Type"], ["category", "Categorie"], ["date", "Toegevoegd"]];
   const table = document.createElement("table");
   table.className = "assetTable";
   table.setAttribute("aria-label", "Assets");
   const header = table.createTHead().insertRow();
+  const usageHeader = document.createElement("th");
+  usageHeader.className = "assetUsageCell";
+  usageHeader.scope = "col";
+  usageHeader.textContent = "●";
+  usageHeader.title = "Gebruik: groen = gepubliceerde game · oranje = kaart of concept · grijs = ongebruikt";
+  usageHeader.setAttribute("aria-label", "Gebruik");
+  header.appendChild(usageHeader);
   for (const [key, label] of columns) {
     const th = document.createElement("th");
     th.scope = "col";
@@ -30986,15 +31055,24 @@ function buildAssetTable(list) {
   const body = table.createTBody();
   for (const asset of list) {
     const row = body.insertRow();
+    const usage = usageById[asset.id];
+    const usageCell = row.insertCell();
+    usageCell.className = "assetUsageCell";
+    const dot = document.createElement("span");
+    dot.className = "assetUsageDot " + usage;
+    dot.title = { published: "Gebruikt in de gepubliceerde game", draft: "Verwezen vanuit een kaart of concept (nog niet in de gepubliceerde game)", unused: "Geen gebruik gevonden", unknown: "Gebruiksstatus nog niet geladen" }[usage];
+    dot.setAttribute("role", "img");
+    dot.setAttribute("aria-label", dot.title);
+    usageCell.appendChild(dot);
     row.insertCell().appendChild(buildAssetCard(asset));
-    const values = [assetFileSize(asset.sizeBytes), assetDateLabel(asset.updatedAt), asset.assetType, asset.category, assetDateLabel(asset.createdAt), asset.originalFileName];
+    const values = [assetFileSize(asset.sizeBytes), assetDateLabel(asset.updatedAt), asset.assetType, asset.category, assetDateLabel(asset.createdAt)];
     for (const value of values) {
       const cell = row.insertCell();
       cell.textContent = value || "—";
       cell.title = cell.textContent;
     }
-    row.cells[1].title = asset.sizeBytes == null ? "Onbekende bestandsgrootte" : Number(asset.sizeBytes).toLocaleString("nl-NL") + " bytes (bestandsgrootte op schijf)";
-    row.cells[2].title += " · Laatste wijziging van de assetregistratie, inclusief metadata/miniatuur";
+    row.cells[2].title = asset.sizeBytes == null ? "Onbekende bestandsgrootte" : Number(asset.sizeBytes).toLocaleString("nl-NL") + " bytes (bestandsgrootte op schijf)";
+    row.cells[3].title += " · Laatste wijziging van de assetregistratie, inclusief metadata/miniatuur";
   }
   return table;
 }
@@ -31004,7 +31082,9 @@ function renderAssets() {
   try {
     if (!el.assetGrid) return;
     el.assetGrid.innerHTML = "";
+    const usageById = currentAssetUsage();
     let list = state.assets.slice();
+    if (state.assetUsageFilter !== "all") list = list.filter(function (asset) { return usageById[asset.id] === state.assetUsageFilter; });
     if (state.assetFilter !== "all") list = list.filter(function (a) { return a.assetType === state.assetFilter; });
     if (state.assetSearch) {
       const term = state.assetSearch.toLowerCase();
@@ -31039,7 +31119,7 @@ function renderAssets() {
       return;
     }
     const fragment = document.createDocumentFragment();
-    if (isList) fragment.appendChild(buildAssetTable(list));
+    if (isList) fragment.appendChild(buildAssetTable(list, usageById));
     else for (const asset of list) fragment.appendChild(buildAssetCard(asset));
     el.assetGrid.appendChild(fragment);
   } finally {
@@ -31298,6 +31378,7 @@ document.querySelector("#assetViewToggle").addEventListener("click", function ()
 });
 el.assetSort.addEventListener("change", function () { setAssetSort(el.assetSort.value); });
 el.assetFilter.addEventListener("change", function () { state.assetFilter = el.assetFilter.value; renderAssets(); });
+document.querySelector("#assetUsageFilter").addEventListener("change", function (event) { state.assetUsageFilter = event.target.value; renderAssets(); });
 if (el.assetCardSize) {
   el.assetCardSize.addEventListener("input", function () {
     applyAssetCardSize(el.assetCardSize.value);

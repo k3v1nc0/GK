@@ -21,3 +21,29 @@ test("assetgebruik leest actuele kaarten, inclusief geneste velden en lijsten", 
   service.documents.activeDocuments = () => [];
   assert.deepEqual(AssetService.prototype.usageForAsset.call(service, "used", graphRepository), []);
 });
+
+test("assetstatus gebruikt de actuele game: items, tasplaatjes en geplaatste meshes", () => {
+  const ids = ["item-model", "bag-icon", "npc", "portal", "enemy", "resource", "quest-enemy", "draft", "unused", "old-world"];
+  const service = {
+    list: () => ids.map((id) => ({ id })),
+    documents: { activeDocuments: () => [{ kind: "actor_archetype", body: { modelAssetId: "draft" } }] }
+  };
+  const liveWorld = {
+    gameProject: { catalogs: { items: { sword: { worldModelAssetId: "item-model", iconAssetId: "bag-icon" } } } },
+    entities: [{ modelAssetId: "npc" }, { modelAssetId: "portal" }]
+  };
+  const build = {
+    actors: {
+      archetypes: { enemy: { modelAssetId: "enemy" }, quest: { modelAssetId: "quest-enemy" }, unplaced: { modelAssetId: "draft" } },
+      spawns: [{ actorId: "enemy" }],
+      resources: { tree: { modelAssetId: "resource" } }, resourceSpawns: [{ resourceId: "tree" }]
+    },
+    game: { quests: [{ spawns: [{ actorId: "quest" }] }] }
+  };
+  const usage = AssetService.prototype.usageSummary.call(service,
+    { getPublishedWorld: () => { throw new Error("Oude gepubliceerde nodewereld mag niet worden gebruikt"); } }, liveWorld, build);
+  for (const id of ids.slice(0, 7)) assert.equal(usage[id], "published", id);
+  assert.equal(usage.draft, "draft");
+  assert.equal(usage.unused, "unused");
+  assert.equal(usage["old-world"], "unused");
+});

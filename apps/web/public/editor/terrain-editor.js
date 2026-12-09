@@ -244,7 +244,7 @@ function selectStamp(docKey) {
 function selectTexture(docKey) {
   settings.paintTexture = docKey || "";
   settings.tool = "paint";
-  libraryDetail = docKey || null;
+  libraryDetail = docKey || "ground";
   remember();
   defineTextures();
   renderAll();
@@ -1270,8 +1270,8 @@ function renderLibrary() {
   const textures = el("div", { class: "terreinGrid" });
   const worldDoc = b.docs("world_settings")[0] || null;
   const groundAsset = assetById(worldDoc?.body?.groundTextureAssetId);
-  textures.append(card({ thumb: groundAsset?.thumbnailPath || "", icon: "🧽", name: "Grond (gum)", active: settings.tool === "paint" && !settings.paintTexture,
-    title: "De grondtextuur zelf: verven hiermee haalt de andere verf weg.", onClick: function () { selectTexture(""); } }));
+  textures.append(card({ thumb: groundAsset?.thumbnailPath || "", color: worldDoc?.body?.groundColor || "#3f6b3f", icon: "🧽", name: "Grond (gum)", active: settings.tool === "paint" && !settings.paintTexture,
+    title: "Basisgrond aanpassen: afbeelding, kleur en textuurmaat. Verven hiermee haalt andere verf weg.", onClick: function () { selectTexture(""); } }));
   for (const doc of docsOf("terrain_texture")) {
     const asset = assetById(doc.body.textureAssetId);
     textures.append(card({ thumb: asset?.thumbnailPath || "", color: textureInfo(doc.docKey)?.color || "", icon: "🖌️", name: docName(doc), active: settings.paintTexture === doc.docKey,
@@ -1279,7 +1279,13 @@ function renderLibrary() {
   }
 
   const detail = el("div", { class: "terreinDetail" });
-  if (libraryDetail === "new:terrain_texture") {
+  if (libraryDetail === "ground") {
+    const form = el("div", { class: "terreinForm" });
+    detail.append(el("div", { class: "terreinTip", text: "De basis onder alle terreinverf. Gummen maakt deze grond weer zichtbaar. Deze instellingen staan ook onder Terrein → Grond." }), form);
+    b.renderForm(form, { kind: "world_settings", place: "terrein", title: "Grond (gum)",
+      only: ["groundTextureAssetId", "groundColor", "groundTextureSize"],
+      onDone: function () { libraryDetail = "ground"; renderAll(); } });
+  } else if (libraryDetail === "new:terrain_texture") {
     b.renderForm(detail, { kind: "terrain_texture", place: "terrein", onDone: function (docKey) {
       libraryDetail = docKey || null;
       if (docKey) selectTexture(docKey); else renderLibrary();

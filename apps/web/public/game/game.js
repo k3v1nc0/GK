@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261209-laad3";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261209-meshopt1";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261202-u2b";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261202-u2b";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";

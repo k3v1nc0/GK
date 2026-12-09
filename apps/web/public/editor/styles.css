@@ -3916,11 +3916,16 @@ body.terreinMode #viewportCanvas { cursor: crosshair; }
 .assetTable th button { display: block; width: 100%; padding: 9px 10px; border: 0; background: transparent; color: #dbe3e9; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .assetTable th button:hover { background: #2b3c4d; }
 .assetTable td { padding: 3px 10px; border-bottom: 1px solid #233140; color: #c3cfd9; font-variant-numeric: tabular-nums; }
-.assetTable td:first-child { padding: 2px 0; }
+.assetTable td:nth-child(2) { padding: 2px 0; }
 .assetTable tbody tr:hover { background: #1a2a38; }
 .assetTable .assetCard { width: 260px; height: 44px; container-type: normal; border-radius: 3px; background: transparent; }
 .assetTable .assetThumb { inset: 3px auto 3px 3px; width: 36px; height: 36px; }
 .assetTable .assetMeta { position: static; padding: 13px 30px 8px 46px; background: none; }
 .assetTable .assetName { font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assetTable .assetSub, .assetTable .assetAnimCount, .assetTable .assetThumbStatus { display: none; }
-.assetTable td:nth-child(2) { text-align: right; }
+.assetTable td:nth-child(3) { text-align: right; }
+.assetTable .assetUsageCell { width: 28px; min-width: 28px; padding: 3px 4px; text-align: center; }
+.assetUsageDot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #89939d; }
+.assetUsageDot.published { background: #4ade80; }
+.assetUsageDot.draft { background: #fb923c; }
+.assetUsageDot.unknown { background: transparent; border: 1px solid #89939d; }

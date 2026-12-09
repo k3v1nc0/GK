@@ -49,6 +49,11 @@ async function main() {
       fileHandler: fileHandler,
       argv: buildArgv(inputPath, outputPath)
     });
+    const { decodeMeshoptGlb } = await import("./decode-meshopt-glb.mjs");
+    const decoded = await decodeMeshoptGlb(fs.readFileSync(inputPath));
+    if (decoded) {
+      fs.writeFileSync(path.join(fileHandler.fileDirectory, path.basename(inputPath)), decoded);
+    }
     await captureScreenshot(options);
   } finally {
     await localServer.stop().catch(function () {});

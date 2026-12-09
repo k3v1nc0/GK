@@ -969,7 +969,7 @@ async function handleApi(req, res, url) {
     }
     if (req.method === "GET" && url.pathname === "/api/assets") {
       authService.requireEditor(req);
-      return sendJson(res, 200, { assets: assetService.list() });
+      return sendJson(res, 200, { assets: assetService.list(), usage: assetService.usageSummary(repository, mmoService.getPublishedWorldContext().world, authoringRoutes.active?.data) });
     }
     if (req.method === "POST" && url.pathname === "/api/assets/import") {
       authService.requireEditor(req);
@@ -990,9 +990,9 @@ async function handleApi(req, res, url) {
     }
     const assetReplaceMatch = url.pathname.match(/^\/api\/assets\/([^/]+)\/replace$/);
     if (req.method === "POST" && assetReplaceMatch) {
-      authService.requireEditor(req);
+      const actor = authService.requireEditor(req);
       const body = await readJson(req);
-      return sendJson(res, 200, Object.assign({ ok: true }, assetService.replaceAssetReferences(assetReplaceMatch[1], body.replacementAssetId, repository)));
+      return sendJson(res, 200, Object.assign({ ok: true }, assetService.replaceAssetReferences(assetReplaceMatch[1], body.replacementAssetId, repository, actor?.id)));
     }
     const assetThumbnailRetryMatch = url.pathname.match(/^\/api\/assets\/([^/]+)\/thumbnail\/retry$/);
     if (req.method === "POST" && assetThumbnailRetryMatch) {
