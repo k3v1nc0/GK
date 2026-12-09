@@ -7,6 +7,7 @@ import { performance } from "node:perf_hooks";
 import { readModelCollision } from "./model-collision.js";
 import { cleanValuesForType } from "./field-validation.js";
 import { NODE_TYPES, defaultValuesForType } from "../shared/node-types.js";
+import { CANONICAL_KINDS } from "../shared/authoring/kinds.js";
 import { decodeTerrainChunk, parseTerrainChunkKey, TERRAIN_CHUNK_BYTES, TERRAIN_CHUNK_SHA_PATTERN, TERRAIN_PAINT_VERTS } from "../../apps/web/public/shared/terrain.js";
 
 const now = function () {
@@ -1007,6 +1008,7 @@ export class AssetService {
       error.status = 404;
       throw error;
     }
+    if (this.documents) return collectDocumentAssetUsage(this.documents.activeDocuments(), id);
     const graph = graphRepository && typeof graphRepository.getGraph === "function" ? graphRepository.getGraph() : null;
     if (!graph) return [];
     return collectAssetUsage(graph, id);
@@ -1037,6 +1039,11 @@ export class AssetService {
   }
 
   replaceAssetReferences(oldAssetId, newAssetId, graphRepository) {
+    if (this.documents) {
+      const error = new Error("Open een kaart uit de gebruikslijst om daar de asset te wijzigen.");
+      error.status = 409;
+      throw error;
+    }
     const sourceAssetId = String(oldAssetId || "").trim();
     const replacementAssetId = String(newAssetId || "").trim();
     if (!sourceAssetId) {
@@ -1183,6 +1190,29 @@ function requiredText(value, label, maxLength) {
     throw error;
   }
   return text;
+}
+
+export function collectDocumentAssetUsage(documents, assetId) {
+  const usage = [];
+  for (const doc of documents) {
+    if (doc.archived) continue;
+    const definition = CANONICAL_KINDS[doc.kind];
+    const visit = function (value, path = []) {
+      if (!value || typeof value !== "object") return;
+      for (const [key, child] of Object.entries(value)) {
+        const fieldPath = path.concat(key);
+        const field = definition?.fields?.[key];
+        if ((field?.type === "asset" || field?.type === "assetList" || /assetIds?$/i.test(key))
+            && (child === assetId || (Array.isArray(child) && child.includes(assetId)))) {
+          usage.push({ docKey: doc.docKey, nodeTitle: doc.body.displayName || definition?.label || doc.docKey,
+            nodeType: doc.kind, nodeLabel: definition?.label || doc.kind,
+            fieldKey: fieldPath.join("."), fieldLabel: field?.label || fieldPath.join(" · ") });
+        } else if (child && typeof child === "object") visit(child, fieldPath);
+      }
+    };
+    visit(doc.body);
+  }
+  return usage;
 }
 
 function collectAssetUsage(graph, assetId) {

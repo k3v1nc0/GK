@@ -2622,10 +2622,25 @@ function managedAssetDraftValue(current, draft) {
 }
 
 function managedAssetUsageField(entry) {
+  if (entry.docKey) return null;
   return state.nodeTypes?.[entry.nodeType]?.fields?.[entry.fieldKey] || null;
 }
 
 function focusAssetUsage(usage) {
+  if (usage?.docKey) {
+    const doc = docBench.doc(usage.docKey);
+    if (!doc || doc.archived) return;
+    closeAssetManageOverlay();
+    if (docBench.spec(doc.kind)?.place === "instellingen") {
+      docBench.settingsView = doc.kind;
+      docBench.childDocKey[doc.kind] = doc.docKey;
+      setEditorMode("settings");
+    } else if (doc.kind === "area") {
+      setEditorMode("workbench");
+      selectAreaDoc(doc.docKey, { focus: true });
+    } else openDocFromBalance(doc.docKey);
+    return;
+  }
   if (!usage || !usage.nodeId) return;
   const node = nodeById(usage.nodeId);
   if (!node) return;
@@ -2655,7 +2670,7 @@ function compatibleReplacementAssets(assetId, usage) {
 }
 
 function assetUsageMetaText(entry) {
-  return [entry.nodeType, entry.fieldLabel].filter(Boolean).join(" · ");
+  return [entry.nodeLabel || entry.nodeType, entry.fieldLabel].filter(Boolean).join(" · ");
 }
 
 function setManagedAssetDraft(field, value) {
@@ -2796,7 +2811,7 @@ function renderAssetManageOverlay() {
       const item = document.createElement("button");
       item.type = "button";
       item.className = "assetManageUsageItem";
-      item.title = "Selecteer node";
+      item.title = entry.docKey ? "Open kaart" : "Selecteer node";
       const itemTitle = document.createElement("div");
       itemTitle.className = "assetManageUsageTitle";
       itemTitle.textContent = entry.nodeTitle || entry.nodeType;
@@ -2882,7 +2897,9 @@ function renderAssetManageOverlay() {
     if (!compatibleAssets.length) {
       const note = document.createElement("div");
       note.className = "assetManageHint";
-      note.textContent = "Geen compatibele vervangers beschikbaar.";
+      note.textContent = state.assetManager.usage.some(function (entry) { return entry.docKey; })
+        ? "Open een kaart uit de gebruikslijst om daar de asset te wijzigen."
+        : "Geen compatibele vervangers beschikbaar.";
       replaceWrap.appendChild(note);
     }
     const replaceButton = document.createElement("button");

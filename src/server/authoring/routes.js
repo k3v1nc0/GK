@@ -43,6 +43,7 @@ export class AuthoringRoutes {
     this.sendJson = sendJson;
     this.readJson = readJson;
     this.documents = new DocumentRepository(db);
+    if (assetService) assetService.documents = this.documents;
     this.commands = new CommandService(db, { documents: this.documents });
     this.builds = new BuildService(db, { buildsRoot, documents: this.documents, onRelease: () => this.refreshActive() });
     this.active = null;
