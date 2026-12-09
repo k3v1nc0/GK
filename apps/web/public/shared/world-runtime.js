@@ -16784,13 +16784,31 @@ function resolveChunkDebugCenter(policy) {
     return false;
   }
   // where = een Object3D (de plek waar het model komt), een punt {x, z} of een lijst punten.
+  // Kevin 9-12: een lijst (bijv. alle bomen van Begroeiing in een vak) wordt 1 cirkel om alle punten heen, zodat de
+  // eerste boom binnen bereik telt. Eerst bewaarden we maar 32 losse punten: bij een groot bos (of na het kiesscherm)
+  // zat de lijst vol met bomen ver weg en kwamen de bomen dichtbij er nooit meer bij.
   function noteModelWanted(record, where) {
     if (!record || record.status !== "loading" || !where || !record.wanted) return;
-    const list = Array.isArray(where) ? where : [where];
-    for (const item of list) {
-      if (record.wanted.length >= 32) break;
-      if (item) record.wanted.push(item);
+    if (Array.isArray(where)) {
+      let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+      for (const point of where) {
+        if (!point) continue;
+        const x = num(point.x, NaN), z = num(point.z, NaN);
+        if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+      }
+      if (minX > maxX) return;
+      record.wanted.push({ x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, r: Math.hypot(maxX - minX, maxZ - minZ) / 2 });
+      return;
     }
+    if (record.wanted.length >= 256) {
+      record.wanted = record.wanted.filter(function (item) { return !item.isObject3D || item.userData?.runtimeAlive !== false; });
+      if (record.wanted.length >= 256) return;
+    }
+    record.wanted.push(where);
   }
   // Kevin 9-12: pas downloaden als het model binnen "Downloaden tot" komt (Project; 0 = Objecten laden tot + 20 m).
   // Een huis ver weg wacht dus tot je erheen loopt. Zonder plek (bijv. een portret): wel, maar als laatste.
@@ -16812,7 +16830,7 @@ function resolveChunkDebugCenter(policy) {
         item.updateWorldMatrix(true, false);
         queuePoint.setFromMatrixPosition(item.matrixWorld);
       } else queuePoint.set(num(item.x, 0), 0, num(item.z, 0));
-      const d = Math.hypot(queuePoint.x - center.x, queuePoint.z - center.z);
+      const d = Math.max(0, Math.hypot(queuePoint.x - center.x, queuePoint.z - center.z) - (item.isObject3D ? 0 : num(item.r, 0)));
       if (d < best) best = d;
     }
     return best;
@@ -17282,7 +17300,7 @@ function resolveChunkDebugCenter(policy) {
     }
     const asset = assetById(worldData, assetId);
     if (!asset?.sourcePath || !Array.isArray(instances) || !instances.length) return;
-    const record = ensureModelRecord(asset, worldData, instances.slice(0, 16).map(function (instance) { return instance?.transform?.position || null; }));
+    const record = ensureModelRecord(asset, worldData, instances.map(function (instance) { return instance?.transform?.position || null; }));
     if (!record) return;
     const generation = worldBuildGeneration;
     const chunkPolicy = options.chunkPolicy || resolveChunkPolicy(worldData, mode);
@@ -19580,7 +19598,7 @@ function resolveChunkDebugCenter(policy) {
   function addStaticPropBatch(worldData, assetId, descriptors, options = {}) {
     const asset = assetById(worldData, assetId);
     if (!asset?.sourcePath || !Array.isArray(descriptors) || descriptors.length < 2) return false;
-    const record = ensureModelRecord(asset, worldData, descriptors.slice(0, 16).map(function (descriptor) { return descriptor?.transform?.position || null; }));
+    const record = ensureModelRecord(asset, worldData, descriptors.map(function (descriptor) { return descriptor?.transform?.position || null; }));
     if (!record) return false;
     const chunkPolicy = resolveChunkPolicy(worldData, mode);
     const chunkGroups = groupEntriesByChunkKey(descriptors, chunkPolicy, function (descriptor) {
