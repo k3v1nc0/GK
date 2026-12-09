@@ -9026,6 +9026,8 @@ function resolveChunkDebugCenter(policy) {
         || buildChunkFrameSyncSignature(chunkPolicy) !== chunkFrameDebugSignature;
     }
     if (shouldSyncChunkState) syncChunkDebugState("frame");
+    // Kevin 9-12: wat dit beeld net gebouwd is (vakken) meteen weg als het buiten de cirkel staat, nog voor het tekenen.
+    if (mode === "game" && shouldSyncChunkState) updateFarCull(time);
     if (terrainLayer.active) {
       const terrainCenter = mode === "game" && player.root ? player.pos : liveEditorCameraTarget();
       if (terrainLayer.update(num(terrainCenter?.x, 0), num(terrainCenter?.z, 0))) requestRender("terrain-pending");
@@ -10569,16 +10571,23 @@ function resolveChunkDebugCenter(policy) {
   function updateFarCull(time) {
     if (mode !== "game") return;
     const range = farRange();
-    if (time - farCull.checkedAt < 300 && range === farCull.lastRange) return;
-    farCull.checkedAt = time;
-    farCull.lastRange = range;
-    // Kevin 9-12: modellen die nog wachten (te ver weg) opnieuw bekijken; je bent misschien dichterbij gelopen.
-    pumpWaitingModels();
+    // Kevin 9-12: elke 300 ms alles. Daartussen (elk beeld, ook vlak voor het tekenen) alleen wat nieuw of veranderd is:
+    // een vak dat net gebouwd is of een model dat net binnen is. Anders stond dat heel even ver weg in beeld (tot de
+    // volgende ronde): eerst alles in de verte, dan weg, dan pas de echte cirkel.
+    const full = !(time - farCull.checkedAt < 300 && range === farCull.lastRange);
+    if (full) {
+      farCull.checkedAt = time;
+      farCull.lastRange = range;
+      // Kevin 9-12: modellen die nog wachten (te ver weg) opnieuw bekijken; je bent misschien dichterbij gelopen.
+      pumpWaitingModels();
+    } else if (!(range > 0)) return;
     const center = player.root ? player.root.position : camTarget;
     let changed = false;
     for (const root of content.children) {
       const data = root.userData;
       if (root === player.root || root.isLight || !data || data.poolKey) continue;
+      if (!full && (data.gkFarCulled === true || (data.gkFarN === root.children.length && data.gkFarBox))) continue;
+      data.gkFarN = root.children.length;
       let far = false;
       if (range > 0) {
         let place = null;
