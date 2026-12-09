@@ -10499,7 +10499,12 @@ function resolveChunkDebugCenter(policy) {
   // het per speler nog korter maken (de kleinste telt). Om de 300 ms. Zo'n ding krijgt een eigen .visible die altijd
   // false zegt: wat de rest van de code erin zet (rondlopende NPC, dood, AOI) bewaren we en komt terug als het weer
   // dichtbij is. Zo zijn ook stukken die later bijkomen (model klaar, flits bij een klap) meteen weg.
-  const farCull = { base: 0, download: 0, checkedAt: -Infinity, lastRange: -1 };
+  const farCull = { base: 0, download: 0, downloadOverride: 0, checkedAt: -Infinity, lastRange: -1 };
+  // Kevin 9-12: Spelbeeld > Downloaden tot (game) gaat voor Project > Downloaden tot. 0 = zoals de editor.
+  function setDownloadRange(value) {
+    farCull.downloadOverride = Math.max(0, Math.min(500, Math.round(num(value, 0))));
+    farCull.checkedAt = -Infinity;
+  }
   const farBox = new THREE.Box3();
   const farBoxPart = new THREE.Box3();
   function farRange() {
@@ -16815,6 +16820,7 @@ function resolveChunkDebugCenter(policy) {
   const NO_PLACE = 1e9;
   function downloadRange() {
     if (mode !== "game") return 0;
+    if (farCull.downloadOverride > 0) return farCull.downloadOverride;
     if (farCull.download > 0) return farCull.download;
     const objects = farRange();
     return objects > 0 ? objects + 20 : 0;
@@ -24632,6 +24638,7 @@ function resolveChunkDebugCenter(policy) {
     setGearRange: setGearRange,
     setShadowRange: setShadowRange,
     setTreeRange: setTreeRange,
+    setDownloadRange: setDownloadRange,
     setViewRange: setViewRange,
     setFullPlayers: setFullPlayers,
     lookPortrait: lookPortrait,

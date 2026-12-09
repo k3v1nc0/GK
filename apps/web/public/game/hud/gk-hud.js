@@ -114,6 +114,8 @@ const DEFAULTS = { panel: null, tab: "bag", filter: "all", scroll: {}, item: nul
   trees: 60,
   // Kevin 2-12: Bomen en objecten tot gaat voor de editor (ook verder). 0 = zoals de editor (Project > Objecten laden tot).
   objects: 0,
+  // Kevin 9-12: Downloaden tot gaat voor de editor (Project > Downloaden tot): modellen pas ophalen als ze zo dichtbij zijn. 0 = zoals de editor.
+  download: 0,
   // Kevin 2-12: Mist en zicht tot gaat voor de editor (Project > Zichtafstand), ook verder. 0 = zoals de editor.
   view: 0,
   // Kevin 2-12: zoveel andere spelers dichtbij helemaal, de rest als plaatje. Gaat voor de editor (Project > Spelers volledig). 0 = zoals de editor.
@@ -135,9 +137,9 @@ const DEFAULTS = { panel: null, tab: "bag", filter: "all", scroll: {}, item: nul
 const PIXEL_STEPS = [0.7, 1, 1.5, 2];
 // Kevin 2-12: Spelbeeld in Laag, Midden, Hoog of Eigen (dan alle schuifjes zelf). Binnen de grens van 60 draws en 70.000 tris.
 const QUALITY = {
-  low: { pixels: 1, lamps: 4, realLamps: 0, feet: 0, objects: 40, view: 80, shadow: 0, merge: true, blobs: true, gearRange: 15, fullPlayers: 2 },
-  mid: { pixels: 1, lamps: 8, realLamps: 1, feet: 10, objects: 70, view: 140, shadow: 15, merge: true, blobs: true, gearRange: 30, fullPlayers: 4 },
-  high: { pixels: 1.5, lamps: 16, realLamps: 3, feet: 20, objects: 150, view: 250, shadow: 30, merge: true, blobs: true, gearRange: 60, fullPlayers: 8 }
+  low: { pixels: 1, lamps: 4, realLamps: 0, feet: 0, objects: 40, download: 60, view: 80, shadow: 0, merge: true, blobs: true, gearRange: 15, fullPlayers: 2 },
+  mid: { pixels: 1, lamps: 8, realLamps: 1, feet: 10, objects: 70, download: 90, view: 140, shadow: 15, merge: true, blobs: true, gearRange: 30, fullPlayers: 4 },
+  high: { pixels: 1.5, lamps: 16, realLamps: 3, feet: 20, objects: 150, download: 170, view: 250, shadow: 30, merge: true, blobs: true, gearRange: 60, fullPlayers: 8 }
 };
 const QUALITY_STEPS = [["low", "Laag"], ["mid", "Midden"], ["high", "Hoog"], ["custom", "Eigen"]];
 // Kaarten: big/mini = wat je ziet per soort (ontbreekt = aan, dus een nieuwe soort staat vanzelf aan), span = meters in beeld
@@ -2084,6 +2086,17 @@ export function createGkHud(api) {
     const value = treeRangeValue();
     return h("label", { class: "gkScaleControl", title: "Bomen en objecten tot" }, [
       h("input", { type: "range", min: 0, max: 500, step: 10, value, "data-tree-range": "", "aria-label": "Bomen en objecten tot" }),
+      h("output", { text: value ? value + " m" : "Editor" })
+    ]);
+  }
+  // Kevin 9-12: Downloaden tot (0-500 m, 0 = zoals de editor).
+  function downloadRangeValue() {
+    return Math.max(0, Math.min(500, Math.round(num(store.download, 0))));
+  }
+  function downloadRangeControl() {
+    const value = downloadRangeValue();
+    return h("label", { class: "gkScaleControl", title: "Downloaden tot" }, [
+      h("input", { type: "range", min: 0, max: 500, step: 10, value, "data-download-range": "", "aria-label": "Downloaden tot" }),
       h("output", { text: value ? value + " m" : "Editor" })
     ]);
   }
@@ -4222,6 +4235,8 @@ export function createGkHud(api) {
         footIkControl()]),
       h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Bomen en objecten tot", "Bomen, huizen, NPC's en andere dingen tot zo ver weg. Gaat voor de editor (Project > Objecten laden tot), ook verder. Lager is veel lichter voor de computer. 0 = zoals de editor."),
         treeRangeControl()]),
+      h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Downloaden tot", "Pas als een huis, boom, NPC of vijand zo dichtbij komt, wordt zijn model gedownload; wat verder staat komt pas als je erheen loopt (met het laadbalkje). Lager = sneller in de game op een trage verbinding. Lager dan Bomen en objecten tot = je ziet het pas als het binnen is. Gaat voor de editor (Project > Downloaden tot). 0 = zoals de editor."),
+        downloadRangeControl()]),
       h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Mist en zicht tot", "Tot hoe ver je kijkt met de camera achter je; daar loopt de wereld weg in de mist. Gaat voor de editor (Project > Zichtafstand), ook verder. Korter is veel lichter voor de computer (minder land). 0 = zoals de editor."),
         viewRangeControl()]),
       h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Schaduw tot", "Alleen wat zo dichtbij staat werpt schaduw (bomen, characters). Kleiner is veel lichter voor de computer en de schaduw wordt scherper. 0 = geen schaduw."),
@@ -4624,7 +4639,7 @@ export function createGkHud(api) {
   }
 
   function syncSettings() {
-    const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.blobs, store.gearRange, store.shadow, store.objects, store.view, store.fullPlayers, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
+    const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.blobs, store.gearRange, store.shadow, store.objects, store.download, store.view, store.fullPlayers, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
       store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthPacketLoss, store.healthBattery, store.healthClock, data().healthDefaults]);
     if (ui.sig.settings === signature) return;
     ui.sig.settings = signature;
@@ -4643,6 +4658,7 @@ export function createGkHud(api) {
     if (typeof api.setGearRange === "function") api.setGearRange(gearRangeValue());
     if (typeof api.setShadowRange === "function") api.setShadowRange(shadowRangeValue());
     if (typeof api.setTreeRange === "function") api.setTreeRange(treeRangeValue());
+    if (typeof api.setDownloadRange === "function") api.setDownloadRange(downloadRangeValue());
     if (typeof api.setViewRange === "function") api.setViewRange(viewRangeValue());
     if (typeof api.setFullPlayers === "function") api.setFullPlayers(fullPlayersValue());
     if (typeof api.setCameraMode === "function") api.setCameraMode(data().cameraChoice ? (store.camera || null) : null);
@@ -6791,6 +6807,13 @@ export function createGkHud(api) {
       store.objects = Math.max(0, Math.min(500, Math.round(Number(event.target.value) || 0)));
       event.target.nextElementSibling.textContent = store.objects ? store.objects + " m" : "Editor";
       if (typeof api.setTreeRange === "function") api.setTreeRange(store.objects);
+      save();
+      return;
+    }
+    if (event.target.matches("[data-download-range]")) {
+      store.download = Math.max(0, Math.min(500, Math.round(Number(event.target.value) || 0)));
+      event.target.nextElementSibling.textContent = store.download ? store.download + " m" : "Editor";
+      if (typeof api.setDownloadRange === "function") api.setDownloadRange(store.download);
       save();
       return;
     }
