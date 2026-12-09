@@ -10350,6 +10350,9 @@ function resolveChunkDebugCenter(policy) {
   const treePoolMatrix = new THREE.Matrix4();
   function registerInstanceBatch(group) {
     if (mode !== "game" || !group) return;
+    // Kevin 9-12: een nieuw vak meteen op de verborgen laag. Anders tekende de camera heel even ALLE bomen van dat vak
+    // (ook ver buiten "Bomen en objecten tot") tot updateTreePools ze overnam: eerst alles, dan weg, dan de echte cirkel.
+    for (const child of group.children) if (child.isInstancedMesh) child.layers.set(TREE_POOL_LAYER);
     treePool.batches.add(group);
     treePool.dirty = true;
   }
@@ -10395,9 +10398,10 @@ function resolveChunkDebugCenter(policy) {
       entry.material.dispose();
     }
     treePool.pools.clear();
-    for (const group of treePool.batches) for (const child of group.children) if (child.isInstancedMesh) child.layers.set(0);
+    // Kevin 9-12: vakken blijven verborgen (geen flits met alle bomen); de volgende ronde vult de bundels meteen opnieuw.
     treePool.signature = "";
     treePool.dirty = true;
+    treePool.checkedAt = -Infinity;
   }
   function treePoolMesh(entry, which, capacity) {
     const current = entry[which];
@@ -10421,7 +10425,8 @@ function resolveChunkDebugCenter(policy) {
       releaseTreePools();
       treePool.generation = worldBuildGeneration;
     }
-    if (treePool.range <= 0 || time - treePool.checkedAt < 250) return;
+    // Een nieuw vak is verborgen tot het hier in de bundel zit: dan sneller (100 ms) dan bij gewoon lopen (250 ms).
+    if (treePool.range <= 0 || time - treePool.checkedAt < (treePool.dirty ? 100 : 250)) return;
     treePool.checkedAt = time;
     const center = player.root ? player.root.position : camTarget;
     const sources = [];
