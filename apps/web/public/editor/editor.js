@@ -31318,7 +31318,7 @@ async function placeModel(assetId, position) {
     let n = 1;
     while (taken.has("model." + slug + "_" + n)) n += 1;
     const round2 = function (value) { return Math.round(Number(value) * 100) / 100; };
-    const body = { placedModelId: "model." + slug + "_" + n, displayName: name, modelAssetId: assetId,
+    const body = { placedModelId: "model." + slug + "_" + n, displayName: name, modelAssetId: assetId, solid: true,
       x: round2(Number(position?.x) || 0), y: round2(Number(position?.y) || 0), z: round2(Number(position?.z) || 0) };
     const result = await docBench.saveDoc("placed_model", null, body, "Model geplaatst");
     if (result?.docKey) selectPlacedDoc(result.docKey);
