@@ -5,7 +5,18 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { isPathInside } from "./storage-policy.js";
 
 function sha256File(filePath) {
-  return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
+  const hash = crypto.createHash("sha256");
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const fd = fs.openSync(filePath, "r");
+  try {
+    let bytesRead;
+    while ((bytesRead = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+      hash.update(buffer.subarray(0, bytesRead));
+    }
+    return hash.digest("hex");
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 function listFiles(rootDir) {
@@ -79,10 +90,10 @@ export async function createDatabaseBackup(options) {
   // Fase 03: immutable canonieke builds horen bij de DB (releasepointer wijst ernaar) en gaan mee.
   const buildsPath = path.resolve(options.buildsPath || path.join(path.dirname(sourceDatabasePath), "builds"));
   const buildsTarget = path.join(stagingDir, "builds");
-  const sourceHashBefore = sha256File(sourceDatabasePath);
   const backupImpl = options.backupImpl || backup;
 
   try {
+    const sourceHashBefore = sha256File(sourceDatabasePath);
     await backupImpl(sourceDb, databaseFile);
     const verificationDb = new DatabaseSync(databaseFile, { readOnly: true });
     const integrity = verificationDb.prepare("PRAGMA integrity_check").get();

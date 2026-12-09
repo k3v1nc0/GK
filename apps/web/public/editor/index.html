@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>GK Game Editor</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <link rel="stylesheet" href="./styles.css?v=20261110-namen1">
+    <link rel="stylesheet" href="./styles.css?v=20261208-assets-list1">
     <link rel="stylesheet" href="./werkbank-docs.css?v=20261202-u2b3">
     <link rel="stylesheet" href="./mini-asset-picker.css?v=20261028-picker1">
     <script type="importmap">
@@ -237,11 +237,16 @@
         <section id="workbenchLibraryPanel" class="workbenchPanel workbenchLibraryPanel" aria-label="Visual Game Library"></section>
         <div class="assetSearchRow">
           <input id="assetSearch" placeholder="Zoek assets...">
+          <button type="button" id="assetViewToggle" class="assetViewToggle" aria-pressed="false" title="Wissel tussen miniaturen en lijst">Lijst</button>
           <button type="button" id="assetControlsToggle" class="assetControlsToggle" title="Sorteren &amp; weergave" aria-label="Sorteren &amp; weergave" aria-expanded="false">&#9881;</button>
         </div>
         <div id="assetControls" class="assetControls" hidden>
           <select id="assetSort">
-            <option value="date">Datum</option>
+            <option value="date">Toegevoegd</option>
+            <option value="updated">Gewijzigd</option>
+            <option value="size">Grootte</option>
+            <option value="category">Categorie</option>
+            <option value="filename">Bestandsnaam</option>
             <option value="name">Naam</option>
             <option value="type">Type</option>
           </select>
@@ -261,6 +266,7 @@
             </div>
           </label>
         </div>
+        <div id="assetSummary" class="assetSummary" aria-live="polite"></div>
         <div id="assetGrid" class="assetGrid"></div>
         <div id="assetDropOverlay" class="assetDropOverlay" hidden>
           <div>Sleep assets hierheen</div>
@@ -287,6 +293,6 @@
       <div id="allLayoutRoot" class="allLayoutRoot"></div>
       <div id="allLayoutOverflow" hidden></div>
     </main>
-    <script type="module" src="./editor.js?v=20261202-u2b4"></script>
+    <script type="module" src="./editor.js?v=20261208-assets-list1"></script>
   </body>
 </html>

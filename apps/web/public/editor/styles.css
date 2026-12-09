@@ -3895,3 +3895,32 @@ body.terreinMode #viewportCanvas { cursor: crosshair; }
 .edLabel--model { color: #e6edf5; }
 .edLabel.edOn { color: #ffffff; text-decoration: underline; text-underline-offset: 3px; }
 .edLabelInfo { display: block; margin-top: 1px; font-size: 0.78em; font-weight: 600; color: #d7e0ea; text-decoration: none; }
+
+/* Assets: Verkennerweergave met dezelfde sleep- en beheeracties als de miniaturen. */
+.assetViewToggle {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border: 1px solid #28333f;
+  border-radius: 6px;
+  background: #0f161e;
+  color: #dbe3e9;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.assetViewToggle[aria-pressed="true"] { border-color: #7bd4ff; color: #7bd4ff; }
+.assetSummary { flex: 0 0 auto; padding: 2px 8px 6px; color: #9fb0bc; font-size: 11px; }
+.assetGrid.listView { display: block; overflow: auto; }
+.assetTable { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; white-space: nowrap; }
+.assetTable th { position: sticky; top: 0; z-index: 5; background: #1b2936; text-align: left; border-bottom: 1px solid #3a4b5c; }
+.assetTable th button { display: block; width: 100%; padding: 9px 10px; border: 0; background: transparent; color: #dbe3e9; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.assetTable th button:hover { background: #2b3c4d; }
+.assetTable td { padding: 3px 10px; border-bottom: 1px solid #233140; color: #c3cfd9; font-variant-numeric: tabular-nums; }
+.assetTable td:first-child { padding: 2px 0; }
+.assetTable tbody tr:hover { background: #1a2a38; }
+.assetTable .assetCard { width: 260px; height: 44px; container-type: normal; border-radius: 3px; background: transparent; }
+.assetTable .assetThumb { inset: 3px auto 3px 3px; width: 36px; height: 36px; }
+.assetTable .assetMeta { position: static; padding: 13px 30px 8px 46px; background: none; }
+.assetTable .assetName { font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assetTable .assetSub, .assetTable .assetAnimCount, .assetTable .assetThumbStatus { display: none; }
+.assetTable td:nth-child(2) { text-align: right; }

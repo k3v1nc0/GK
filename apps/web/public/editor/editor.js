@@ -259,6 +259,8 @@ const state = {
   view: { panX: 40, panY: 40, scale: 1 },
   assetSearch: "",
   assetSort: "date",
+  assetSortDirection: -1,
+  assetView: readAssetView(),
   assetFilter: "all",
   assetCardSize: loadStoredAssetCardSize(),
   mobilePanel: loadStoredMobilePanel(),
@@ -30917,6 +30919,69 @@ function applyImportedAssetData(data) {
   };
 }
 
+function readAssetView() {
+  try { return window.localStorage.getItem("gk.assetView") === "list" ? "list" : "thumbnails"; } catch { return "thumbnails"; }
+}
+
+function assetFileSize(bytes) {
+  if (bytes == null || !Number.isFinite(Number(bytes)) || Number(bytes) < 0) return "—";
+  const value = Number(bytes);
+  const unit = value < 1024 ? 0 : Math.min(3, Math.floor(Math.log(value) / Math.log(1024)));
+  return (value / Math.pow(1024, unit)).toLocaleString("nl-NL", { maximumFractionDigits: unit ? 2 : 0 }) + " " + ["B", "KiB", "MiB", "GiB"][unit];
+}
+
+function assetDateLabel(value) {
+  const date = new Date(value || "");
+  return Number.isFinite(date.getTime()) ? date.toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" }) : "—";
+}
+
+function assetSortValue(asset, key) {
+  if (key === "size") return Number(asset.sizeBytes) || 0;
+  if (key === "date" || key === "updated") return Date.parse(key === "date" ? asset.createdAt : asset.updatedAt) || 0;
+  return String(asset[{ name: "name", type: "assetType", category: "category", filename: "originalFileName" }[key]] || "");
+}
+
+function setAssetSort(key, toggle = false) {
+  state.assetSortDirection = toggle && state.assetSort === key ? -state.assetSortDirection : ["size", "date", "updated"].includes(key) ? -1 : 1;
+  state.assetSort = key;
+  el.assetSort.value = key;
+  renderAssets();
+}
+
+function buildAssetTable(list) {
+  const columns = [["name", "Naam"], ["size", "Grootte"], ["updated", "Gewijzigd"], ["type", "Type"], ["category", "Categorie"], ["date", "Toegevoegd"], ["filename", "Bestandsnaam"]];
+  const table = document.createElement("table");
+  table.className = "assetTable";
+  table.setAttribute("aria-label", "Assets");
+  const header = table.createTHead().insertRow();
+  for (const [key, label] of columns) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    const active = state.assetSort === key;
+    th.setAttribute("aria-sort", active ? state.assetSortDirection === 1 ? "ascending" : "descending" : "none");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label + (active ? state.assetSortDirection === 1 ? " ▲" : " ▼" : "");
+    button.addEventListener("click", function () { setAssetSort(key, true); });
+    th.appendChild(button);
+    header.appendChild(th);
+  }
+  const body = table.createTBody();
+  for (const asset of list) {
+    const row = body.insertRow();
+    row.insertCell().appendChild(buildAssetCard(asset));
+    const values = [assetFileSize(asset.sizeBytes), assetDateLabel(asset.updatedAt), asset.assetType, asset.category, assetDateLabel(asset.createdAt), asset.originalFileName];
+    for (const value of values) {
+      const cell = row.insertCell();
+      cell.textContent = value || "—";
+      cell.title = cell.textContent;
+    }
+    row.cells[1].title = asset.sizeBytes == null ? "Onbekende bestandsgrootte" : Number(asset.sizeBytes).toLocaleString("nl-NL") + " bytes (bestandsgrootte op schijf)";
+    row.cells[2].title += " · Laatste wijziging van de assetregistratie, inclusief metadata/miniatuur";
+  }
+  return table;
+}
+
 function renderAssets() {
   const startedAt = performance.now();
   try {
@@ -30926,13 +30991,20 @@ function renderAssets() {
     if (state.assetFilter !== "all") list = list.filter(function (a) { return a.assetType === state.assetFilter; });
     if (state.assetSearch) {
       const term = state.assetSearch.toLowerCase();
-      list = list.filter(function (a) { return (a.name + " " + a.category).toLowerCase().includes(term); });
+      list = list.filter(function (a) { return (a.name + " " + a.category + " " + (a.originalFileName || "")).toLowerCase().includes(term); });
     }
     list.sort(function (a, b) {
-      if (state.assetSort === "name") return a.name.localeCompare(b.name);
-      if (state.assetSort === "type") return a.assetType.localeCompare(b.assetType);
-      return (b.createdAt || "").localeCompare(a.createdAt || "");
+      const left = assetSortValue(a, state.assetSort);
+      const right = assetSortValue(b, state.assetSort);
+      const compared = typeof left === "number" ? left - right : left.localeCompare(right, "nl", { numeric: true, sensitivity: "base" });
+      return compared * state.assetSortDirection || String(a.name || "").localeCompare(String(b.name || ""), "nl", { numeric: true });
     });
+    const isList = state.assetView === "list";
+    el.assetGrid.classList.toggle("listView", isList);
+    const viewButton = document.querySelector("#assetViewToggle");
+    viewButton.textContent = isList ? "Miniaturen" : "Lijst";
+    viewButton.setAttribute("aria-pressed", String(isList));
+    document.querySelector("#assetSummary").textContent = list.length + " / " + state.assets.length + " assets · " + assetFileSize(list.reduce(function (sum, asset) { return sum + (Number(asset.sizeBytes) || 0); }, 0)) + " totaal";
     el.assetGrid.classList.toggle("empty", !list.length);
     if (!list.length) {
       const empty = document.createElement("div");
@@ -30950,7 +31022,8 @@ function renderAssets() {
       return;
     }
     const fragment = document.createDocumentFragment();
-    for (const asset of list) fragment.appendChild(buildAssetCard(asset));
+    if (isList) fragment.appendChild(buildAssetTable(list));
+    else for (const asset of list) fragment.appendChild(buildAssetCard(asset));
     el.assetGrid.appendChild(fragment);
   } finally {
     logTiming("renderAssets", startedAt);
@@ -30964,7 +31037,7 @@ function buildAssetCard(asset) {
   if (state.mobileSelectedAssetId === asset.id) card.classList.add("selected");
   card.draggable = ["model", "image", "audio", "texture"].includes(asset.assetType);
   const animationNames = animationClipsForAsset(asset).map(function (entry) { return entry.name; });
-  const titleParts = [asset.name, asset.assetType, asset.category];
+  const titleParts = [asset.name, asset.assetType, asset.category, assetFileSize(asset.sizeBytes), "Gewijzigd: " + assetDateLabel(asset.updatedAt)];
   if (asset.assetType === "model" && animationNames.length) titleParts.push(animationNames.join(", "));
   card.title = titleParts.filter(Boolean).join(" · ");
   function placeAtCameraCenter() {
@@ -31201,7 +31274,12 @@ if (el.assetControlsToggle && el.assetControls) {
     el.assetControlsToggle.setAttribute("aria-expanded", "false");
   });
 }
-el.assetSort.addEventListener("change", function () { state.assetSort = el.assetSort.value; renderAssets(); });
+document.querySelector("#assetViewToggle").addEventListener("click", function () {
+  state.assetView = state.assetView === "list" ? "thumbnails" : "list";
+  try { window.localStorage.setItem("gk.assetView", state.assetView); } catch {}
+  renderAssets();
+});
+el.assetSort.addEventListener("change", function () { setAssetSort(el.assetSort.value); });
 el.assetFilter.addEventListener("change", function () { state.assetFilter = el.assetFilter.value; renderAssets(); });
 if (el.assetCardSize) {
   el.assetCardSize.addEventListener("input", function () {
