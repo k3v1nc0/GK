@@ -570,6 +570,13 @@
 #gkStageBar i { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #d4a72c, #f5d76e); transition: width 0.2s; }
 #gkStageBar.gkDone { opacity: 0; }
 @media (orientation: portrait) { #gkStageBar { top: calc(12px + env(safe-area-inset-top, 0px)); bottom: auto; } }
+/* Kevin 9-12: klein laadbalkje in de game zolang er modellen binnenkomen (onderin het midden; staand bovenin). */
+#gkLoadBar { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); width: min(300px, 46vw); z-index: 6; pointer-events: none;
+  text-align: center; color: #f8fafc; font: 700 11px system-ui, sans-serif; text-shadow: 0 1px 2px #000; transition: opacity 0.8s 0.8s; }
+#gkLoadBar .gkStageTrack { height: 5px; margin-bottom: 2px; overflow: hidden; border-radius: 3px; background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(255, 255, 255, 0.25); }
+#gkLoadBar i { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #d4a72c, #f5d76e); transition: width 0.2s; }
+#gkLoadBar.gkDone { opacity: 0; }
+@media (orientation: portrait) { #gkLoadBar { top: calc(4px + env(safe-area-inset-top, 0px)); bottom: auto; } }
 .gkRow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; width: 100%; max-width: 100%; min-width: 0; min-height: 48px; padding: 4px 10px; box-sizing: border-box; overflow: hidden; border-radius: 12px; background: var(--gk-cell); border: 1px solid var(--gk-line); }
 .gkRow > .gkIco { width: 24px; height: 24px; flex: none; }
 .gkRow span { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }

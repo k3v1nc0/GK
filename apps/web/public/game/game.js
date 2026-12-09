@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261202-u2b4";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261209-laad1";
 import { gearFromItems } from "../shared/equipment-attach.js?v=20261202-u2b";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261202-u2b";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261123-deur1";
@@ -12553,6 +12553,7 @@ function ensureRuntime(world) {
     if (typeof state.runtime.setTreeRange === "function") state.runtime.setTreeRange(gkHudTrees);
     if (typeof state.runtime.setViewRange === "function") state.runtime.setViewRange(gkHudView);
     if (typeof state.runtime.setFullPlayers === "function") state.runtime.setFullPlayers(gkHudFull);
+    watchDownloads();
   }
   return state.runtime;
 }
@@ -16030,6 +16031,35 @@ function setStageBar(done, total) {
   bar.querySelector("i").style.width = pct + "%";
   bar.querySelector("span").textContent = pct >= 100 ? "Wereld geladen: 100 %" : "Wereld laden... " + pct + " %";
   bar.classList.toggle("gkDone", pct >= 100);
+}
+
+// Kevin 9-12: laadbalkje in de game. Modellen komen pas binnen als je in de buurt komt; duurt dat langer dan even
+// (niet uit de browser-cache), dan staat onderin hoeveel procent binnen is. Klaar = 100 % en het balkje vervaagt.
+let loadBarTimer = 0;
+function watchDownloads() {
+  if (!loadBarTimer) loadBarTimer = window.setInterval(tickLoadBar, 250);
+}
+function tickLoadBar() {
+  const runtime = state.runtime;
+  const now = !stage.on && typeof runtime?.getDownloadProgress === "function" ? runtime.getDownloadProgress() : null;
+  let bar = document.getElementById("gkLoadBar");
+  if (now && now.busy > 0 && performance.now() - now.startedAt > 300) {
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "gkLoadBar";
+      bar.innerHTML = '<div class="gkStageTrack"><i></i></div><span></span>';
+      document.body.appendChild(bar);
+    }
+    bar.classList.remove("gkDone");
+    bar.querySelector("i").style.width = now.pct + "%";
+    const mb = function (bytes) { return (bytes / 1048576).toFixed(1).replace(".", ","); };
+    bar.querySelector("span").textContent = "Downloaden... " + now.pct + " %"
+      + (now.files > 1 ? " (" + now.done + " van " + now.files + ")" : "") + (now.total > 0 ? " · " + mb(now.loaded) + " / " + mb(now.total) + " MB" : "");
+  } else if (bar && !bar.classList.contains("gkDone")) {
+    bar.querySelector("i").style.width = "100%";
+    bar.querySelector("span").textContent = "Downloaden klaar: 100 %";
+    bar.classList.add("gkDone");
+  }
 }
 
 // Spelen gekozen: kiesscherm uit en gewoon verder (de modellen blijven in het geheugen, dus de wereld staat er snel).

@@ -15584,10 +15584,13 @@ function resolveChunkDebugCenter(policy) {
     camera.lookAt(stageLook);
   }
 
-  // U2b-2: alle modellen van de wereld alvast ophalen (laadbalk). Geeft een functie terug die { done, total } meldt;
+  // U2b-2: de modellen alvast ophalen (laadbalk). Geeft een functie terug die { done, total } meldt;
   // elke aanroep zet de volgende in gang. Kevin 2-12 (4G): eerst je eigen character (en wat de wereld rond hem al laadt),
   // daarna de rest, dichtstbijzijnde eerst en 3 tegelijk, zodat het beeld bij het character niet hoeft te wachten.
+  // Kevin 9-12: met een plek (near) alleen wat binnen "Objecten laden tot" staat (+1 vak van 14 m) en je eigen
+  // character; de rest komt pas als je in de buurt komt (laadbalkje in de game).
   function preloadWorldModels(worldData = world, near = null) {
+    const range = near ? farRange() : 0;
     const assets = new Map();
     for (const asset of [...(worldData?.assets || []), ...extraRuntimeAssets.values()]) {
       if (asset?.id && asset.sourcePath && asset.assetType === "model" && !assets.has(asset.id)) assets.set(asset.id, asset);
@@ -15600,7 +15603,10 @@ function resolveChunkDebugCenter(policy) {
     };
     for (const entity of Array.isArray(worldData?.entities) ? worldData.entities : []) consider(entity?.modelAssetId || entity?.sourceAssetId, entity?.transform?.position || entity);
     for (const item of Array.isArray(worldData?.interactables) ? worldData.interactables : []) consider(item?.modelAssetId, item?.transform?.position || item);
-    const ids = Array.from(assets.keys());
+    const ownModel = worldData?.player?.modelAssetId || null;
+    const ids = Array.from(assets.keys()).filter(function (id) {
+      return !(range > 0) || id === ownModel || distance.get(id) <= range + 14;
+    });
     const queue = ids.slice().sort(function (a, b) { return (distance.has(a) ? distance.get(a) : Infinity) - (distance.has(b) ? distance.get(b) : Infinity); });
     const started = [];
     const skipped = new Set();
@@ -16715,6 +16721,49 @@ function resolveChunkDebugCenter(policy) {
     }
   }
 
+  // Kevin 9-12: laadbalkje in de game. Een model wordt pas opgehaald als het eerste object ermee in de buurt komt
+  // (vakken tot "Objecten laden tot"); elk bestand dat binnenkomt telt hier mee in bytes. Een nieuwe ronde begint als
+  // er niets meer binnenkwam. De game leest dit met getDownloadProgress().
+  const downloads = { list: [] };
+  function trackDownload() {
+    if (!downloads.list.some(function (entry) { return !entry.done; })) downloads.list = [];
+    const entry = { loaded: 0, total: 0, done: false, startedAt: performance.now() };
+    downloads.list.push(entry);
+    return entry;
+  }
+  function endDownload(entry) {
+    entry.done = true;
+    if (entry.total > 0) entry.loaded = entry.total;
+  }
+  function getDownloadProgress() {
+    const list = downloads.list;
+    let sizedTotal = 0;
+    let sized = 0;
+    let done = 0;
+    for (const entry of list) {
+      if (entry.done) done += 1;
+      if (entry.total > 0) { sizedTotal += entry.total; sized += 1; }
+    }
+    // Nog geen grootte bekend (eerste stukje nog niet binnen): reken dan met de gemiddelde grootte van de andere.
+    const guess = sized ? sizedTotal / sized : 1;
+    let got = 0;
+    let all = 0;
+    for (const entry of list) {
+      const size = entry.total > 0 ? entry.total : guess;
+      all += size;
+      got += entry.done ? size : (entry.total > 0 ? Math.min(entry.loaded, entry.total) : 0);
+    }
+    return {
+      busy: list.length - done,
+      files: list.length,
+      done: done,
+      loaded: Math.round(got),
+      total: Math.round(all),
+      pct: all > 0 ? Math.min(100, Math.floor((got / all) * 100)) : 100,
+      startedAt: list.length ? list[0].startedAt : 0
+    };
+  }
+
   function ensureModelRecord(asset, worldData) {
     if (!asset?.sourcePath) return null;
     let record = modelCache.get(asset.id);
@@ -16723,11 +16772,13 @@ function resolveChunkDebugCenter(policy) {
     record = { status: "loading", gltf: null, waiters: [], sha: asset.sha256 || null };
     modelCache.set(asset.id, record);
     const startedAt = performance.now();
+    const download = trackDownload();
     if (debugWarningsVisibleInCurrentMode()) {
       console.info("[timing] GLTFLoader load start asset=" + asset.id + " path=" + asset.sourcePath);
     }
     try {
       loader.load(asset.sourcePath, function (gltf) {
+        endDownload(download);
         record.status = "ready";
         record.gltf = gltf;
         record.gltf.animations = normalizeAnimations(gltf.animations);
@@ -16745,7 +16796,11 @@ function resolveChunkDebugCenter(policy) {
           });
         }
         for (const waiter of record.waiters.splice(0)) waiter(gltf);
-      }, undefined, function () {
+      }, function (event) {
+        download.loaded = num(event?.loaded, 0);
+        if (event?.lengthComputable && event.total > 0) download.total = event.total;
+      }, function () {
+        endDownload(download);
         record.status = "error";
         loadErrors.push("Model: " + asset.name);
         renderHud();
@@ -16763,6 +16818,7 @@ function resolveChunkDebugCenter(policy) {
         }
       });
     } catch (error) {
+      endDownload(download);
       record.status = "error";
       loadErrors.push("Model: " + asset.name);
       renderHud();
@@ -24475,6 +24531,7 @@ function resolveChunkDebugCenter(policy) {
     zoomGameCamera: zoomGameCamera,
     setStageCamera: setStageCamera,
     preloadWorldModels: preloadWorldModels,
+    getDownloadProgress: getDownloadProgress,
     setGameCameraMode: setGameCameraMode,
     setGameCameraFollowLimit: setGameCameraFollowLimit,
     getGameCameraState: getGameCameraState,
