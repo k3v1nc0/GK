@@ -217,17 +217,31 @@ show_memory
 
 # systemctl start bevestigt alleen dat het proces gestart is. Een migratiebackup
 # kan nog bezig zijn voordat de HTTP-server bereikbaar wordt.
-echo "- Bereikbaarheid controleren op http://127.0.0.1:3001/ (maximaal 30 seconden)"
+echo "=== 6. Wachten tot het spel bereikbaar is ==="
+echo "- Controle op http://127.0.0.1:3001/ (maximaal 20 minuten bij een migratiebackup)"
 if command -v curl >/dev/null 2>&1; then
-  for attempt in {1..10}; do
+  ready_deadline=$((SECONDS + 1200))
+  next_progress=$((SECONDS + 15))
+  while [ "$SECONDS" -lt "$ready_deadline" ]; do
     if curl --fail --silent --output /dev/null --max-time 2 http://127.0.0.1:3001/; then
-      echo "Klaar! De editor is bereikbaar op poort 3001."
+      echo ""
+      echo "Klaar! De reset is goed afgerond en het spel is bereikbaar op poort 3001. Je kunt het spel openen en spelen."
       exit 0
     fi
-    sleep 1
+    if run_root systemctl is-failed --quiet "$EDITOR_SERVICE"; then
+      echo "Fout: de editorservice is mislukt tijdens het opstarten." >&2
+      break
+    fi
+    if [ "$SECONDS" -ge "$next_progress" ]; then
+      echo "- Nog aan het opstarten; een backup of migratie kan tijd kosten. Reset niet opnieuw."
+      next_progress=$((SECONDS + 15))
+    fi
+    sleep 2
   done
+else
+  echo "Fout: curl ontbreekt; bereikbaarheid van het spel kan niet worden gecontroleerd." >&2
 fi
-echo "De service is gestart, maar bereikbaarheid is nog niet bevestigd." >&2
+echo "Het spel is nog niet bevestigd bereikbaar; de reset is niet als geslaagd gemeld." >&2
 echo "Een database-migratie met backup kan enkele minuten duren. Reset niet opnieuw zolang die bezig is." >&2
 echo "Bekijk de voortgang met: journalctl -u ${EDITOR_SERVICE} -n 40 --no-pager" >&2
 exit 1
