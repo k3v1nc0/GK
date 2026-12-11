@@ -25,6 +25,8 @@ test("db-onderhoud: oude logs/claims weg, 20 publicaties, builds behalve actieve
       CREATE TABLE authoring_builds (build_id TEXT PRIMARY KEY, created_at TEXT);
       CREATE TABLE authoring_release (id INTEGER PRIMARY KEY, active_build_id TEXT);`);
     const pad = "x".repeat(2000);
+    // Alles in 1 transactie: anders 10.000 losse schrijfacties (minuten op een trage serverschijf).
+    db.exec("BEGIN");
     for (let i = 0; i < 2500; i += 1) {
       const age = i < 2000 ? 40 : 5;
       db.prepare("INSERT INTO player_connection_events VALUES (?, ?, ?)").run("c" + i, ago(age), pad);
@@ -40,6 +42,7 @@ test("db-onderhoud: oude logs/claims weg, 20 publicaties, builds behalve actieve
       fs.writeFileSync(path.join(buildsRoot, buildId(i), "server.json"), "{}");
     }
     db.prepare("INSERT INTO authoring_release VALUES (1, ?)").run(buildId(2));
+    db.exec("COMMIT");
     fs.mkdirSync(path.join(buildsRoot, buildId(99))); // losse map zonder DB-regel
     fs.utimesSync(path.join(buildsRoot, buildId(99)), new Date(NOW - 2 * DAY), new Date(NOW - 2 * DAY));
     fs.mkdirSync(path.join(buildsRoot, ".tmp-bezig")); // nooit aankomen
