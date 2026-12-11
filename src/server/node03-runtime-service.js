@@ -7,7 +7,7 @@ import { professionProgress } from "../shared/authoring/kinds/profession.js";
 import { lookOptions, normalizeLook } from "../../apps/web/public/shared/character-look.js";
 import { isCombatIntent, sanitizeCombatIntent } from "./runtime/combat-adapter.js";
 import { computeDamage } from "../../apps/web/public/shared/combat-math.js";
-import { tintOfItem } from "../../apps/web/public/shared/equipment-attach.js";
+import { HEADWEAR_OFF, tintOfItem } from "../../apps/web/public/shared/equipment-attach.js";
 import { equipBonusAt, levelEdgePct, statAtLevel, toRealPool } from "../../apps/web/public/shared/level-math.js";
 import { isActorInstanceId, isResourceInstanceId } from "./runtime/actor-runtime.js";
 import { computeHeal, describeEffect, effectBonuses, effectFromSource } from "../../apps/web/public/shared/effect-math.js";
@@ -713,7 +713,8 @@ export class Node03RuntimeService {
         const bonus = gearBonus(gearIds);
         const stats = this.loadPlayerStats(profile.id).byId;
         const stat = (statId, fallback) => (stats[statId] ? effectiveMaxStat(stats[statId], fallback) : fallback);
-        return Object.assign({}, entry, { gearIds,
+        // Kostuum K1b: Hoofddeksel tonen uit = merkje in de lijst (de game laat helm en kap dan weg, ook op het kiesscherm).
+        return Object.assign({}, entry, { gearIds: Number(profile.hide_headwear) === 1 ? gearIds.concat([HEADWEAR_OFF]) : gearIds,
           healthMax: stat(HEALTH_STAT_ID, entry.healthMax), attackPower: stat(ATTACK_POWER_STAT_ID, entry.attackPower) + bonus.attackPower,
           armor: stat(ARMOR_STAT_ID, entry.armor) + bonus.armor, healPower: stat(HEAL_POWER_STAT_ID, entry.healPower),
           character: { profileId: profile.id, level: safeInteger(levelOf.get(profile.id)?.level, 1),
@@ -983,6 +984,21 @@ export class Node03RuntimeService {
       action: "unequip",
       message: (itemId ? displayForItem(ctx.catalogs, itemId) : "Item") + " uitgedaan.",
       events: [{ type: "unequipped", slotId, itemInstanceId: row.item_instance_id }],
+      grants: []
+    };
+  }
+
+  // Kostuum K1b (Kevin 11-12): knop Hoofddeksel tonen (C). Uit = helm, muts en de kap van je outfit niet zichtbaar,
+  // voor jou en voor andere spelers (de server zet het mee in je uitrustingslijst). De bonus van de helm telt gewoon mee.
+  setHeadwear(ctx, payload) {
+    const show = payload.show !== false && payload.show !== "false" && payload.show !== 0;
+    this.db.prepare("UPDATE player_profiles SET hide_headwear = ? WHERE id = ?").run(show ? 0 : 1, ctx.profile.id);
+    ctx.profile.hide_headwear = show ? 0 : 1;
+    this.mmoService?.refreshPlayerGear?.(ctx.profile.id);
+    return {
+      action: "headwear",
+      message: show ? "Hoofddeksel zichtbaar." : "Hoofddeksel verborgen.",
+      events: [{ type: "headwear", show }],
       grants: []
     };
   }
@@ -1519,6 +1535,7 @@ export class Node03RuntimeService {
     if (action === "maker_level") return this.makerSetLevel(ctx, payload, operationId);
     if (action === "maker_xp") return this.makerGiveXp(ctx, payload, operationId);
     if (action === "loadout_set") return this.setLoadoutSlot(ctx, payload);
+    if (action === "headwear") return this.setHeadwear(ctx, payload);
     if (action === "profession_forget") return this.forgetProfession(ctx, payload);
     if (this.isPlayerDead(ctx)) {
       const error = new Error("Je speler is verslagen. Gebruik Respawn om verder te spelen.");
@@ -3316,6 +3333,8 @@ export class Node03RuntimeService {
       currencies,
       inventory,
       equipment,
+      // Kostuum K1b: knop Hoofddeksel tonen (C).
+      headwearHidden: Number(ctx.profile.hide_headwear) === 1,
       // Fase 5: vak 1 (auto-aanval), de vaardigheden van je klasse en de indeling van vak 2 en 3.
       skills: this.skillsForHud(ctx),
       catalog: this.loadHudCatalog(ctx),

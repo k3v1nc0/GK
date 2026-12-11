@@ -7,7 +7,7 @@
 import {
   WEAR_POINT, attachPointDef, attachPointForItem, bodyModelForItem, cleanPointEntry, itemBodyOffset, itemOffsetFields, lookPointEntry,
   normalizeBodyHides, pointOffset, tintOfItem
-} from "../shared/equipment-attach.js?v=20261211-k1";
+} from "../shared/equipment-attach.js?v=20261211-k1b";
 
 // U3 (30-11): een harnasstuk buigt mee met het lijf (geen punt, geen G/R/T); het verbergt stukken van het lijf.
 const isWear = (body) => attachPointForItem(body) === WEAR_POINT;

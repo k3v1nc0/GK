@@ -39,7 +39,7 @@ import { createSkyLayer } from "./sky-render.js?v=20261120-sky2";
 import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=20261123-muur14";
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
-import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261211-k1";
+import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261211-k1b";
 import { LOOK_PARTS, isLookOnlyRow } from "./character-look.js?v=20261202-u2b";
 import { mergeCharacter, releaseMergedMesh, unmergeCharacter } from "./character-merge.js?v=20261202-atlas";
 export {
@@ -11190,7 +11190,7 @@ function resolveChunkDebugCenter(policy) {
         if (entry.wear || entry.pointKey === WEAR_POINT) {
           // U5: eerst los (verbergen kijkt naar wat zichtbaar is), daarna opnieuw samenvoegen.
           unmergeCharacter(clone);
-          const worn = wearOnBody(THREE, clone, gltf.scene, entry.hides || [], castShadow === true);
+          const worn = wearOnBody(THREE, clone, gltf.scene, entry.hides || [], castShadow === true, entry.hideMeshes || null);
           if (entry.tint) tintGear(worn.meshes, entry.tint);
           applied.attaches.push(worn);
           scheduleMerge(clone);
@@ -11290,7 +11290,7 @@ function resolveChunkDebugCenter(policy) {
     if (skin) tintGear(lookBodyMeshes(model), skin.tint);
     for (const { entry, gltf } of gear) {
       if (entry.wear || entry.pointKey === WEAR_POINT) {
-        const worn = wearOnBody(THREE, model, gltf.scene, entry.hides || [], false);
+        const worn = wearOnBody(THREE, model, gltf.scene, entry.hides || [], false, entry.hideMeshes || null);
         if (entry.tint) tintGear(worn.meshes, entry.tint);
         continue;
       }

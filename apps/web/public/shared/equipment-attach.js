@@ -35,17 +35,24 @@ export function attachPointForItem(item) {
 }
 
 // Kostuum K1 (Kevin 11-12): een outfit (vak Outfit, met een model) neemt het uiterlijk over van het harnas op borst,
-// handen, benen en voeten. Het vak Hoofd blijft zichtbaar (kap, muts), tenzij "Verbergt ook het vak Hoofd" aan staat.
-// Welke lijfstukken weg moeten (handen wel of niet) zegt de outfit zelf met Verbergt van het lijf.
+// handen, benen en voeten. Welke lijfstukken weg moeten (handen wel of niet) zegt de outfit zelf met Verbergt van het lijf.
+// K1b: een outfit kan een kap hebben: een los object in dezelfde glb waarvan de naam eindigt op _Kap (vinkje "Heeft een
+// kap", veld outfitHidesHead). Met de kap op gaan het haar en het vak Hoofd (helm, muts) weg; het gezicht blijft.
+// Knop Hoofddeksel tonen (C) uit = de server zet HEADWEAR_OFF in de lijst: geen helm, geen muts en geen kap.
 export const OUTFIT_SLOT = "outfit";
 export const OUTFIT_COVERS = Object.freeze(["chest", "hands", "legs", "feet"]);
+export const HEADWEAR_OFF = "gk.headwear.off";
+export const HOOD_TAGS = Object.freeze(["kap", "hood"]);
+const outfitHasHood = (item) => item?.outfitHidesHead === true;
 export function outfitCoveredSlots(itemIds, items) {
   const covered = new Set();
-  for (const itemId of Array.isArray(itemIds) ? itemIds : []) {
+  const list = Array.isArray(itemIds) ? itemIds : [];
+  if (list.includes(HEADWEAR_OFF)) covered.add("head");
+  for (const itemId of list) {
     const item = items && typeof items === "object" ? items[itemId] : null;
     if (!item || slotKeyOf(item) !== OUTFIT_SLOT || !bodyModelForItem(item)) continue;
     for (const slot of OUTFIT_COVERS) covered.add(slot);
-    if (item.outfitHidesHead === true) covered.add("head");
+    if (outfitHasHood(item)) covered.add("head");
   }
   return covered;
 }
@@ -215,6 +222,7 @@ export function gearFromItems(itemIds, items, lookPoints = null) {
   const out = [];
   const ids = Array.isArray(itemIds) ? itemIds : [];
   const covered = outfitCoveredSlots(ids, items);
+  const headwearOff = ids.includes(HEADWEAR_OFF);
   for (const itemId of ids) {
     const item = items && typeof items === "object" ? items[itemId] : null;
     if (!item) continue;
@@ -228,6 +236,13 @@ export function gearFromItems(itemIds, items, lookPoints = null) {
     const tint = tintOfItem(item);
     if (pointKey === WEAR_POINT) {
       const worn = { itemId: String(itemId), assetId, pointKey, wear: true, hides: normalizeBodyHides(item.bodyHides) };
+      // K1b: outfit met kap. Kap op = haar weg; Hoofddeksel tonen uit = het kap-object weg en het haar blijft.
+      if (slotKeyOf(item) === OUTFIT_SLOT && outfitHasHood(item)) {
+        if (headwearOff) {
+          worn.hides = worn.hides.filter((tag) => tag !== "haar");
+          worn.hideMeshes = HOOD_TAGS.slice();
+        } else if (!worn.hides.includes("haar")) worn.hides.push("haar");
+      }
       if (tint) worn.tint = tint;
       out.push(worn);
       continue;
@@ -248,7 +263,9 @@ export function gearFromItems(itemIds, items, lookPoints = null) {
 // skelet: de botten worden dan 1 keer per beeld uitgerekend. Daarna gaan de stukken van het lijf eronder uit
 // (veld Verbergt van het lijf), zodat er niets doorheen prikt. Geeft { wear, meshes, hidden } terug.
 // THREE komt van de aanroeper (dit bestand importeert geen three).
-export function wearOnBody(THREE, character, sourceScene, hides = [], castShadow = false) {
+// K1b: skipTags = stukken uit het bestand die niet mee mogen (de kap als Hoofddeksel tonen uit staat); ze worden niet
+// eens aangemaakt, dus ze kosten ook niets.
+export function wearOnBody(THREE, character, sourceScene, hides = [], castShadow = false, skipTags = null) {
   const worn = { wear: true, meshes: [], hidden: [] };
   if (!character || !sourceScene) return worn;
   const bones = new Map();
@@ -267,6 +284,7 @@ export function wearOnBody(THREE, character, sourceScene, hides = [], castShadow
   sourceScene.updateMatrixWorld(true);
   sourceScene.traverse(function (source) {
     if (!source.isSkinnedMesh || !source.skeleton) return;
+    if (Array.isArray(skipTags) && skipTags.length && skipTags.includes(bodyPartTag(source.name))) return;
     const mapped = source.skeleton.bones.map((bone) => findBone(bone?.name));
     if (!mapped.length || mapped.some((bone) => !bone)) return;
     const shared = body.skeleton.bones.length === mapped.length && mapped.every((bone, index) => bone === body.skeleton.bones[index]);

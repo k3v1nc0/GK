@@ -19,6 +19,7 @@ import { createSampleRing, summarizeSamples } from "./runtime/world-clock.js";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { createInterestIndex, dueForTier, shouldDisconnect, TIER } from "./runtime/interest.js";
 import { lookKey, lookOptions, normalizeLook } from "../../apps/web/public/shared/character-look.js";
+import { HEADWEAR_OFF } from "../../apps/web/public/shared/equipment-attach.js";
 import { AUTH_TIMEOUT_MS, CLOSE_CODES, PROTOCOL_NAME, PROTOCOL_VERSION as PROTOCOL_V1, validateClientMessage } from "../../apps/web/public/shared/protocol-v1.js";
 
 const HEARTBEAT_INTERVAL_MS = Math.max(1000, Number(process.env.GAME_WS_HEARTBEAT_INTERVAL_MS || 15000));
@@ -2413,6 +2414,14 @@ export class MmoService {
       `).all(playerId).map((row) => String(row.item_id || "")).filter(Boolean).slice(0, 16);
     } catch {
       gear = [];
+    }
+    // Kostuum K1b (11-12): Hoofddeksel tonen uit = een merkje in dezelfde lijst. Zo gaat het met de uitrusting mee
+    // (AOI, alleen bij wisselen) en hoeft het protocol niet te veranderen. Oude games negeren het onbekende id.
+    try {
+      const profile = this.db.prepare("SELECT hide_headwear FROM player_profiles WHERE id = ? LIMIT 1").get(playerId);
+      if (Number(profile?.hide_headwear) === 1) gear = gear.concat([HEADWEAR_OFF]);
+    } catch {
+      // Oude database zonder kolom: hoofddeksel gewoon zichtbaar.
     }
     this.gearByPlayerId.set(playerId, gear);
     return gear;

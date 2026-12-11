@@ -3438,6 +3438,10 @@ export function createGkHud(api) {
       h("div", { class: "gkDollMid" }, [h("div", { class: "gkPortrait" }, [portraitUrl ? h("img", { src: portraitUrl, alt: "" }) : ico("pointy-hat")]),
         h("strong", { text: (d.player?.className || "") + " · Level " + (d.s03?.progression?.level || 1) })]),
       h("div", { class: "gkDoll" }, slots.map(slotButton)),
+      // Kostuum K1b (Kevin 11-12): zoals ESO. Uit = geen helm, muts of kap van je outfit (ook voor andere spelers).
+      h("button", { type: "button", class: "gkBtn", "data-act": "headwear", "aria-pressed": d.s03?.headwearHidden === true ? "false" : "true",
+        title: "Helm, muts en kap van je outfit laten zien of verbergen. De helm telt altijd mee." },
+        [ico("visored-helm"), d.s03?.headwearHidden === true ? "Hoofddeksel: verborgen" : "Hoofddeksel: zichtbaar"]),
       h("div", { class: "gkStatGrid" }, [
         statRow("hearts", "Levens", fmt(health.cur) + " / " + fmt(health.max)),
         statRow("broadsword", "Kracht", fmt(base("stat.attack_power") + bonus.attack), bonus.attack),
@@ -6031,6 +6035,7 @@ export function createGkHud(api) {
       case "detail-close": store.item = null; save(); renderSheetOrService(); break;
       case "equip": api.run03("equip", null, itemPayload(key)); store.item = null; save(); break;
       case "unequip": api.run03("unequip", null, { slotId: id }); store.item = null; save(); break;
+      case "headwear": api.run03("headwear", null, { show: data().s03?.headwearHidden === true }); break;
       case "use": api.run03("use", null, { itemId: id }); break;
       case "destroy": {
         const item = inventoryEntries().find(function (entry) { return entry.key === key; }) || null;
