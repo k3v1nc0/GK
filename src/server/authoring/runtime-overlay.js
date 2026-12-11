@@ -33,7 +33,7 @@ const ITEM_FIELD_TO_RUNTIME = {
 };
 // Uitrusting U1b (25-11): hoe een item aan het lichaam hangt (blok 👕 Aan het lichaam); de game leest dezelfde namen.
 const ITEM_BODY_NUMBERS = ["bodyX", "bodyY", "bodyZ", "bodyRotX", "bodyRotY", "bodyRotZ"];
-const ITEM_BODY_KEYS = ["bodyModelAssetId", "bodyPoint", "bodyScaleBp", "bodyHides", "bodyTintOn", "bodyTint", "bodyTintPct"].concat(ITEM_BODY_NUMBERS);
+const ITEM_BODY_KEYS = ["bodyModelAssetId", "bodyPoint", "bodyScaleBp", "bodyHides", "bodyTintOn", "bodyTint", "bodyTintPct", "outfitHidesHead"].concat(ITEM_BODY_NUMBERS);
 export const CANONICAL_ITEM_RUNTIME_KEYS = ["id", "worldModelScale", "visualStackable", "light"].concat(Object.values(ITEM_FIELD_TO_RUNTIME), ITEM_BODY_KEYS);
 
 // Zet een canoniek item om naar de vorm die node03 uit catalogs.items leest. Velden die Canoniek kent
@@ -72,6 +72,8 @@ export function runtimeItemFromCanonical(item, legacy = null) {
   if (Number.isInteger(item.bodyScaleBp) && item.bodyScaleBp > 0 && item.bodyScaleBp !== 10000) runtime.bodyScaleBp = item.bodyScaleBp;
   // U3 (30-11): harnasstuk verbergt stukken van het lijf (bijv. ["borst"]).
   if (Array.isArray(item.bodyHides) && item.bodyHides.length) runtime.bodyHides = item.bodyHides.filter((tag) => typeof tag === "string" && tag).slice(0, 16);
+  // Kostuum K1 (11-12): outfit verbergt ook het vak Hoofd (alleen als het aan staat).
+  if (item.outfitHidesHead === true) runtime.outfitHidesHead = true;
   // U4 (1-12): kleur op het lichaam (alleen als hij aan staat; 100 % sturen we niet mee).
   const tintColor = typeof item.bodyTint === "string" && /^#[0-9a-f]{6}$/i.test(item.bodyTint) ? item.bodyTint.toLowerCase() : "#c8d2dc";
   if ((item.bodyTintOn === "metal" || item.bodyTintOn === "all") && item.bodyTintPct !== 0) {

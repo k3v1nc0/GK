@@ -26,7 +26,10 @@ export const EQUIPMENT_SLOT_DEFS = Object.freeze([
   { id: "equipment_slot.main_hand", key: "main_hand", name: "Wapenhand", icon: "🗡️" },
   { id: "equipment_slot.off_hand", key: "off_hand", name: "Andere hand", icon: "🛡️" },
   { id: "equipment_slot.neck", key: "neck", name: "Ketting", icon: "📿" },
-  { id: "equipment_slot.ring", key: "ring", name: "Ring", icon: "💍" }
+  { id: "equipment_slot.ring", key: "ring", name: "Ring", icon: "💍" },
+  // Kostuum K1 (Kevin 11-12): een outfit/kostuum alleen voor het uiterlijk (zoals ESO). Het harnas eronder telt mee,
+  // maar je ziet het niet. De naam (Outfit/Costume) kies je hier zelf.
+  { id: "equipment_slot.outfit", key: "outfit", name: "Outfit", icon: "🎭" }
 ]);
 
 const SLOT_ON_GROUP = "✅ Welke vakken zijn er";

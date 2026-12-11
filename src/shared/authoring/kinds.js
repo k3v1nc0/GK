@@ -187,6 +187,13 @@ export const CANONICAL_KINDS = {
       bodyHides: { type: "tagList", required: false, maxItems: 16, audience: "client", label: "Verbergt van het lijf",
         ui: ui("🙈", "tags", "werkbank", { group: BODY_GROUP }), default: null,
         help: help("Welke stukken van het lijf verdwijnen als je dit draagt. Het woord na de laatste _ in Blender telt: borst verbergt Man_Borst en Vrouw_Borst.", "Klik de stukken aan bij 🧍 Passen. Borstharnas: borst. Handschoenen: handen. Een helm meestal niets.", "Het lijf prikt door het harnas → zet dat stuk hier aan. Er zit een gat → zet het stuk uit.") },
+      // Kostuum K1 (Kevin 11-12): een outfit verbergt het harnas op borst, handen, benen en voeten (telt wel mee).
+      // Het hoofd-vak (kap, muts, helm) blijft zichtbaar, tenzij dit vinkje aan staat.
+      outfitHidesHead: { type: "boolean", required: false, audience: "client", label: "Verbergt ook het vak Hoofd",
+        ui: ui("🪖", "toggle", "werkbank", { group: BODY_GROUP, when: { key: "equipSlot", is: ["equipment_slot.outfit"] } }), default: false,
+        help: help("Alleen voor een outfit. Een outfit verbergt altijd het harnas op borst, handen, benen en voeten (het telt wel mee voor kracht en pantser). Het vak Hoofd blijft zichtbaar, zodat je er een kap of muts bij draagt. Aan = ook de helm of kap verdwijnt.",
+          "Uit voor gewone kleding (bakker met muts). Aan voor een outfit met een eigen kap of hoofddeksel erin.",
+          "Helm prikt door de kap van de outfit → zet dit aan. Je muts verdwijnt bij de outfit → zet dit uit.") },
       bodyX: bodyMove("Schuiven (X)", "🔴", "rode"),
       bodyY: bodyMove("Schuiven (Y)", "🟢", "groene"),
       bodyZ: bodyMove("Schuiven (Z)", "🔵", "blauwe"),

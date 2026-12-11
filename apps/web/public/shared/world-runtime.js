@@ -39,7 +39,7 @@ import { createSkyLayer } from "./sky-render.js?v=20261120-sky2";
 import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=20261123-muur14";
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
-import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261202-u2b";
+import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261211-k1";
 import { LOOK_PARTS, isLookOnlyRow } from "./character-look.js?v=20261202-u2b";
 import { mergeCharacter, releaseMergedMesh, unmergeCharacter } from "./character-merge.js?v=20261202-atlas";
 export {

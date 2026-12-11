@@ -148,9 +148,9 @@ test("kaart naar build: Balans, Terugkomtijden en Uitrustingsvakken komen in de 
   // Zonder kaarten: de standaarden uit het schema.
   const plain = buildRuntimeWorld({});
   assert.equal(plain.gameProject.playerRules.byType.combat_rules[0].xpRatePct, 100);
-  assert.equal(Object.keys(plain.gameProject.catalogs.equipmentSlots).length, 9);
+  assert.equal(Object.keys(plain.gameProject.catalogs.equipmentSlots).length, 10);
   assert.equal(respawnPoliciesFrom(null).length, 4);
-  assert.equal(equipmentSlotsFrom({ on_ring: false }).length, 8);
+  assert.equal(equipmentSlotsFrom({ on_ring: false }).length, 9);
 });
 
 test("een item in een vak dat uit staat kan niemand dragen (rood), en een pickup heeft geen zone meer nodig", () => {

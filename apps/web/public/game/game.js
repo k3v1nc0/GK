@@ -1,5 +1,5 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261209-laad8";
-import { gearFromItems } from "../shared/equipment-attach.js?v=20261202-u2b";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261211-k1";
+import { gearFromItems } from "../shared/equipment-attach.js?v=20261211-k1";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261202-u2b";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
@@ -9,7 +9,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261130-u3h3";
-import { createGkHud } from "./hud/gk-hud.js?v=20261209-laad6";
+import { createGkHud } from "./hud/gk-hud.js?v=20261211-k1";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {

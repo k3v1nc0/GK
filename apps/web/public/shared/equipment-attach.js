@@ -17,7 +17,7 @@ export const ATTACH_POINT_KEYS = Object.freeze(ATTACH_POINTS.map((point) => poin
 // U2a/U3 (30-11): een harnasstuk (hoofd, borst, handen, benen, voeten) hangt niet aan één bot maar buigt mee met het
 // hele lijf: het stuk heeft zelf het skelet (zelfde botnamen) en de game bindt het aan de botten van het character.
 export const WEAR_POINT = "body";
-const SLOT_POINT = Object.freeze({ main_hand: "right_hand", off_hand: "left_hand", head: WEAR_POINT, chest: WEAR_POINT, hands: WEAR_POINT, legs: WEAR_POINT, feet: WEAR_POINT });
+const SLOT_POINT = Object.freeze({ main_hand: "right_hand", off_hand: "left_hand", head: WEAR_POINT, chest: WEAR_POINT, hands: WEAR_POINT, legs: WEAR_POINT, feet: WEAR_POINT, outfit: WEAR_POINT });
 const DEG = Math.PI / 180;
 const num = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
 
@@ -25,12 +25,29 @@ export function attachPointDef(key) {
   return ATTACH_POINTS.find((point) => point.key === key) || null;
 }
 
+const slotKeyOf = (item) => String(item?.equipSlot || item?.equipmentSlotRef || "").replace(/^equipment_slot\./, "");
+
 // Welk punt een item gebruikt: het eigen veld "Waar op het lichaam", anders vanzelf uit de uitrustingsplek.
 export function attachPointForItem(item) {
   const own = String(item?.bodyPoint || "auto");
   if (own !== "auto" && (ATTACH_POINT_KEYS.includes(own) || own === WEAR_POINT)) return own;
-  const slot = String(item?.equipSlot || item?.equipmentSlotRef || "").replace(/^equipment_slot\./, "");
-  return SLOT_POINT[slot] || null;
+  return SLOT_POINT[slotKeyOf(item)] || null;
+}
+
+// Kostuum K1 (Kevin 11-12): een outfit (vak Outfit, met een model) neemt het uiterlijk over van het harnas op borst,
+// handen, benen en voeten. Het vak Hoofd blijft zichtbaar (kap, muts), tenzij "Verbergt ook het vak Hoofd" aan staat.
+// Welke lijfstukken weg moeten (handen wel of niet) zegt de outfit zelf met Verbergt van het lijf.
+export const OUTFIT_SLOT = "outfit";
+export const OUTFIT_COVERS = Object.freeze(["chest", "hands", "legs", "feet"]);
+export function outfitCoveredSlots(itemIds, items) {
+  const covered = new Set();
+  for (const itemId of Array.isArray(itemIds) ? itemIds : []) {
+    const item = items && typeof items === "object" ? items[itemId] : null;
+    if (!item || slotKeyOf(item) !== OUTFIT_SLOT || !bodyModelForItem(item)) continue;
+    for (const slot of OUTFIT_COVERS) covered.add(slot);
+    if (item.outfitHidesHead === true) covered.add("head");
+  }
+  return covered;
 }
 
 // Het model aan het lichaam: eigen model, anders het model op de grond.
@@ -196,9 +213,13 @@ export function detachFromBone(attach) {
 // punt (wapenhand, andere hand of een eigen punt) en een model. Puur en gesorteerd, zodat een gelijke lijst gelijk blijft.
 export function gearFromItems(itemIds, items, lookPoints = null) {
   const out = [];
-  for (const itemId of Array.isArray(itemIds) ? itemIds : []) {
+  const ids = Array.isArray(itemIds) ? itemIds : [];
+  const covered = outfitCoveredSlots(ids, items);
+  for (const itemId of ids) {
     const item = items && typeof items === "object" ? items[itemId] : null;
     if (!item) continue;
+    // Kostuum K1: onder een outfit zie je het harnas niet (het telt wel mee, dat beslist de server).
+    if (covered.has(slotKeyOf(item))) continue;
     const pointKey = attachPointForItem(item);
     const assetId = bodyModelForItem(item);
     if (!pointKey || !assetId) continue;
