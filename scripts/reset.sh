@@ -215,4 +215,19 @@ run_root systemctl start "$EDITOR_SERVICE"
 ensure_services_running
 show_memory
 
-echo "Klaar! De editor draait weer netjes op de achtergrond."
+# systemctl start bevestigt alleen dat het proces gestart is. Een migratiebackup
+# kan nog bezig zijn voordat de HTTP-server bereikbaar wordt.
+echo "- Bereikbaarheid controleren op http://127.0.0.1:3001/ (maximaal 30 seconden)"
+if command -v curl >/dev/null 2>&1; then
+  for attempt in {1..10}; do
+    if curl --fail --silent --output /dev/null --max-time 2 http://127.0.0.1:3001/; then
+      echo "Klaar! De editor is bereikbaar op poort 3001."
+      exit 0
+    fi
+    sleep 1
+  done
+fi
+echo "De service is gestart, maar bereikbaarheid is nog niet bevestigd." >&2
+echo "Een database-migratie met backup kan enkele minuten duren. Reset niet opnieuw zolang die bezig is." >&2
+echo "Bekijk de voortgang met: journalctl -u ${EDITOR_SERVICE} -n 40 --no-pager" >&2
+exit 1

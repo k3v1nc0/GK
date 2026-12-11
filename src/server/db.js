@@ -128,10 +128,12 @@ export async function applyMigrations(db, rootDir, databasePath = resolveDatabas
   const backupOnce = async function (file) {
     if (backedUp) return;
     const targetDir = migrationBackupTarget(databasePath, file);
+    console.info("[migratie] " + file + ": backup van database, assets en builds maken; de server is daarna pas bereikbaar. Dit kan enkele minuten duren.");
     const backupResult = await backupImpl({
       sourceDb: db, sourceDatabasePath: databasePath, assetsPath: resolveAssetsPath(rootDir), targetDir, rootDir,
       sourceSha: process.env.RELEASE_SHA || process.env.GITHUB_SHA || "unknown"
     });
+    console.info("[migratie] " + file + ": backup controleren.");
     verifyImpl(backupResult.targetDir);
     backedUp = true;
   };
@@ -186,6 +188,7 @@ export async function applyMigrations(db, rootDir, databasePath = resolveDatabas
       if (prepared.foreignKeysOff) db.exec("PRAGMA foreign_keys = ON;");
     }
     pruneMigrationBackups(databasePath);
+    console.info("[migratie] " + file + ": voltooid.");
   }
 }
 
