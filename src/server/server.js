@@ -8,6 +8,7 @@ import { WebSocketServer } from "ws";
 import { JOIN_TICKET_PATH, WS_PATH } from "../../apps/web/public/shared/protocol-v1.js";
 import { loadEnvFile } from "./env.js";
 import { openDatabase, resolveDatabasePath } from "./db.js";
+import { createDbMaintenance } from "./db-maintenance.js";
 import { pruneOperationReceipts } from "./persistence/operation-contract.js";
 import { AuthService } from "./auth-service.js";
 import { UserAdminService } from "./user-admin-service.js";
@@ -103,6 +104,19 @@ const receiptPruneTimer = setInterval(() => {
   } catch (error) { console.error("[bonnen] opruimen mislukt:", error.message); }
 }, 20000);
 if (typeof receiptPruneTimer.unref === "function") receiptPruneTimer.unref();
+// Kevin 11-12: database klein houden (logs/claims 30 dagen, 20 publicaties, 20 builds + actieve, lege ruimte terug).
+// 1 minuut na de start en daarna elke 6 uur, in kleine stukjes. Zie src/server/db-maintenance.js.
+const dbMaintenance = createDbMaintenance(db, { buildsRoot: authoringBuildsRoot });
+const runDbMaintenance = function () {
+  const startedAt = performance.now();
+  dbMaintenance.runCycle().then(function (summary) {
+    if (summary.total) console.log("[db-onderhoud] " + JSON.stringify(summary) + " in " + Math.round(performance.now() - startedAt) + " ms");
+  }).catch(function (error) { console.error("[db-onderhoud] mislukt:", error.message); });
+};
+const dbMaintenanceFirst = setTimeout(runDbMaintenance, 60000);
+const dbMaintenanceTimer = setInterval(runDbMaintenance, 6 * 60 * 60 * 1000);
+if (typeof dbMaintenanceFirst.unref === "function") dbMaintenanceFirst.unref();
+if (typeof dbMaintenanceTimer.unref === "function") dbMaintenanceTimer.unref();
 // Kevin 22-11 (nachttest): als de server stopt, opschrijven waarom: in de nachtlog (bot-logs) en bij een crash de
 // hele fout in server-fouten.log. Daarna stopt hij zoals altijd (geen ander gedrag, alleen een spoor).
 function crashTrace(kind, error) {

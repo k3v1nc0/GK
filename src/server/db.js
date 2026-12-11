@@ -25,6 +25,9 @@ export async function openDatabase(rootDir) {
   }
   fs.mkdirSync(path.dirname(databasePath), { recursive: true });
   const db = new DatabaseSync(databasePath);
+  // Kevin 11-12: gewiste data laat anders voor altijd lege ruimte achter (DB 2,67 GB met 207 MB echte data).
+  // Werkt alleen direct op een nieuwe DB; een bestaande DB krijgt dit eenmalig via scripts/compact-db.js.
+  db.exec("PRAGMA auto_vacuum = INCREMENTAL;");
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec("PRAGMA synchronous = NORMAL;");
@@ -118,14 +121,23 @@ export async function applyMigrations(db, rootDir, databasePath = resolveDatabas
   const hasChecksumTable = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'migration_checksums'").get());
   const backupImpl = options.createBackup || createDatabaseBackup;
   const verifyImpl = options.verifyBackup || verifyBackup;
-
-  if (!hasChecksumTable && (appliedFiles.length || pendingFiles.length)) {
-    const targetDir = migrationBackupTarget(databasePath, "migration-checksum-baseline.sql");
+  // Kevin 11-12 (back-up duurde een kwartier): eerst maakte de server voor ELKE nieuwe migratie een volledige back-up
+  // (hele DB + assets + builds). Nu 1 back-up per start, voor de eerste wijziging: die bevat de stand van voor alle
+  // migraties van deze start, dus terugzetten blijft net zo goed mogelijk.
+  let backedUp = false;
+  const backupOnce = async function (file) {
+    if (backedUp) return;
+    const targetDir = migrationBackupTarget(databasePath, file);
     const backupResult = await backupImpl({
       sourceDb: db, sourceDatabasePath: databasePath, assetsPath: resolveAssetsPath(rootDir), targetDir, rootDir,
       sourceSha: process.env.RELEASE_SHA || process.env.GITHUB_SHA || "unknown"
     });
     verifyImpl(backupResult.targetDir);
+    backedUp = true;
+  };
+
+  if (!hasChecksumTable && (appliedFiles.length || pendingFiles.length)) {
+    await backupOnce("migration-checksum-baseline.sql");
   }
   db.exec(`CREATE TABLE IF NOT EXISTS migration_checksums (
     id TEXT PRIMARY KEY,
@@ -152,12 +164,7 @@ export async function applyMigrations(db, rootDir, databasePath = resolveDatabas
     if (hasMigration.get(file)) continue;
     const sql = sqlByFile.get(file);
     const checksum = migrationChecksum(sql);
-    const targetDir = migrationBackupTarget(databasePath, file);
-    const backupResult = await backupImpl({
-      sourceDb: db, sourceDatabasePath: databasePath, assetsPath: resolveAssetsPath(rootDir), targetDir, rootDir,
-      sourceSha: process.env.RELEASE_SHA || process.env.GITHUB_SHA || "unknown"
-    });
-    verifyImpl(backupResult.targetDir);
+    await backupOnce(file);
     const prepared = sqlForTransaction(file, sql);
     if (prepared.foreignKeysOff) db.exec("PRAGMA foreign_keys = OFF;");
     db.exec("BEGIN IMMEDIATE");

@@ -16,7 +16,8 @@ const now = function () {
   return new Date().toISOString();
 };
 
-export const DEFAULT_PUBLISH_HISTORY_RETENTION = 50;
+// Kevin 11-12: 20 i.p.v. 50 (elke rij is een hele wereld van ~1 MB; de terugzetlijst toont er ook 20).
+export const DEFAULT_PUBLISH_HISTORY_RETENTION = 20;
 
 function normalizePublishHistoryRetentionLimit(value = DEFAULT_PUBLISH_HISTORY_RETENTION) {
   const limit = Number(value);

@@ -30,10 +30,12 @@ test("echte migraties accepteren alleen de historische dubbele 006 en maken veri
   try {
     db = await openDatabase(rootDir);
     assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
-    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM migrations").get().total, 34);
-    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM migration_checksums").get().total, 34);
+    const migrationCount = fs.readdirSync(path.resolve("db", "migrations")).filter((file) => file.endsWith(".sql")).length;
+    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM migrations").get().total, migrationCount);
+    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM migration_checksums").get().total, migrationCount);
+    assert.equal(db.prepare("PRAGMA auto_vacuum").get().auto_vacuum, 2, "nieuwe DB geeft lege ruimte vrij (incremental)");
     const backupDirs = fs.readdirSync(path.join(rootDir, "db", "migration-backups"));
-    assert.equal(backupDirs.length, 2, "alleen de twee nieuwste migratiebackups blijven bewaard");
+    assert.equal(backupDirs.length, 1, "1 back-up per start, niet 1 per migratie");
   } finally {
     if (db) db.close();
     if (previous.root === undefined) delete process.env.GK_TEST_ROOT; else process.env.GK_TEST_ROOT = previous.root;

@@ -223,7 +223,7 @@ test("restore preserves existing internal migration edges while moving visible n
 test("publish history retention keeps existing rows when the limit is reached exactly", function () {
   const db = createPublishHistoryDatabase();
   seedPublishHistory(db, 49);
-  const repository = new GraphRepository(db);
+  const repository = new GraphRepository(db, { publishHistoryRetentionLimit: 50 });
 
   repository.publishWorld({ buildId: "current-build", zones: [] }, "actor-test", {
     buildId: "current-build",
@@ -239,7 +239,7 @@ test("publish history retention keeps existing rows when the limit is reached ex
 test("publish history retention keeps the newest 50 rows and cascades dependent rows", function () {
   const db = createPublishHistoryDatabase();
   seedPublishHistory(db, 55);
-  const repository = new GraphRepository(db);
+  const repository = new GraphRepository(db, { publishHistoryRetentionLimit: 50 });
 
   repository.publishWorld({ buildId: "current-build", zones: [{ id: "zone-current" }] }, "actor-test", {
     buildId: "current-build",
