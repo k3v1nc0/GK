@@ -7831,6 +7831,8 @@ async function runNode03Action(action, targetId, extra = {}) {
         entryKey: extra.entryKey || null,
         // Fase 9: een beroep vergeten.
         professionId: extra.professionId || null,
+        // Kostuum K1b: knop Hoofddeksel tonen (aan/uit).
+        show: typeof extra.show === "boolean" ? extra.show : null,
         autoLoot: gkHud && typeof gkHud.autoLoot === "function" ? gkHud.autoLoot() === true : null,
         operationId: "node03:" + state.net.clientSessionId + ":" + Date.now() + ":" + Math.random().toString(36).slice(2, 8)
       })
