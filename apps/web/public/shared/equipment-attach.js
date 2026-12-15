@@ -44,13 +44,13 @@ export const OUTFIT_COVERS = Object.freeze(["chest", "hands", "legs", "feet"]);
 export const HEADWEAR_OFF = "gk.headwear.off";
 export const HOOD_TAGS = Object.freeze(["kap", "hood"]);
 const outfitHasHood = (item) => item?.outfitHidesHead === true;
-export function outfitCoveredSlots(itemIds, items) {
+export function outfitCoveredSlots(itemIds, items, wearerModel = null) {
   const covered = new Set();
   const list = Array.isArray(itemIds) ? itemIds : [];
   if (list.includes(HEADWEAR_OFF)) covered.add("head");
   for (const itemId of list) {
     const item = items && typeof items === "object" ? items[itemId] : null;
-    if (!item || slotKeyOf(item) !== OUTFIT_SLOT || !bodyModelForItem(item)) continue;
+    if (!item || slotKeyOf(item) !== OUTFIT_SLOT || !bodyModelForItem(item, wearerModel)) continue;
     for (const slot of OUTFIT_COVERS) covered.add(slot);
     if (outfitHasHood(item)) covered.add("head");
   }
@@ -58,7 +58,14 @@ export function outfitCoveredSlots(itemIds, items) {
 }
 
 // Het model aan het lichaam: eigen model, anders het model op de grond.
-export function bodyModelForItem(item) {
+// M2 (15-12): met wearerModel (het lijf van de drager) de versie voor dat lichaam (item.bodyModels, op naam gevonden bij
+// de build: Man_IJzer_Borst → Vrouw_IJzer_Borst). Geen versie voor dat lijf = null (stuk niet tonen). Een lijf zonder
+// 🧍 Lichaam-kaart (of een item zonder versies) houdt het gewone model.
+export function bodyModelForItem(item, wearerModel = null) {
+  const map = item?.bodyModels;
+  if (wearerModel && map && typeof map === "object" && Object.prototype.hasOwnProperty.call(map, wearerModel)) {
+    return String(map[wearerModel] || "").trim() || null;
+  }
   return String(item?.bodyModelAssetId || item?.worldModelAssetId || "").trim() || null;
 }
 
@@ -218,10 +225,11 @@ export function detachFromBone(attach) {
 // Uitrusting U1b (25-11): wat een speler draagt (item-ID's van de server) → wat er aan het lichaam hangt.
 // items = catalogs.items (de build), lookPoints = attachPoints van dit uiterlijk (Klasse > ✋). Alleen items met een
 // punt (wapenhand, andere hand of een eigen punt) en een model. Puur en gesorteerd, zodat een gelijke lijst gelijk blijft.
-export function gearFromItems(itemIds, items, lookPoints = null) {
+// M2: wearerModel = het lijf van de drager (Man of Vrouw), voor de juiste versie van elk kledingstuk.
+export function gearFromItems(itemIds, items, lookPoints = null, wearerModel = null) {
   const out = [];
   const ids = Array.isArray(itemIds) ? itemIds : [];
-  const covered = outfitCoveredSlots(ids, items);
+  const covered = outfitCoveredSlots(ids, items, wearerModel);
   const headwearOff = ids.includes(HEADWEAR_OFF);
   for (const itemId of ids) {
     const item = items && typeof items === "object" ? items[itemId] : null;
@@ -229,7 +237,7 @@ export function gearFromItems(itemIds, items, lookPoints = null) {
     // Kostuum K1: onder een outfit zie je het harnas niet (het telt wel mee, dat beslist de server).
     if (covered.has(slotKeyOf(item))) continue;
     const pointKey = attachPointForItem(item);
-    const assetId = bodyModelForItem(item);
+    const assetId = bodyModelForItem(item, wearerModel);
     if (!pointKey || !assetId) continue;
     // U3 (30-11): een harnasstuk buigt mee met het lijf en verbergt de stukken eronder.
     // U4 (1-12): kleur op het lichaam (ijzer, staal, goud met hetzelfde model).

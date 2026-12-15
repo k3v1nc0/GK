@@ -10,8 +10,8 @@ import { compileCanonical } from "../src/server/authoring/build-service.js";
 import { compileGameSection } from "../src/server/authoring/game-compiler.js";
 import { buildRuntimeWorld } from "../src/server/authoring/world-builder.js";
 import { characterLookFor, characterStageFor } from "../src/server/mmo-service.js";
-import { bodyForModel, lookGear, lookHasChoices, lookKey, lookOptions, normalizeLook, randomLook, withLookGear } from "../apps/web/public/shared/character-look.js";
-import { isSkinMaterial } from "../apps/web/public/shared/equipment-attach.js";
+import { assetNameIndex, bodyForModel, bodyModelsFor, lookGear, lookHasChoices, lookKey, lookOptions, normalizeLook, randomLook, withLookGear } from "../apps/web/public/shared/character-look.js";
+import { gearFromItems, isSkinMaterial } from "../apps/web/public/shared/equipment-attach.js";
 
 const doc = (kind, key, body) => {
   const check = validateDocument(kind, body);
@@ -137,4 +137,45 @@ test("M1 lichamen: gezichten en kapsels per lichaam; een vrouwenhoofd valt weg o
   assert.deepEqual(characterLookFor(runtime, Object.assign({}, profile, { model_asset_id: "asset.man" })), { face: "asset.man_hoofd_2", skin: "#7a4e30" });
   // De bots kiezen eerst een lichaam en dan pas gezicht en kapsel van dat lichaam.
   assert.match(fs.readFileSync("scripts/game-bots.js", "utf8"), /looksFor\(body\.modelAssetId/);
+});
+
+test("M2 kleding per lichaam: Man_IJzer_Borst heeft bij de Vrouw Vrouw_IJzer_Borst; ontbreekt = niet tonen", () => {
+  const bodies = [{ displayName: "Man", modelAssetId: "asset.man" }, { displayName: "Vrouw", modelAssetId: "asset.vrouw" }];
+  const assets = [
+    { id: "a.mb", name: "Man_IJzer_Borst", assetType: "model" }, { id: "a.vb", name: "vrouw_ijzer_borst", assetType: "model" },
+    { id: "a.mh", name: "Man_IJzer_Helm", assetType: "model" }, { id: "a.zw", name: "Zwaard", assetType: "model" }
+  ];
+  const { nameOf, findAssetId } = assetNameIndex(assets);
+  assert.deepEqual(bodyModelsFor("a.mb", nameOf("a.mb"), bodies, findAssetId), { "asset.man": "a.mb", "asset.vrouw": "a.vb" }, "hoofdletters maken niet uit");
+  assert.deepEqual(bodyModelsFor("a.vb", nameOf("a.vb"), bodies, findAssetId), { "asset.man": "a.mb", "asset.vrouw": "a.vb" }, "ook vanaf de Vrouw-versie");
+  assert.deepEqual(bodyModelsFor("a.mh", nameOf("a.mh"), bodies, findAssetId), { "asset.man": "a.mh", "asset.vrouw": null });
+  assert.equal(bodyModelsFor("a.zw", "Zwaard", bodies, findAssetId), null, "een zwaard is voor iedereen hetzelfde");
+  assert.equal(bodyModelsFor("a.mb", "Mannetje_Borst", bodies, findAssetId), null, "naamdeel moet gevolgd worden door _");
+  assert.deepEqual(bodyModelsFor("a.x", "M_Borst", [{ displayName: "Man", namePart: "M", modelAssetId: "asset.man" }, { displayName: "Vrouw", namePart: "F", modelAssetId: "asset.vrouw" }],
+    (name) => (name === "F_Borst" ? "a.fb" : null)), { "asset.man": "a.x", "asset.vrouw": "a.fb" }, "eigen Naamdeel");
+  // De build zet item.bodyModels (op naam in de bibliotheek) en de vrouwversie bij de modellen van de wereld.
+  const docs = [
+    doc("project_settings", "project_settings", { gameName: "GK" }),
+    doc("player_class", "player_class:class.dps", { classId: "class.dps", displayName: "DPS", models: ["asset.man", "asset.vrouw"] }),
+    doc("body_type", "body_type:man", { bodyTypeId: "man", displayName: "Man", modelAssetId: "asset.man" }),
+    doc("body_type", "body_type:vrouw", { bodyTypeId: "vrouw", displayName: "Vrouw", modelAssetId: "asset.vrouw" }),
+    doc("item_definition", "item_definition:item.borst", { itemId: "item.borst", displayName: "IJzeren borst", category: "equipment", rarity: "common", stackable: false, stackLimit: 1, equipSlot: "chest", worldModelAssetId: "a.grond", bodyModelAssetId: "a.mb" }),
+    doc("item_definition", "item_definition:item.helm", { itemId: "item.helm", displayName: "IJzeren helm", category: "equipment", rarity: "common", stackable: false, stackLimit: 1, equipSlot: "head", bodyModelAssetId: "a.mh" })
+  ];
+  const compiled = compileCanonical(docs, {});
+  assert.deepEqual(compiled.errors, []);
+  const library = assets.concat([{ id: "asset.man", name: "Man", assetType: "model" }, { id: "asset.vrouw", name: "Vrouw", assetType: "model" }, { id: "a.grond", name: "Man_IJzer_Borst_Grond", assetType: "model" }]);
+  const assetService = { list: () => library, manifestForIds: (ids) => library.filter((asset) => ids.includes(asset.id)) };
+  const world = buildRuntimeWorld(JSON.parse(compiled.files["server.json"].text), { assetService });
+  const items = world.gameProject.catalogs.items;
+  assert.deepEqual(items["item.borst"].bodyModels, { "asset.man": "a.mb", "asset.vrouw": "a.vb" });
+  assert.deepEqual(items["item.helm"].bodyModels, { "asset.man": "a.mh", "asset.vrouw": null });
+  assert.equal(world.gameProject.characterBodies[1].namePart, "Vrouw", "leeg Naamdeel = de Naam");
+  assert.ok((world.assets || []).some((asset) => asset.id === "a.vb"), "de vrouwversie gaat mee als model van de wereld");
+  // De game: de Vrouw draagt de vrouwversie, de helm ontbreekt (niet tonen); de Man en een lijf zonder kaart: het gewone model.
+  const ids = ["item.borst", "item.helm"];
+  assert.deepEqual(gearFromItems(ids, items, null, "asset.vrouw").map((row) => row.assetId), ["a.vb"]);
+  assert.deepEqual(gearFromItems(ids, items, null, "asset.man").map((row) => row.assetId).sort(), ["a.mb", "a.mh"]);
+  assert.deepEqual(gearFromItems(ids, items, null, "asset.ork").map((row) => row.assetId).sort(), ["a.mb", "a.mh"]);
+  assert.deepEqual(gearFromItems(ids, items).map((row) => row.assetId).sort(), ["a.mb", "a.mh"]);
 });

@@ -1,5 +1,5 @@
 import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261215-m1";
-import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261211-k1b";
+import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261215-m2";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261215-m1";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
 import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPresetValues } from "../shared/node-types.js?v=20261106-perf1";
@@ -7574,7 +7574,8 @@ function syncOwnGear() {
   // Kostuum K1b: knop Hoofddeksel tonen (C) uit = merkje erbij (geen helm, muts of kap), net als bij andere spelers.
   const ids = rows.map((row) => row?.itemId).filter(Boolean);
   if (state.node03.snapshot?.headwearHidden === true) ids.push(HEADWEAR_OFF);
-  const items = gearFromItems(ids, project?.catalogs?.items || {}, lookPoints);
+  // M2: de versie van elk kledingstuk voor je eigen lijf (Man of Vrouw).
+  const items = gearFromItems(ids, project?.catalogs?.items || {}, lookPoints, look || null);
   state.runtime.setPlayerGear(withLookGear(lookGear(state.player?.look || null), items));
 }
 
@@ -7588,7 +7589,7 @@ function syncRemoteGear(entry) {
   const base = state.gameWorld?.player?.defaultModelAssetId !== undefined ? state.gameWorld.player.defaultModelAssetId : state.gameWorld?.player?.modelAssetId;
   const look = entry.modelAssetId || base || "";
   const lookPoints = (entry.selectedCharacterId && project?.catalogs?.playableCharacters?.[entry.selectedCharacterId]?.attachPoints?.[look]) || null;
-  const list = withLookGear(lookGear(entry.look || null), ids.length ? gearFromItems(ids, project?.catalogs?.items || {}, lookPoints) : []);
+  const list = withLookGear(lookGear(entry.look || null), ids.length ? gearFromItems(ids, project?.catalogs?.items || {}, lookPoints, look || null) : []);
   entry.gearKey = key;
   entry.gearProject = project;
   entry.gear = { entries: list, sig: JSON.stringify(list) };
@@ -15992,7 +15993,8 @@ function stageShow(spec) {
   }
   // Kevin 2-12: met wat hij aan heeft (nieuw character: de start-uitrusting), wapen inbegrepen. Maakvenster (bare): alles uit.
   const gearIds = spec?.bare !== true && Array.isArray(spec?.gearIds) ? spec.gearIds : [];
-  const key = lookKey(spec?.look || null) + "|" + gearIds.join(",");
+  // M2: ander lijf (Man/Vrouw) = andere versie van de kleding, dus het model telt ook mee.
+  const key = (model || "") + "|" + lookKey(spec?.look || null) + "|" + gearIds.join(",");
   if (key !== stage.lookKey) {
     stage.lookKey = key;
     runtime.setPlayerGear(characterGearRows(spec?.classId || null, model || state.gameWorld?.player?.modelAssetId || null, gearIds, spec?.look || null));
@@ -16004,7 +16006,7 @@ function characterGearRows(classId, model, gearIds, look) {
   const project = state.gameProject || state.gameWorld?.gameProject || null;
   const lookPoints = (classId && model && project?.catalogs?.playableCharacters?.[classId]?.attachPoints?.[model]) || null;
   const ids = Array.isArray(gearIds) ? gearIds.filter(Boolean) : [];
-  return withLookGear(lookGear(look || null), ids.length ? gearFromItems(ids, project?.catalogs?.items || {}, lookPoints) : []);
+  return withLookGear(lookGear(look || null), ids.length ? gearFromItems(ids, project?.catalogs?.items || {}, lookPoints, model || null) : []);
 }
 
 // Slepen = om het character draaien, wiel of knijpen = zoomen. De gewone bediening is nog niet aan.

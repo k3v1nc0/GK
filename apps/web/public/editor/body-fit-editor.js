@@ -7,7 +7,8 @@
 import {
   WEAR_POINT, attachPointDef, attachPointForItem, bodyModelForItem, cleanPointEntry, itemBodyOffset, itemOffsetFields, lookPointEntry,
   normalizeBodyHides, pointOffset, tintOfItem
-} from "../shared/equipment-attach.js?v=20261211-k1b";
+} from "../shared/equipment-attach.js?v=20261215-m2";
+import { assetNameIndex, bodyModelsFor } from "../shared/character-look.js?v=20261215-m2";
 
 // U3 (30-11): een harnasstuk buigt mee met het lijf (geen punt, geen G/R/T); het verbergt stukken van het lijf.
 const isWear = (body) => attachPointForItem(body) === WEAR_POINT;
@@ -65,6 +66,17 @@ export function createBodyFitEditor(deps) {
     return out;
   }
 
+  // M2 (15-12): Passen op een ander lichaam (Vrouw) toont de versie van het stuk voor dat lijf, op naam gevonden zoals in de game.
+  function fitModel(body) {
+    const own = bodyModelForItem(body);
+    const bodies = bench.docs("body_type").map((doc) => doc.body || {}).filter((entry) => entry.modelAssetId)
+      .sort((a, b) => String(a.displayName || "").localeCompare(String(b.displayName || "")));
+    if (!own || !fit?.lookAssetId || bodies.length < 2) return own;
+    const { nameOf, findAssetId } = assetNameIndex(deps.getAssets());
+    const map = bodyModelsFor(own, nameOf(own), bodies, findAssetId);
+    return map ? bodyModelForItem(Object.assign({}, body, { bodyModels: map }), fit.lookAssetId) : own;
+  }
+
   function classDocsFor(assetId) {
     return bench.docs("player_class").filter((doc) => Array.isArray(doc.body?.models) && doc.body.models.includes(assetId));
   }
@@ -111,7 +123,7 @@ export function createBodyFitEditor(deps) {
     const doc = itemDoc();
     if (!rt || !doc || typeof rt.setBodyFitPreview !== "function") return false;
     const now = currentOffsets();
-    const itemAssetId = bodyModelForItem(doc.body);
+    const itemAssetId = fitModel(doc.body);
     const ids = [fit.lookAssetId, itemAssetId].filter(Boolean);
     rt.registerRuntimeAssets?.(deps.getAssets().filter((asset) => ids.includes(asset.id)));
     const target = rt.editorOrbitTarget?.() || { x: 0, y: 0, z: 0 };
@@ -120,6 +132,8 @@ export function createBodyFitEditor(deps) {
     fit.ready = false;
     fit.failed = false;
     fit.shownItemModel = itemAssetId;
+    // M2: dit lichaam heeft (nog) geen eigen versie van het stuk.
+    fit.noVariant = !itemAssetId && Boolean(bodyModelForItem(doc.body));
     fit.shownLight = lightLook(doc.body);
     fit.shownWear = isWear(doc.body);
     fit.wear = fit.shownWear;
@@ -263,7 +277,7 @@ export function createBodyFitEditor(deps) {
     const now = currentOffsets();
     const doc = itemDoc();
     // Een ander model in de hand of ander licht (aan/uit, kleur, reikwijdte...): opnieuw laden; anders alleen verschuiven.
-    if (bodyModelForItem(doc.body) !== fit.shownItemModel || lightLook(doc.body) !== fit.shownLight || isWear(doc.body) !== fit.shownWear) { show(); return; }
+    if (fitModel(doc.body) !== fit.shownItemModel || lightLook(doc.body) !== fit.shownLight || isWear(doc.body) !== fit.shownWear) { show(); return; }
     rt.updateBodyFitPreview?.({ pointKey: now.pointKey, boneName: now.entry.bone || "", point: now.point, item: now.item, flame: now.flame, hides: hidesOf(doc.body), tint: tintOfItem(doc.body) });
     shownRevision = revisionKey();
   }

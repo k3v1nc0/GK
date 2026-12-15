@@ -30,6 +30,48 @@ export function bodyForModel(source, modelAssetId) {
   return modelAssetId ? bodies.find((body) => body && body.modelAssetId === modelAssetId) || null : null;
 }
 
+// M2 (Kevin 15-12): kleding per lichaam. Een kledingstuk heet "Man_IJzer_Borst"; bij een ander lichaam hoort dezelfde
+// naam met zijn eigen naamdeel ("Vrouw_IJzer_Borst"). findAssetId(naam) zoekt een asset op naam (hoofdletters maken
+// niet uit) en geeft zijn ID of null. Geeft { [lijfmodel]: assetId of null } (null = ontbreekt), of null als de naam
+// bij geen enkel lichaam hoort (dan draagt iedereen hetzelfde model, zoals een zwaard).
+export function bodyNamePart(body) {
+  return String(body?.namePart || body?.displayName || "").trim();
+}
+// Het lichaam waar een naam bij hoort en de rest van de naam: "Vrouw_IJzer_Borst" → { body: Vrouw, rest: "_IJzer_Borst" }.
+// Langste naamdeel eerst (zodat "Vrouw2" niet als "Vrouw" telt), gevolgd door _ - of een spatie. Dubbele lijven tellen 1 keer.
+export function splitBodyName(assetName, bodies) {
+  const name = String(assetName || "").trim();
+  const list = (Array.isArray(bodies) ? bodies : []).filter((body, index, all) => body && body.modelAssetId && bodyNamePart(body)
+    && all.findIndex((other) => other && other.modelAssetId === body.modelAssetId) === index);
+  const lower = name.toLowerCase();
+  const body = list.slice().sort((a, b) => bodyNamePart(b).length - bodyNamePart(a).length).find((entry) => {
+    const part = bodyNamePart(entry).toLowerCase();
+    return lower.startsWith(part) && /^[_\-\s]/.test(name.slice(part.length)) && name.length > part.length + 1;
+  });
+  return body ? { body, rest: name.slice(bodyNamePart(body).length), bodies: list } : null;
+}
+// Snel zoeken in een assetlijst: naam bij een ID, en het model-ID bij een naam (hoofdletters maken niet uit).
+export function assetNameIndex(assets) {
+  const byName = new Map();
+  const names = new Map();
+  for (const asset of Array.isArray(assets) ? assets : []) {
+    if (!asset?.id || !asset.name) continue;
+    names.set(asset.id, String(asset.name));
+    const key = String(asset.name).toLowerCase();
+    if (asset.assetType === "model" && !byName.has(key)) byName.set(key, asset.id);
+  }
+  return { nameOf: (id) => names.get(id) || "", findAssetId: (name) => byName.get(String(name || "").toLowerCase()) || null };
+}
+export function bodyModelsFor(assetId, assetName, bodies, findAssetId) {
+  const split = assetId ? splitBodyName(assetName, bodies) : null;
+  if (!split || split.bodies.length < 2) return null;
+  const out = {};
+  for (const body of split.bodies) {
+    out[body.modelAssetId] = body === split.body ? assetId : (typeof findAssetId === "function" ? findAssetId(bodyNamePart(body) + split.rest) : null) || null;
+  }
+  return out;
+}
+
 // De keuzes uit de build (gameProject.characterLook). Zonder kaart: lege lijsten en lengte 100 %.
 // M1: met een model dat een kaart 🧍 Lichaam heeft komen gezichten, kapsels en baarden van dat lichaam
 // (kleuren en lengte blijven voor iedereen). Zonder lichaamkaart: de lijsten van Character maken.

@@ -10,7 +10,8 @@ import { cleanXpCurve, xpCostAt, xpTotals } from "../shared/level-math.js";
 import { areaCenterMm, areaCirclePointsMm, areaRectPointsMm, areaSoort, convertAreaSoort } from "../shared/area-soorten.js?v=20261123-muur14";
 import { QUEST_START_MODES, hasOwnSteps, objectiveText, questGraphIssues, questStartIssues, questStartMode, requirementText, stepsFromSimple } from "../shared/quest-graph.js?v=20261110-fase5";
 import { openQuestBuilder } from "./quest-builder.js?v=20261110-fase5";
-import { ATTACH_POINTS, attachPointDef, attachPointForItem, normalizeBodyHides, tintOfItem } from "../shared/equipment-attach.js?v=20261211-k1b";
+import { ATTACH_POINTS, WEAR_POINT, attachPointDef, attachPointForItem, normalizeBodyHides, tintOfItem } from "../shared/equipment-attach.js?v=20261215-m2";
+import { assetNameIndex, bodyModelsFor, bodyNamePart, splitBodyName } from "../shared/character-look.js?v=20261215-m2";
 import { tintImage, tintedIconUrl } from "../shared/tint-icon.js?v=20261202-kleur";
 
 const DOC_MIME = "application/x-gk-doc";
@@ -725,7 +726,8 @@ export function createDocBench(options = {}) {
       if (fit.failed) wrap.append(el("div", { class: "wbdNote", text: "⚠️ Dit uiterlijk kon niet laden." }));
       else if (!fit.ready) wrap.append(el("div", { class: "wbdNote", text: "Laden…" }));
       else {
-        if (fit.wearMissing) wrap.append(el("div", { class: "wbdNote", text: "⚠️ Dit model buigt niet mee: het heeft geen skelet met dezelfde botnamen als het lijf. Exporteer het stuk samen met het skelet (Selected Objects)." }));
+        if (fit.noVariant) wrap.append(el("div", { class: "wbdNote", text: "⚠️ Dit lichaam heeft geen eigen versie van dit stuk (zie 🧍 Per lichaam hieronder), dus je ziet het lijf zonder het stuk." }));
+        else if (fit.wearMissing) wrap.append(el("div", { class: "wbdNote", text: "⚠️ Dit model buigt niet mee: het heeft geen skelet met dezelfde botnamen als het lijf. Exporteer het stuk samen met het skelet (Selected Objects)." }));
         else wrap.append(el("div", { class: "wbdNote", text: "🦺 Harnasstuk: buigt mee met het lijf. Schuiven of draaien is niet nodig." }));
         const hides = normalizeBodyHides(doc.body?.bodyHides);
         if (fit.parts.length) {
@@ -767,6 +769,40 @@ export function createDocBench(options = {}) {
       }
     }
     return fieldRow("bodyFit", BODY_FIT_FIELD, wrap, true);
+  }
+
+  // M2 (Kevin 15-12): kleding per lichaam. Laat per 🧍 Lichaam zien welke versie van dit stuk dat lijf draagt; de game
+  // zoekt die zelf op naam (Man_IJzer_Borst → Vrouw_IJzer_Borst), net als hier. Ontbreekt = dat lijf ziet dit stuk niet.
+  const BODY_VARIANTS_FIELD = { label: "Per lichaam", ui: { icon: "🧍" },
+    help: { waarvoor: "Welke versie van dit kledingstuk elk lichaam (Instellingen > 🧍 Lichamen) draagt. De game zoekt die zelf op naam: Man_IJzer_Borst hoort bij de Man, Vrouw_IJzer_Borst bij de Vrouw.",
+      goed: "✓ bij elk lichaam. Het item zelf houdt 1 model (bijv. de Man-versie); de rest wordt gevonden.",
+      probleem: "Ontbreekt → importeer het stuk voor dat lichaam met precies de naam die erachter staat. Tot dan ziet dat lichaam dit stuk niet (het lijf eronder blijft zichtbaar)." } };
+  function bodyVariantsRow(doc) {
+    const bodies = bench.docs("body_type").map((entry) => entry.body || {}).filter((body) => body.modelAssetId)
+      .sort((a, b) => String(a.displayName || "").localeCompare(String(b.displayName || "")));
+    if (bodies.length < 2) return null;
+    const assetId = String(doc.body?.bodyModelAssetId || doc.body?.worldModelAssetId || "");
+    if (!assetId) return null;
+    const { nameOf, findAssetId } = assetNameIndex(getAssets());
+    const name = nameOf(assetId);
+    const split = splitBodyName(name, bodies);
+    const map = bodyModelsFor(assetId, name, bodies, findAssetId);
+    const wrap = el("div", { class: "wbdAnimationProfileRows" });
+    if (!split || !map) {
+      // Alleen bij kleding melden (een zwaard is voor iedereen hetzelfde).
+      if (attachPointForItem(doc.body) !== WEAR_POINT) return null;
+      wrap.append(el("div", { class: "wbdNote", text: "Iedereen draagt hetzelfde model: de naam (" + (name || assetId) + ") begint niet met het naamdeel van een lichaam (" + bodies.map((body) => bodyNamePart(body) + "_").join(", ") + ")." }));
+      return fieldRow("bodyVariants", BODY_VARIANTS_FIELD, wrap, true);
+    }
+    for (const body of split.bodies) {
+      const found = map[body.modelAssetId];
+      const wanted = bodyNamePart(body) + split.rest;
+      wrap.append(el("div", { class: "wbdAnimationProfileRow" }, [
+        el("span", { class: "wbdAnimationProfileState", text: "🧍 " + (body.displayName || bodyNamePart(body)) }),
+        el("span", { class: "wbdMuted", text: found ? "✓ " + (nameOf(found) || wanted) : "⚠️ ontbreekt (" + wanted + ")" })
+      ]));
+    }
+    return fieldRow("bodyVariants", BODY_VARIANTS_FIELD, wrap, true);
   }
 
   function lootControl(field, value, onChange) {
@@ -1392,7 +1428,13 @@ export function createDocBench(options = {}) {
         el("div", { class: "wbdInline" }, [size, circle, rect])));
     }
     // Uitrusting U1a (25-11): 🧍 Passen bovenaan het blok 👕 Aan het lichaam.
-    if (kind === "item_definition" && !isNew && doc && groups.has(BODY_GROUP)) groups.get(BODY_GROUP).fields.prepend(bodyFitRow(doc));
+    if (kind === "item_definition" && !isNew && doc && groups.has(BODY_GROUP)) {
+      const fields = groups.get(BODY_GROUP).fields;
+      fields.prepend(bodyFitRow(doc));
+      // M2: daaronder per lichaam welke versie (✓ of ontbreekt).
+      const variants = bodyVariantsRow(doc);
+      if (variants) fields.insertBefore(variants, fields.children[1] || null);
+    }
     if (kind === "placed_model" && !isNew && doc?.body?.light === true && groups.has(LIGHT_GROUP)) {
       const fields = groups.get(LIGHT_GROUP).fields;
       fields.insertBefore(lampFitRow(doc), fields.children[1] || null);

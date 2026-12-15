@@ -169,6 +169,7 @@ export function compileGameSection(documents, options = {}) {
       return typeof assetId === "string" && assetId;
     });
     characterBodies.push({ bodyTypeId: values.bodyTypeId || doc.docKey, displayName: values.displayName || "", modelAssetId: values.modelAssetId,
+      namePart: String(values.namePart || values.displayName || "").trim(),
       faces: parts(values.faces, "gezichten"), hair: parts(values.hair, "kapsels"), beards: parts(values.beards, "baarden") });
   }
   // Fase 8: 💰 Geld (winkelprijzen, terugkopen, marktbelasting, craftkosten).

@@ -13,6 +13,7 @@ import { sha256, stableStringify } from "./stable-json.js";
 import { OBJECTIVE_KINDS } from "../../../apps/web/public/shared/quest-graph.js";
 import { settingsValues } from "./game-compiler.js";
 import { xpTotals } from "../../../apps/web/public/shared/level-math.js";
+import { assetNameIndex, bodyModelsFor } from "../../../apps/web/public/shared/character-look.js";
 import { partyValues } from "../../shared/authoring/kinds/party.js";
 import { balanceValues, equipmentSlotsFrom, respawnPoliciesFrom } from "../../shared/authoring/kinds/balance.js";
 import { economyValues } from "../../shared/authoring/kinds/economy.js";
@@ -820,6 +821,29 @@ function npcDialogue(npc, quests, records) {
     entriesById: Object.fromEntries(entries.map((entry) => [entry.id, entry])), startEntryRef: start.id };
 }
 
+// M2 (Kevin 15-12): per kledingstuk het model voor elk lichaam (🧍 Lichamen), op naam: bij "Man_IJzer_Borst" hoort
+// "Vrouw_IJzer_Borst". Komt in item.bodyModels = { lijfmodel: assetId of null }; null = er is geen versie voor dat lijf,
+// dan toont de game dat stuk niet (het lijf eronder blijft zichtbaar). Zonder 2 lichamen of zonder bibliotheek: niets.
+function withBodyModels(catalogs, bodies, assetService) {
+  const items = catalogs.items || {};
+  const list = Array.isArray(bodies) ? bodies : [];
+  if (list.length < 2 || !assetService || typeof assetService.list !== "function") return items;
+  const { nameOf, findAssetId } = assetNameIndex(assetService.list());
+  let next = null;
+  for (const [itemId, item] of Object.entries(items)) {
+    if (!item || typeof item !== "object") continue;
+    const assetId = String(item.bodyModelAssetId || item.worldModelAssetId || "").trim();
+    const map = assetId ? bodyModelsFor(assetId, nameOf(assetId), list, findAssetId) : null;
+    if (!map && !item.bodyModels) continue;
+    next = next || Object.assign({}, items);
+    next[itemId] = Object.assign({}, item);
+    if (map) next[itemId].bodyModels = map; else delete next[itemId].bodyModels;
+  }
+  if (!next) return items;
+  catalogs.items = next;
+  return next;
+}
+
 const listOf = (records) => ({ byId: Object.fromEntries(records.map((record) => [record.id, record])), all: records });
 
 function withGame(world, source, options) {
@@ -827,7 +851,8 @@ function withGame(world, source, options) {
   const editor = options.editor === true;
   const gameProject = world.gameProject;
   const catalogs = Object.assign({}, gameProject.catalogs);
-  const items = catalogs.items || {};
+  // M2 (15-12): kleding per lichaam (Man_IJzer_Borst → Vrouw_IJzer_Borst), gevonden op naam in de assetbibliotheek.
+  const items = withBodyModels(catalogs, game?.characterBodies, options.assetService);
   const itemName = (itemId) => items[itemId]?.displayName || itemId;
   const player = game?.player || (() => {
     const values = settingsValues("player_class", null);
@@ -1217,6 +1242,8 @@ function withGame(world, source, options) {
     .concat(Object.values(items).map((item) => item?.worldModelAssetId))
     // Uitrusting U1b: het model in de hand (als dat anders is dan op de grond).
     .concat(Object.values(items).map((item) => item?.bodyModelAssetId))
+    // M2: de versie van elk kledingstuk voor de andere lichamen (Vrouw_IJzer_Borst).
+    .concat(Object.values(items).flatMap((item) => Object.values(item?.bodyModels || {})))
     // Stap 4 (HUD): eigen iconen van items en valuta (plaatjes in de tas).
     .concat(Object.values(items).map((item) => item?.iconAssetId))
     // Healing (2-11): icoontjes van effecten (items en aanvallen) in de HUD.

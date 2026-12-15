@@ -584,6 +584,12 @@ export const GAME_KINDS = {
         help: help("Het lijf (glb met de losse stukken, skelet en animaties), bijv. Man.glb of Vrouw.glb.",
           "Hetzelfde model als bij de klasse onder 🧍 Uiterlijk. Zet het daar ook bij elke klasse die dit lichaam mag kiezen.",
           "Speler kan dit lichaam niet kiezen → sleep het model ook bij de klasse onder 🧍 Uiterlijk.") },
+      // M2 (15-12): kleding per lichaam. Een kledingstuk "Man_IJzer_Borst" heeft bij dit lichaam "Vrouw_IJzer_Borst".
+      namePart: { type: "text", required: false, maxLength: 40, audience: "client", label: "Naamdeel",
+        ui: ui("🔤", "text", "instellingen", { more: true }), default: "",
+        help: help("Het begin van de naam van kleding voor dit lichaam. De game zoekt bij elk kledingstuk zelf de versie voor dit lichaam: Man_IJzer_Borst wordt Vrouw_IJzer_Borst.",
+          "Leeg = de Naam (Man, Vrouw). Alleen invullen als je bestanden anders heten, bijv. M of F.",
+          "Item toont bij 👕 Aan het lichaam \"ontbreekt\" → er is geen asset met die naam; importeer hem of hernoem hem precies zo.") },
       faces: lookParts("Gezichten", "🙂",
         help("Hoofden voor dit lichaam. Een gezicht vervangt het hoofd van het lijf.",
           "Een glb met alleen het hoofd en het skelet van dit lichaam (bijv. Vrouw_Hoofd_02). Een oud gezicht is gewoon een extra gezicht hier.",
