@@ -734,14 +734,21 @@ export function characterModelFor(world, profile) {
 // U2b (Kevin 2-12): gezicht, kapsel, baard, kleuren en lengte van een character, alleen wat (nog) in
 // Instellingen > Character maken staat. null = het lichaam zoals het is.
 // Zuinig: dit loopt bij elke positie-update, dus de keuzes 1 keer per build en de look 1 keer per tekst.
+// M1 (15-12): de keuzes horen bij het lichaam (model) van het character; per build en per model 1 keer.
 const LOOK_OPTIONS_BY_PROJECT = new WeakMap();
 export function characterLookFor(world, profile) {
   if (!profile?.look_json) return null;
   const project = world?.gameProject || null;
-  let options = project ? LOOK_OPTIONS_BY_PROJECT.get(project) : null;
+  const model = characterModelFor(world, profile) || world?.player?.modelAssetId || "";
+  let byModel = project ? LOOK_OPTIONS_BY_PROJECT.get(project) : null;
+  if (!byModel) {
+    byModel = new Map();
+    if (project) LOOK_OPTIONS_BY_PROJECT.set(project, byModel);
+  }
+  let options = byModel.get(model);
   if (!options) {
-    options = { value: lookOptions(project), looks: new Map() };
-    if (project) LOOK_OPTIONS_BY_PROJECT.set(project, options);
+    options = { value: lookOptions(project, model || null), looks: new Map() };
+    byModel.set(model, options);
   }
   if (options.looks.has(profile.look_json)) return options.looks.get(profile.look_json);
   let raw = null;

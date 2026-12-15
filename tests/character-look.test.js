@@ -10,7 +10,7 @@ import { compileCanonical } from "../src/server/authoring/build-service.js";
 import { compileGameSection } from "../src/server/authoring/game-compiler.js";
 import { buildRuntimeWorld } from "../src/server/authoring/world-builder.js";
 import { characterLookFor, characterStageFor } from "../src/server/mmo-service.js";
-import { lookGear, lookHasChoices, lookKey, lookOptions, normalizeLook, randomLook, withLookGear } from "../apps/web/public/shared/character-look.js";
+import { bodyForModel, lookGear, lookHasChoices, lookKey, lookOptions, normalizeLook, randomLook, withLookGear } from "../apps/web/public/shared/character-look.js";
 import { isSkinMaterial } from "../apps/web/public/shared/equipment-attach.js";
 
 const doc = (kind, key, body) => {
@@ -110,4 +110,31 @@ test("U2b-2 kiesscherm: de 🎬-dummy wordt de plek van je character en staat ni
   // Kevin 2-12: het HUD bewaart de keuzes van de kaart (anders: "nog niets te kiezen"); nieuw tabblad = eerst het kiesscherm.
   assert.match(fs.readFileSync("apps/web/public/game/hud/gk-hud.js", "utf8"), /look: result\?\.look \|\| null/);
   assert.match(fs.readFileSync("apps/web/public/game/game.js", "utf8"), /has\("kies"\) \|\| !inWorldThisTab\(\)/);
+});
+
+test("M1 lichamen: gezichten en kapsels per lichaam; een vrouwenhoofd valt weg op de Man", () => {
+  const docs = [
+    doc("project_settings", "project_settings", { gameName: "GK" }),
+    doc("player_class", "player_class:class.dps", { classId: "class.dps", displayName: "DPS", models: ["asset.man", "asset.vrouw"] }),
+    doc("character_look_settings", "character_look_settings", LOOK),
+    doc("body_type", "body_type:man", { bodyTypeId: "man", displayName: "Man", modelAssetId: "asset.man", faces: ["asset.man_hoofd_2"], hair: ["asset.man_haar"], beards: ["asset.snor"] }),
+    doc("body_type", "body_type:vrouw", { bodyTypeId: "vrouw", displayName: "Vrouw", modelAssetId: "asset.vrouw", faces: ["asset.vrouw_hoofd"], hair: ["asset.vrouw_haar"] })
+  ];
+  const compiled = compileCanonical(docs, {});
+  assert.deepEqual(compiled.errors, []);
+  const world = buildRuntimeWorld(JSON.parse(compiled.files["server.json"].text));
+  assert.deepEqual(world.gameProject.characterBodies.map((body) => [body.displayName, body.modelAssetId]), [["Man", "asset.man"], ["Vrouw", "asset.vrouw"]]);
+  assert.equal(bodyForModel(world.gameProject, "asset.vrouw").displayName, "Vrouw");
+  const vrouw = lookOptions(world.gameProject, "asset.vrouw");
+  assert.deepEqual([vrouw.faces, vrouw.hair, vrouw.beards], [["asset.vrouw_hoofd"], ["asset.vrouw_haar"], []]);
+  assert.deepEqual(vrouw.skinColors, LOOK.skinColors, "kleuren gelden voor iedereen");
+  // Lichaam zonder kaart: de lijsten van Character maken.
+  assert.deepEqual(lookOptions(world.gameProject, "asset.ork").hair, LOOK.hair);
+  // Server: dezelfde look op de Man houdt het mannenkapsel; als vrouw valt het weg (geen vrouwenhoofd op de Man en andersom).
+  const profile = { selected_character_id: "class.dps", model_asset_id: "asset.vrouw", look_json: JSON.stringify({ face: "asset.man_hoofd_2", hair: "asset.vrouw_haar", skin: "#7a4e30" }) };
+  const runtime = { gameProject: Object.assign({}, world.gameProject, { catalogs: { playableCharacters: { "class.dps": { modelAssetIds: ["asset.man", "asset.vrouw"] } } } }) };
+  assert.deepEqual(characterLookFor(runtime, profile), { hair: "asset.vrouw_haar", skin: "#7a4e30" });
+  assert.deepEqual(characterLookFor(runtime, Object.assign({}, profile, { model_asset_id: "asset.man" })), { face: "asset.man_hoofd_2", skin: "#7a4e30" });
+  // De bots kiezen eerst een lichaam en dan pas gezicht en kapsel van dat lichaam.
+  assert.match(fs.readFileSync("scripts/game-bots.js", "utf8"), /looksFor\(body\.modelAssetId/);
 });

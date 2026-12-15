@@ -682,8 +682,22 @@ export class Node03RuntimeService {
   }
 
   // U2b (Kevin 2-12): de keuzes van Instellingen > ✂️ Character maken uit de actieve build.
-  characterLookOptions() {
-    try { return lookOptions(this.mmoService.getPublishedWorldContext().world?.gameProject || null); } catch { return lookOptions(null); }
+  // M1 (15-12): gezichten, kapsels en baarden van het lichaam (model) dat de speler heeft of kiest.
+  characterLookOptions(modelAssetId = null) {
+    try {
+      const world = this.mmoService.getPublishedWorldContext().world;
+      return lookOptions(world?.gameProject || null, modelAssetId || world?.player?.modelAssetId || null);
+    } catch { return lookOptions(null); }
+  }
+
+  // M1: wat het Characters-venster nodig heeft om per lichaam de keuzes te tonen.
+  characterLookSource() {
+    try {
+      const world = this.mmoService.getPublishedWorldContext().world;
+      const project = world?.gameProject || null;
+      return { characterLook: project?.characterLook || null, characterBodies: Array.isArray(project?.characterBodies) ? project.characterBodies : [],
+        defaultModelAssetId: world?.player?.modelAssetId || null };
+    } catch { return { characterLook: null, characterBodies: [], defaultModelAssetId: null }; }
   }
 
   // Characters-venster: per klasse jouw character (level, uiterlijk) of nog niets.
@@ -702,6 +716,7 @@ export class Node03RuntimeService {
     return {
       ok: true,
       look,
+      lookSource: this.characterLookSource(),
       classes: classes.map((entry) => {
         const profile = this.profileForClass(user.id, entry.classId, classes);
         if (!profile) {
@@ -718,7 +733,7 @@ export class Node03RuntimeService {
           healthMax: stat(HEALTH_STAT_ID, entry.healthMax), attackPower: stat(ATTACK_POWER_STAT_ID, entry.attackPower) + bonus.attackPower,
           armor: stat(ARMOR_STAT_ID, entry.armor) + bonus.armor, healPower: stat(HEAL_POWER_STAT_ID, entry.healPower),
           character: { profileId: profile.id, level: safeInteger(levelOf.get(profile.id)?.level, 1),
-            modelAssetId: model, active: profile.id === active?.id, look: normalizeLook(parseLookJson(profile.look_json), look) } });
+            modelAssetId: model, active: profile.id === active?.id, look: normalizeLook(parseLookJson(profile.look_json), this.characterLookOptions(model)) } });
       })
     };
   }
@@ -733,11 +748,13 @@ export class Node03RuntimeService {
     if (!entry) throw fail("Die klasse bestaat niet (meer).");
     const modelAssetId = safeString(body.modelAssetId, "");
     if (modelAssetId && !entry.models.includes(modelAssetId)) throw fail("Dat uiterlijk hoort niet bij deze klasse.");
-    // U2b: gezicht, kapsel, baard, kleuren en lengte. Alleen wat in Character maken staat; de rest valt weg.
-    const hasLook = body.look !== undefined;
-    const lookJson = hasLook ? lookJsonOf(normalizeLook(body.look, this.characterLookOptions())) : null;
-    const stamp = now();
     let profile = this.profileForClass(user.id, classId, classes);
+    // U2b: gezicht, kapsel, baard, kleuren en lengte. Alleen wat in Character maken staat; de rest valt weg.
+    // M1: van het lichaam dat hij nu kiest (of al had).
+    const hasLook = body.look !== undefined;
+    const lookModel = modelAssetId || (profile && entry.models.includes(profile.model_asset_id) ? profile.model_asset_id : entry.models[0]) || null;
+    const lookJson = hasLook ? lookJsonOf(normalizeLook(body.look, this.characterLookOptions(lookModel))) : null;
+    const stamp = now();
     if (!profile) {
       const worldId = this.mmoService.getPublishedWorldContext().worldId;
       const profileId = randomId("player");

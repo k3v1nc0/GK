@@ -10,7 +10,7 @@ import { createHudMinimap } from "./gk-minimap.js?v=20261124-binnen2";
 import { formatDuration } from "../../shared/effect-math.js?v=20261102-heal2";
 import { labelOffset } from "./label-placement.js?v=20261118-label-lock1";
 import { tintImage } from "../../shared/tint-icon.js?v=20261202-kleur";
-import { LOOK_PARTS, lookHasChoices, lookOptions, normalizeLook, randomLook } from "../../shared/character-look.js?v=20261202-u2b";
+import { LOOK_PARTS, bodyForModel, lookHasChoices, lookOptions, normalizeLook, randomLook } from "../../shared/character-look.js?v=20261215-m1";
 
 const STORE_KEY = "gk:hud:v1";
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -4049,7 +4049,7 @@ export function createGkHud(api) {
     ui.charsBusy = true;
     api.fetchJson("/api/game/characters").then(function (result) {
       // Kevin 2-12: de keuzes van de kaart ✂️ Character maken gaan mee (anders zei het venster "nog niets te kiezen").
-      ui.chars = { classes: Array.isArray(result?.classes) ? result.classes : [], look: result?.look || null };
+      ui.chars = { classes: Array.isArray(result?.classes) ? result.classes : [], look: result?.look || null, lookSource: result?.lookSource || null };
     }).catch(function (error) {
       ui.chars = { classes: [], error: error?.message || "Laden lukte niet." };
     }).finally(function () {
@@ -6461,8 +6461,11 @@ export function createGkHud(api) {
 
   // U2b (Kevin 2-12): character maken. De keuzes komen van Instellingen > ✂️ Character maken (de server stuurt ze mee
   // met de characters); het voorbeeld is een plaatje van het lichaam met de look (zonder uitrusting), te draaien met ◀ ▶.
+  // M1 (Kevin 15-12): gezichten, kapsels en baarden van het gekozen lichaam (🧍 Lichamen); kleuren en lengte voor iedereen.
   function makerOptions() {
-    return lookOptions(ui.chars?.look || null);
+    const source = ui.chars?.lookSource || null;
+    if (!source) return lookOptions(ui.chars?.look || null);
+    return lookOptions(source, ui.maker?.model || source.defaultModelAssetId || null);
   }
   function makerEntry() {
     return ui.maker ? (ui.chars?.classes || []).find(function (entry) { return entry.classId === ui.maker.classId; }) || null : null;
@@ -6529,7 +6532,14 @@ export function createGkHud(api) {
         title: color ? color : "Eigen kleur", style: color ? "background:" + color : null }, color ? [] : [ico("cancel")]);
     };
     const models = Array.isArray(entry.models) ? entry.models : [];
-    if (models.length > 1) body.append(row("Lichaam", models.map(function (assetId) { return thumb("model", assetId, assetId === m.model, "Dit lichaam"); })));
+    // M1: met een kaart 🧍 Lichaam staat de naam eronder (Man, Vrouw).
+    if (models.length > 1) body.append(row("Lichaam", models.map(function (assetId) {
+      const name = bodyForModel(ui.chars?.lookSource || null, assetId)?.displayName || "";
+      if (!name) return thumb("model", assetId, assetId === m.model, "Dit lichaam");
+      const src = api.assetUrl(assetId, true);
+      return h("button", { type: "button", class: "gkLook gkLookBody" + (assetId === m.model ? " gkOn" : ""), "data-act": "makerSet", "data-key": "model", "data-val": assetId, title: name },
+        [src ? h("img", { src, alt: "" }) : ico("person"), h("span", { text: name })]);
+    })));
     for (const part of LOOK_PARTS) {
       const list = opts[part.list] || [];
       if (!list.length) continue;

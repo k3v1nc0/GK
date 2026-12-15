@@ -562,8 +562,46 @@ export const GAME_KINDS = {
         help: help("Waar een wapen, schild of fakkel aan het lichaam van ieder uiterlijk hangt. Het bot (bijv. RightHand) wordt vanzelf gevonden.", "Meestal niets doen. Zit een wapen bij één uiterlijk scheef, open dan een item, blok 👕 Aan het lichaam, kies dat uiterlijk bij 🧍 Passen en zet ✋ Punt aan.", "Wapen zit bij alle items van één uiterlijk scheef → pas het punt van dat uiterlijk aan (niet het item).") },
     }
   },
+  // M1 (Kevin 15-12): lichamen (Man, Vrouw, later kind of ork). Een gezicht of kapsel past alleen op zijn eigen lijf
+  // (hals, maten, huid), dus elk lichaam heeft zijn eigen lijsten. Welke lichamen een klasse mag kiezen staat bij de
+  // klasse (🧍 Uiterlijk); deze kaart hoort bij een lichaam via het model.
+  body_type: {
+    label: "Lichaam",
+    plural: "Lichamen",
+    icon: "🧍",
+    place: "instellingen",
+    singleton: false,
+    domain: "project",
+    idField: "bodyTypeId",
+    fields: {
+      bodyTypeId: { type: "id", required: true, maxLength: 120, audience: "client", label: "Lichaam-ID",
+        ui: ui("🔖", "id", "instellingen", { more: true }), default: null, help: HELP_ID("dit lichaam") },
+      displayName: { type: "text", required: true, maxLength: 40, audience: "client", label: "Naam",
+        ui: ui("🏷️", "text", "instellingen"), default: "",
+        help: help("De naam die spelers zien bij het kiezen, bijv. Man of Vrouw.", "Eén kort woord.", "Twee lichamen heten hetzelfde → geef ze een eigen naam.") },
+      modelAssetId: { type: "asset", assetType: "model", required: true, maxLength: 160, audience: "client", label: "Model",
+        ui: ui("🧍", "asset", "instellingen"), default: null,
+        help: help("Het lijf (glb met de losse stukken, skelet en animaties), bijv. Man.glb of Vrouw.glb.",
+          "Hetzelfde model als bij de klasse onder 🧍 Uiterlijk. Zet het daar ook bij elke klasse die dit lichaam mag kiezen.",
+          "Speler kan dit lichaam niet kiezen → sleep het model ook bij de klasse onder 🧍 Uiterlijk.") },
+      faces: lookParts("Gezichten", "🙂",
+        help("Hoofden voor dit lichaam. Een gezicht vervangt het hoofd van het lijf.",
+          "Een glb met alleen het hoofd en het skelet van dit lichaam (bijv. Vrouw_Hoofd_02). Een oud gezicht is gewoon een extra gezicht hier.",
+          "Hoofd past niet op de hals → het hoort bij een ander lichaam; zet het bij dat lichaam.")),
+      hair: lookParts("Kapsels", "💇",
+        help("Kapsels voor dit lichaam. De speler kan ook Geen kiezen.",
+          "Een glb met het kapsel en het skelet van dit lichaam, alles 100 % aan het bot Head.",
+          "Kapsel zweeft of staat naast het hoofd → het is gemaakt voor een ander lichaam.")),
+      beards: lookParts("Baarden", "🧔",
+        help("Baarden (en snorren) voor dit lichaam. De speler kan ook Geen kiezen.",
+          "Een glb met de baard en het skelet van dit lichaam, 100 % aan het bot Head.",
+          "Leeg = dit lichaam heeft geen baard om te kiezen."))
+    }
+  },
   // U2b (Kevin 2-12): character maken. Eén kaart voor alle klassen: de keuzes die een speler heeft bij een nieuw character
   // (en later via ✂️ Uiterlijk in Characters). Het lichaam blijft per klasse (Klasse > 🧍 Uiterlijk).
+  // M1 (15-12): gezichten, kapsels en baarden staan nu per lichaam (🧍 Lichamen); deze lijsten gelden alleen nog voor
+  // een lichaam zonder eigen kaart. Kleuren en lengte gelden voor iedereen.
   character_look_settings: {
     label: "Character maken",
     icon: "✂️",
@@ -572,15 +610,15 @@ export const GAME_KINDS = {
     domain: "project",
     fields: {
       faces: lookParts("Gezichten", "🙂",
-        help("Andere hoofden waaruit een speler kiest. Een gezicht vervangt het hoofd van het lichaam (het stuk met Hoofd in de naam).",
+        help("Alleen voor een lichaam zonder eigen kaart 🧍 Lichaam (zet ze liever daar). Andere hoofden waaruit een speler kiest; een gezicht vervangt het hoofd van het lichaam.",
           "Een glb met alleen het hoofd en hetzelfde skelet als het lichaam, net als een harnasstuk; noem het bijv. Man_Hoofd_02. Leeg = iedereen het hoofd van zijn lichaam.",
           "Gezicht zweeft of buigt niet mee → het hoofd heeft niet hetzelfde skelet; doe in Blender Data Transfer zoals bij harnas.")),
       hair: lookParts("Kapsels", "💇",
-        help("Kapsels waaruit een speler kiest. Hij kan ook Geen kiezen.",
+        help("Alleen voor een lichaam zonder eigen kaart 🧍 Lichaam (zet ze liever daar). Kapsels waaruit een speler kiest; hij kan ook Geen kiezen.",
           "Een glb met het kapsel en hetzelfde skelet als het lichaam. Maak de haartextuur licht of grijs; dan wordt de haarkleur het mooist.",
           "Kapsel prikt door een helm → zet bij de helm (👕 Aan het lichaam) Verbergt van het lijf op haar.")),
       beards: lookParts("Baarden", "🧔",
-        help("Baarden waaruit een speler kiest. Hij kan ook Geen kiezen.",
+        help("Alleen voor een lichaam zonder eigen kaart 🧍 Lichaam (zet ze liever daar). Baarden waaruit een speler kiest; hij kan ook Geen kiezen.",
           "Een glb met de baard en hetzelfde skelet als het lichaam. De baard krijgt dezelfde kleur als het haar.",
           "Baard prikt door een helm → zet bij de helm Verbergt van het lijf op baard.")),
       skinColors: colorList("Huidkleuren", "🎨",

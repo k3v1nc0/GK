@@ -1091,17 +1091,21 @@ async function startBot(bot) {
   const classes = Array.isArray(characters.json?.classes) ? characters.json.classes : [];
   // U2b (Kevin 2-12): ook een willekeurig gezicht, kapsel, baard, kleuren en lengte (Instellingen > Character maken).
   // Een bot die al een character heeft maar nog geen look krijgt er nu een, zodat je meteen verschil ziet.
-  const looks = lookOptions(characters.json?.look || null);
+  // M1 (15-12): gezichten, kapsels en baarden horen bij het lichaam (man of vrouw); eerst het lichaam, dan de keuzes.
+  const lookSource = characters.json?.lookSource || null;
+  const looksFor = (model) => (lookSource ? lookOptions(lookSource, model || lookSource.defaultModelAssetId || null) : lookOptions(characters.json?.look || null));
   if (classes.length && !classes.some((entry) => entry.character)) {
     const entry = classes[Math.floor(Math.random() * classes.length)];
     const models = Array.isArray(entry.models) ? entry.models : [];
     const body = { classId: entry.classId };
     if (models.length) body.modelAssetId = models[Math.floor(Math.random() * models.length)];
+    const looks = looksFor(body.modelAssetId || null);
     if (lookHasChoices(looks)) body.look = randomLook(looks) || {};
     await call(bot, "POST", "/api/game/characters/play", body);
-  } else if (lookHasChoices(looks)) {
+  } else {
     const own = classes.find((entry) => entry.character?.active) || classes.find((entry) => entry.character) || null;
-    if (own && !own.character.look) await call(bot, "POST", "/api/game/characters/play", { classId: own.classId, look: randomLook(looks) || {} });
+    const looks = looksFor(own?.character?.modelAssetId || null);
+    if (own && !own.character.look && lookHasChoices(looks)) await call(bot, "POST", "/api/game/characters/play", { classId: own.classId, look: randomLook(looks) || {} });
   }
   const player = await call(bot, "GET", "/api/game/player?world=0");
   if (player.status !== 200) throw new Error("speler laden " + player.status);

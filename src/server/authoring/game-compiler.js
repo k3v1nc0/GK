@@ -19,7 +19,7 @@ import { routePointsOf } from "../../shared/authoring/route-points.js";
 const hoursOf = (value) => (value === "day" || value === "night" ? value : "always");
 
 export const GAME_SECTION_VERSION = "gk-game-1";
-export const GAME_DOC_KINDS = Object.freeze(["currency", "player_class", "hud_settings", "minimap_settings", "combat_settings", "network_settings", "water_walk_settings", "party_settings", "chat_settings", "balance_settings", "respawn_settings", "equipment_settings", "economy_settings", "trade_settings", "npc", "quest", "recipe", "profession", "placed_model", "world_flag", "portal", "doorway", "portal_settings", "lore_entry", "character_look_settings"]);
+export const GAME_DOC_KINDS = Object.freeze(["currency", "player_class", "hud_settings", "minimap_settings", "combat_settings", "network_settings", "water_walk_settings", "party_settings", "chat_settings", "balance_settings", "respawn_settings", "equipment_settings", "economy_settings", "trade_settings", "npc", "quest", "recipe", "profession", "placed_model", "world_flag", "portal", "doorway", "portal_settings", "lore_entry", "character_look_settings", "body_type"]);
 
 const idFromRef = (ref) => String(ref || "").replace(/^[a-z_]+:/, "");
 const kindOfRef = (ref) => String(ref || "").split(":")[0];
@@ -155,6 +155,21 @@ export function compileGameSection(documents, options = {}) {
     characterLook = { faces: parts(values.faces, "gezichten"), hair: parts(values.hair, "kapsels"), beards: parts(values.beards, "baarden"),
       skinColors: colors(values.skinColors), hairColors: colors(values.hairColors),
       heightMinPct: Math.min(values.heightMinPct, values.heightMaxPct), heightMaxPct: Math.max(values.heightMinPct, values.heightMaxPct) };
+  }
+  // M1 (Kevin 15-12): 🧍 Lichamen. Per lijf eigen gezichten, kapsels en baarden (een vrouwenhoofd past niet op de Man).
+  // Twee kaarten met hetzelfde model: de eerste (op naam) telt.
+  const characterBodies = [];
+  for (const doc of of("body_type").slice().sort((a, b) => String(a.body.displayName).localeCompare(String(b.body.displayName)) || a.docKey.localeCompare(b.docKey))) {
+    const values = settingsValues("body_type", doc.body);
+    const label = "Lichaam " + (values.displayName || doc.docKey);
+    needAsset(doc, values.modelAssetId, ["model"], label);
+    if (!values.modelAssetId || characterBodies.some((body) => body.modelAssetId === values.modelAssetId)) continue;
+    const parts = (list, what) => (Array.isArray(list) ? list : []).filter((assetId) => {
+      needAsset(doc, assetId, ["model"], label + " (" + what + ")");
+      return typeof assetId === "string" && assetId;
+    });
+    characterBodies.push({ bodyTypeId: values.bodyTypeId || doc.docKey, displayName: values.displayName || "", modelAssetId: values.modelAssetId,
+      faces: parts(values.faces, "gezichten"), hair: parts(values.hair, "kapsels"), beards: parts(values.beards, "baarden") });
   }
   // Fase 8: 💰 Geld (winkelprijzen, terugkopen, marktbelasting, craftkosten).
   const economyDoc = of("economy_settings")[0] || null;
@@ -443,7 +458,8 @@ export function compileGameSection(documents, options = {}) {
       equipmentDoc ? { equipment: settingsValues("equipment_settings", equipmentDoc.body) } : {},
       economyDoc ? { economy: economyValues(economyDoc.body) } : {},
       tradeDoc ? { trade: tradeValues(tradeDoc.body) } : {},
-      characterLook ? { characterLook } : {}),
+      characterLook ? { characterLook } : {},
+      characterBodies.length ? { characterBodies } : {}),
     errors
   };
 }

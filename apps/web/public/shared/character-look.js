@@ -24,13 +24,23 @@ const pct = (value, fallback) => {
   return Number.isFinite(n) ? Math.max(LOOK_HEIGHT_LIMITS.min, Math.min(LOOK_HEIGHT_LIMITS.max, n)) : fallback;
 };
 
+// M1 (Kevin 15-12): het lichaam (🧍 Lichamen) bij een model, of null.
+export function bodyForModel(source, modelAssetId) {
+  const bodies = source && typeof source === "object" && Array.isArray(source.characterBodies) ? source.characterBodies : [];
+  return modelAssetId ? bodies.find((body) => body && body.modelAssetId === modelAssetId) || null : null;
+}
+
 // De keuzes uit de build (gameProject.characterLook). Zonder kaart: lege lijsten en lengte 100 %.
-export function lookOptions(source) {
+// M1: met een model dat een kaart 🧍 Lichaam heeft komen gezichten, kapsels en baarden van dat lichaam
+// (kleuren en lengte blijven voor iedereen). Zonder lichaamkaart: de lijsten van Character maken.
+export function lookOptions(source, modelAssetId = null) {
   const raw = source && typeof source === "object" ? (source.characterLook && typeof source.characterLook === "object" ? source.characterLook : source) : {};
+  const body = bodyForModel(source, modelAssetId);
+  const parts = body || raw;
   let min = pct(raw.heightMinPct, 100);
   let max = pct(raw.heightMaxPct, 100);
   if (min > max) [min, max] = [max, min];
-  return { faces: assetList(raw.faces), hair: assetList(raw.hair), beards: assetList(raw.beards),
+  return { faces: assetList(parts.faces), hair: assetList(parts.hair), beards: assetList(parts.beards),
     skinColors: colorList(raw.skinColors), hairColors: colorList(raw.hairColors), heightMinPct: min, heightMaxPct: max };
 }
 

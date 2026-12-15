@@ -1203,7 +1203,9 @@ function withGame(world, source, options) {
   const ui = Object.assign({}, gameProject.ui, { modules, targetPresentation });
   const nextProject = Object.assign({}, gameProject, { catalogs, campaigns, playerRules, ui, zones: nextZones },
     // U2b (Kevin 2-12): de keuzes van Instellingen > ✂️ Character maken (server controleert, game toont het maakvenster).
-    game?.characterLook ? { characterLook: clone(game.characterLook) } : {});
+    game?.characterLook ? { characterLook: clone(game.characterLook) } : {},
+    // M1 (15-12): 🧍 Lichamen (gezichten, kapsels en baarden per lijf).
+    Array.isArray(game?.characterBodies) && game.characterBodies.length ? { characterBodies: clone(game.characterBodies) } : {});
 
   // Itemmeshes zijn zelfstandige assetgebruikers. Een pickup mag niet afhankelijk zijn van
   // een toevallige placed_model-instantie met hetzelfde GLB; anders wordt hij een placeholder
@@ -1227,7 +1229,8 @@ function withGame(world, source, options) {
     .concat((world.walls || []).flatMap((wall) => [wall?.textureAssetId, wall?.topTextureAssetId, wall?.windowTextureAssetId].concat((wall?.decos || []).map((deco) => deco?.textureAssetId))))
     .concat((player.classes || []).flatMap((entry) => entry.models || []))
     // U2b: gezichten, kapsels en baarden van Character maken.
-    .concat(["faces", "hair", "beards"].flatMap((list) => game?.characterLook?.[list] || [])).filter(Boolean)));
+    .concat(["faces", "hair", "beards"].flatMap((list) => game?.characterLook?.[list] || []))
+    .concat((game?.characterBodies || []).flatMap((body) => [body.modelAssetId].concat(body.faces || [], body.hair || [], body.beards || []))).filter(Boolean)));
   const known = new Map((world.assets || []).map((asset) => [asset.id, asset]));
   // Paden van thumbnails kunnen na een import/migratie wijzigen zonder dat de
   // game opnieuw gepubliceerd hoeft te worden. Ververs daarom alle gebruikte
