@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261216-m4b";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261216-m5";
 import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261215-m2";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261215-m1";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
@@ -8,7 +8,7 @@ import { JOIN_TICKET_PATH, PROTOCOL_NAME, PROTOCOL_VERSION, WS_PATH } from "../s
 import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolationSamples, replayBufferedInputs } from "./netcode.js?v=20261119-movement2";
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
 import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
-import { createActorPresentation } from "./actor-presentation.js?v=20261216-m4";
+import { createActorPresentation } from "./actor-presentation.js?v=20261216-m5";
 import { createGkHud } from "./hud/gk-hud.js?v=20261215-m1";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";

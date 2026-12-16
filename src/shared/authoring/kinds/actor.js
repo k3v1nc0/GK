@@ -4,6 +4,7 @@
 // Werkbank Fase 1: per veld icoon, bediening, plek, standaard en Ⓘ-hulp (zie ./ui.js).
 import { MAX_WORLD_MM } from "../../../../apps/web/public/shared/spatial.js";
 import { HELP_ID, HELP_MODEL, HELP_NAME, HELP_RESPAWN, HELP_SCALE, help, routeEndField, routeField, ui } from "./ui.js";
+import { LOOK_GROUP, bodyModelField, lookFields } from "./look-fields.js";
 
 const M = { unit: "m", scale: 1000 };
 const POS_HELP = help(
@@ -53,8 +54,17 @@ export const ACTOR_KINDS = {
         ui: ui("🔖", "id", "werkbank", { more: true }), default: null, help: HELP_ID("deze vijand") },
       displayName: { type: "text", required: true, maxLength: 80, audience: "client", label: "Naam",
         ui: ui("🏷️", "text", "werkbank"), default: "", help: HELP_NAME("deze vijand") },
-      modelAssetId: { type: "asset", assetType: "model", required: false, maxLength: 160, audience: "client", label: "Model",
-        ui: ui("🧊", "asset", "werkbank"), default: null, help: HELP_MODEL },
+      // M5 (Kevin 16-12): knoppen 🧍 Man / Vrouw, uiterlijk en kleding zoals bij een NPC, en 🎲 elke keer anders.
+      modelAssetId: bodyModelField(),
+      ...lookFields("de vijand"),
+      randomLook: { type: "boolean", required: false, audience: "client", label: "Elke keer anders", ui: ui("🎲", "toggle", "werkbank", { group: LOOK_GROUP }), default: false,
+        help: help("Ziet elke vijand er anders uit? Dan kiest de game bij elke keer verschijnen een gezicht, kapsel, baard, kleuren en lengte, en per vak 1 stuk uit 👕 Draagt.",
+          "Aan voor bandieten of soldaten: zet bij Draagt een paar borststukken, broeken en mutsen; elke bandiet krijgt er per vak één van.",
+          "Ze lijken nog op elkaar → zet meer gezichten en kapsels op de 🧍 Lichaam-kaart en meer stukken per vak bij Draagt.") },
+      randomBody: { type: "boolean", required: false, audience: "client", label: "Man of vrouw (willekeurig)", ui: ui("⚧️", "toggle", "werkbank", { group: LOOK_GROUP }), default: false,
+        help: help("Kan de vijand bij elke keer verschijnen een man of een vrouw zijn (alle 🧍 Lichamen)?",
+          "Aan voor een gemengde groep bandieten. Zorg dat elk lichaam dezelfde animatienamen heeft.",
+          "Een lichaam staat stijf → dat lichaam mist de animaties van deze vijand; geef het dezelfde animaties.") },
       modelScaleBp: { type: "integer", required: false, min: 100, max: 100000, audience: "client", label: "Modelschaal",
         ui: ui("📏", "slider", "werkbank", { step: 100, unit: "%", scale: 100, range: [1000, 40000], more: true }), default: 10000, help: HELP_SCALE },
       idleClip: clipField("Animatie stilstaan", "🧍", "stilstaan"),

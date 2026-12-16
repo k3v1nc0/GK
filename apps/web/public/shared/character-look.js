@@ -359,6 +359,9 @@ export function withLookGear(lookRows, gearRows) {
   return look.concat(gear);
 }
 
+// Alle velden van het blok 🧍 Uiterlijk en kleding (NPC en vijand); de build zet ze om in 1 veld wear.
+export const WEAR_FIELD_KEYS = Object.freeze(["wears", "lookFace", "lookHair", "lookBeard", "lookSkin", "lookHairColor", "lookHeightPct", "showHeadwear", "randomLook", "randomBody"]);
+
 // M4 (Kevin 16-12): het uiterlijk en de kleding van een NPC (later ook een vijand), uit de velden van zijn kaart:
 // 🙂 Gezicht, 💇 Kapsel, 🧔 Baard, 🎨 Huidkleur, 🖌️ Haarkleur, 📏 Lengte en 👕 Draagt (items). Geeft { look, itemIds } of
 // null als er niets is. De editor biedt bij Gezicht/Kapsel/Baard alleen de lijsten van zijn lichaam aan; hier alleen netjes maken.
@@ -389,7 +392,35 @@ export function wearFromFields(body, lists = null) {
   const hasLook = Object.keys(look).length > 0;
   // Kevin 16-12: 🧢 Hoofddeksel tonen uit = geen helm, muts of kap (zoals de knop in C, HEADWEAR_OFF in de runtime).
   const headwearOff = b.showHeadwear === false && itemIds.length > 0;
-  return hasLook || itemIds.length ? Object.assign({ itemIds }, hasLook ? { look } : {}, headwearOff ? { headwearOff: true } : {}) : null;
+  // M5 (Kevin 16-12): 🎲 Elke keer anders (uiterlijk + per vak 1 stuk uit Draagt) en ⚧️ man of vrouw willekeurig.
+  const flags = Object.assign({}, b.randomLook === true ? { random: true } : {}, b.randomBody === true ? { randomBody: true } : {});
+  return hasLook || itemIds.length || Object.keys(flags).length
+    ? Object.assign({ itemIds }, hasLook ? { look } : {}, headwearOff ? { headwearOff: true } : {}, flags) : null;
+}
+
+// M5: vast "willekeurig" per vijand (iedereen ziet dezelfde bandiet): getallen 0..1 uit een tekst (zijn instance-ID).
+export function seededRandom(seed) {
+  let h = 2166136261;
+  for (const ch of String(seed || "")) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  let a = h >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+// M5: per vak 1 stuk uit de lijst (vak = item.equipSlot; zonder vak telt het item als eigen vak). rand() geeft 0..1.
+export function pickPerSlot(itemIds, items, rand = Math.random) {
+  const groups = new Map();
+  for (const itemId of Array.isArray(itemIds) ? itemIds : []) {
+    const item = items && typeof items === "object" ? items[itemId] : null;
+    if (!item) continue;
+    const slot = String(item.equipSlot || item.equipmentSlotRef || "").replace(/^equipment_slot\./, "") || "item:" + itemId;
+    if (!groups.has(slot)) groups.set(slot, []);
+    groups.get(slot).push(itemId);
+  }
+  return Array.from(groups.values()).map((list) => list[Math.min(list.length - 1, Math.floor(rand() * list.length))]);
 }
 
 // Rijen zonder model (huid, lengte) tellen ook mee in de uitrustingslijst.

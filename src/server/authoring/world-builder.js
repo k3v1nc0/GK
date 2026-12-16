@@ -1064,7 +1064,7 @@ function withGame(world, source, options) {
     for (const spawn of source.actors.spawns || []) {
       const def = source.actors.archetypes?.[spawn.actorId] || {};
       entities.push(modelEntity({ id: EDITOR_DOC_PREFIX + "actor_spawn:" + spawn.spawnId, label: def.displayName || spawn.actorId, modelAssetId: def.modelAssetId,
-        x: spawn.xMm / 1000, z: spawn.zMm / 1000, rotationY: spawn.rotationY, scale: scaleFromBp(def.modelScaleBp), idleClip: def.idleClip || null }));
+        x: spawn.xMm / 1000, z: spawn.zMm / 1000, rotationY: spawn.rotationY, scale: scaleFromBp(def.modelScaleBp), idleClip: def.idleClip || null, wear: def.wear || null }));
     }
     for (const spawn of source.actors.resourceSpawns || []) {
       const def = source.actors.resources?.[spawn.resourceId] || {};
@@ -1261,7 +1261,9 @@ function withGame(world, source, options) {
     .concat(["faces", "hair", "beards"].flatMap((list) => game?.characterLook?.[list] || []))
     .concat((game?.characterBodies || []).flatMap((body) => [body.modelAssetId].concat(body.faces || [], body.hair || [], body.beards || [])))
     // M4: het gezicht, kapsel en de baard van een NPC.
-    .concat(npcs.flatMap((npc) => ["face", "hair", "beard"].map((key) => npc.wear?.look?.[key]))).filter(Boolean)));
+    .concat(npcs.flatMap((npc) => ["face", "hair", "beard"].map((key) => npc.wear?.look?.[key])))
+    // M5: en van een vijand.
+    .concat(Object.values(source.actors?.archetypes || {}).flatMap((def) => ["face", "hair", "beard"].map((key) => def?.wear?.look?.[key]))).filter(Boolean)));
   const known = new Map((world.assets || []).map((asset) => [asset.id, asset]));
   // Paden van thumbnails kunnen na een import/migratie wijzigen zonder dat de
   // game opnieuw gepubliceerd hoeft te worden. Ververs daarom alle gebruikte

@@ -234,6 +234,8 @@ export function createActorPresentation(options = {}) {
       healthCurrent: holding(record, now) ? record.hold.hp : record.hp, healthMax: record.hm,
       modelAssetId: def.modelAssetId || "", modelScale: (def.modelScaleBp ? def.modelScaleBp / 10000 : 1) * (record.el ? 1.2 : 1),
       actorClips: { idle: def.idleClip || "", walk: def.walkClip || "", attack: def.attackClip || "", death: def.deathClip || "" },
+      // M5: uiterlijk en kleding; met 🎲 per vijand anders (de runtime rekent met zijn instance-ID, dus iedereen ziet hetzelfde).
+      ...(def.wear ? { wear: def.wear } : {}),
       actorTarget: true
     };
   }

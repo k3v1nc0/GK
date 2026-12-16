@@ -40,7 +40,7 @@ import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=2026
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
 import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, gearFromItems, HEADWEAR_OFF, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261216-m3c";
-import { LOOK_PARTS, isLookOnlyRow, lookGear, withLookGear } from "./character-look.js?v=20261215-m1";
+import { LOOK_PARTS, isLookOnlyRow, lookGear, lookOptions, pickPerSlot, randomLook, seededRandom, withLookGear } from "./character-look.js?v=20261216-m5";
 import { mergeCharacter, releaseMergedMesh, unmergeCharacter } from "./character-merge.js?v=20261202-atlas";
 export {
   effectiveGroundBounds,
@@ -11262,23 +11262,46 @@ function resolveChunkDebugCenter(policy) {
 
   // M4 (Kevin 16-12): een NPC (later ook een vijand) met kleding en uiterlijk. wear = { itemIds, look } van de kaart;
   // de items komen uit de build (met de versie per lichaam, M2), de handen-punten van een klasse met hetzelfde lijf.
-  function wearRowsFor(wear, modelAssetId) {
+  // M5 (Kevin 16-12): 🎲 Elke keer anders / ⚧️ man of vrouw: "willekeurig" uit seed (de instance-ID van de vijand), zodat
+  // iedereen dezelfde bandiet ziet en hij pas bij opnieuw verschijnen (nieuwe ID) anders is.
+  function wearBodyFor(wear, modelAssetId, seed) {
+    if (wear?.randomBody !== true) return modelAssetId;
+    const models = (world?.gameProject?.characterBodies || []).map((body) => body?.modelAssetId).filter((id) => id && assetById(world, id)?.sourcePath);
+    if (!models.length) return modelAssetId;
+    const rand = seededRandom(String(seed || "") + "|lijf");
+    return models[Math.min(models.length - 1, Math.floor(rand() * models.length))];
+  }
+  function wearRowsFor(wear, modelAssetId, seed = "") {
     if (!wear || typeof wear !== "object") return null;
     const catalogs = world?.gameProject?.catalogs || {};
-    const ids = (Array.isArray(wear.itemIds) ? wear.itemIds : []).concat(wear.headwearOff === true ? [HEADWEAR_OFF] : []);
+    let itemIds = Array.isArray(wear.itemIds) ? wear.itemIds : [];
+    let look = wear.look || null;
+    if (wear.random === true) {
+      const rand = seededRandom(String(seed || "") + "|uiterlijk");
+      const options = lookOptions(world?.gameProject || null, modelAssetId);
+      // Wat vast is ingevuld blijft (als het bij dit lichaam past); de rest kiest de game.
+      const fixed = Object.fromEntries(Object.entries(wear.look || {}).filter(([key, value]) => {
+        const part = LOOK_PARTS.find((entry) => entry.key === key);
+        return !part || (options[part.list] || []).includes(value);
+      }));
+      look = Object.assign({}, randomLook(options, rand) || {}, fixed);
+      itemIds = pickPerSlot(itemIds, catalogs.items || {}, rand);
+    }
+    const ids = itemIds.concat(wear.headwearOff === true ? [HEADWEAR_OFF] : []);
     const owner = modelAssetId ? Object.values(catalogs.playableCharacters || {}).find((entry) => entry?.attachPoints?.[modelAssetId]) : null;
     const gear = ids.length ? gearFromItems(ids, catalogs.items || {}, owner ? owner.attachPoints[modelAssetId] : null, modelAssetId || null) : [];
-    const entries = withLookGear(lookGear(wear.look || null), gear);
+    const entries = withLookGear(lookGear(look && Object.keys(look).length ? look : null), gear);
     return entries.length ? { entries, sig: JSON.stringify(entries) } : null;
   }
   // Kevin 16-12: het plaatje in het praatvenster = de NPC zoals hij erbij staat (lijf + uiterlijk + kleding).
   // null = nog aan het tekenen (of niets aan): dan de thumbnail van het model.
-  function wearPortrait(modelAssetId, wear) {
-    const rows = wearRowsFor(wear, modelAssetId);
-    return rows && modelAssetId ? lookPortrait(modelAssetId, rows.entries, rows.sig) : null;
+  function wearPortrait(modelAssetId, wear, seed = "") {
+    const model = wearBodyFor(wear, modelAssetId, seed);
+    const rows = wearRowsFor(wear, model, seed);
+    return rows && model ? lookPortrait(model, rows.entries, rows.sig) : null;
   }
-  function hangWear(holder, clone, wear, modelAssetId) {
-    const rows = wearRowsFor(wear, modelAssetId);
+  function hangWear(holder, clone, wear, modelAssetId, seed = "") {
+    const rows = wearRowsFor(wear, modelAssetId, seed);
     if (!holder || !clone || !rows) return;
     holder.userData.gkModelClone = clone;
     holder.userData.gkWearState = hangGear(holder.userData.gkWearState || null, clone, rows.entries, rows.sig, false);
@@ -18121,11 +18144,13 @@ function resolveChunkDebugCenter(policy) {
     // Kevin 23-11 (9): in de game staat op de plek van het pijl-vlak uit de editor een onzichtbaar vlak (zelfde maat en
     // draaiing). Het klikvak van de doorgang meet dit vlak: klikken of tikken daar is als op de deur klikken.
     if (mode === "game" && entity.doorwayArrow && !entity.modelAssetId) addDoorwayClickPlane(root);
-    if (!useEditorModelPlaceholders(worldData, options) && entity.modelAssetId && assetById(worldData, entity.modelAssetId)?.sourcePath) {
-      loadModelInto(root, entity.modelAssetId, worldData, doorwayArrowMesh || entity.wear ? function (clone) {
+    // M5: ⚧️ man of vrouw willekeurig (editor: per vijand-plek).
+    const entityModelId = entity.wear ? wearBodyFor(entity.wear, entity.modelAssetId, entity.id) : entity.modelAssetId;
+    if (!useEditorModelPlaceholders(worldData, options) && entityModelId && assetById(worldData, entityModelId)?.sourcePath) {
+      loadModelInto(root, entityModelId, worldData, doorwayArrowMesh || entity.wear ? function (clone) {
         if (doorwayArrowMesh) placeDoorwayArrowInFront(root, clone, doorwayArrowMesh);
-        // M4: een NPC met kleding en uiterlijk.
-        if (entity.wear) hangWear(root, clone, entity.wear, entity.modelAssetId);
+        // M4: een NPC met kleding en uiterlijk (M5: ook een vijand-plek in de editor).
+        if (entity.wear) hangWear(root, clone, entity.wear, entityModelId, entity.id);
       } : null, {
         castShadow: options.castShadow !== undefined ? options.castShadow : true,
         receiveShadow: options.receiveShadow !== undefined ? options.receiveShadow : true
@@ -21524,7 +21549,8 @@ function resolveChunkDebugCenter(policy) {
 
   function createRuntimeTargetBody(target) {
     const directAssetId = String(target?.modelAssetId || "").trim();
-    const assetId = directAssetId;
+    // M5: ⚧️ man of vrouw willekeurig per vijand (vast per instance-ID).
+    const assetId = target?.wear ? String(wearBodyFor(target.wear, directAssetId, target.instanceId) || "") : directAssetId;
     if (assetId && assetById(world, assetId)?.sourcePath) {
       const group = new THREE.Group();
       group.name = "node03-runtime-target-model";
@@ -21551,7 +21577,7 @@ function resolveChunkDebugCenter(policy) {
         // Kevin 2-12: een item op de grond in de kleur van het item (gedeelde kopie van het materiaal, het asset blijft gelijk).
         if (target?.modelTint && clone) tintGear(clone, target.modelTint);
         // M4: een NPC die rondloopt of meeloopt, met zijn kleding en uiterlijk.
-        if (target?.wear && clone) hangWear(group, clone, target.wear, assetId);
+        if (target?.wear && clone) hangWear(group, clone, target.wear, assetId, target.instanceId);
         if (group.userData.actorAnimation) playAnimationState(group, group.userData.actorAnimation, 0);
         markRuntimeTargetTree(group, target);
         const targetRoot = group.parent;

@@ -10,7 +10,7 @@ import { compileCanonical } from "../src/server/authoring/build-service.js";
 import { compileGameSection } from "../src/server/authoring/game-compiler.js";
 import { buildRuntimeWorld } from "../src/server/authoring/world-builder.js";
 import { characterLookFor, characterStageFor } from "../src/server/mmo-service.js";
-import { assetNameIndex, assetSets, bodyForModel, bodyModelsFor, lookGear, setItemBody, setOfItem, setVersionItemBody, setVersions, splitSetArmor, wearFromFields, lookHasChoices, lookKey, lookOptions, normalizeLook, randomLook, withLookGear } from "../apps/web/public/shared/character-look.js";
+import { assetNameIndex, assetSets, bodyForModel, bodyModelsFor, lookGear, setItemBody, setOfItem, setVersionItemBody, setVersions, splitSetArmor, wearFromFields, pickPerSlot, seededRandom, lookHasChoices, lookKey, lookOptions, normalizeLook, randomLook, withLookGear } from "../apps/web/public/shared/character-look.js";
 import { gearFromItems, isSkinMaterial } from "../apps/web/public/shared/equipment-attach.js";
 
 const doc = (kind, key, body) => {
@@ -266,4 +266,35 @@ test("M4 NPC: lichaam, uiterlijk en Draagt gaan mee naar de wereld en naar een N
   const rows = withLookGear(lookGear(entity.wear.look), gearFromItems(entity.wear.itemIds, world.gameProject.catalogs.items, null, entity.modelAssetId));
   assert.deepEqual(rows.map((row) => row.itemId), ["look.face", "look.skin", "item.borst"]);
   assert.deepEqual(rows[2].hides, ["borst"]);
+});
+
+test("M5 vijand: uiterlijk en Draagt zoals een NPC, 🎲 elke keer anders (vast per vijand) en ⚧️ man of vrouw", () => {
+  const docs = [
+    doc("project_settings", "project_settings", { gameName: "GK" }),
+    doc("ability", "ability:ability.slaan", { abilityId: "ability.slaan", displayName: "Slaan", abilityKind: "damage", baseDamage: 10, powerScalingBp: 10000, armorFactorBp: 10000, cooldownMs: 1000, rangeMm: 2500, unlockLevel: 1 }),
+    doc("item_definition", "item_definition:item.jas", { itemId: "item.jas", displayName: "Jas", category: "equipment", rarity: "common", stackable: false, stackLimit: 1, equipSlot: "chest", bodyModelAssetId: "a.jas" }),
+    doc("item_definition", "item_definition:item.hemd", { itemId: "item.hemd", displayName: "Hemd", category: "equipment", rarity: "common", stackable: false, stackLimit: 1, equipSlot: "chest", bodyModelAssetId: "a.hemd" }),
+    doc("item_definition", "item_definition:item.muts", { itemId: "item.muts", displayName: "Muts", category: "equipment", rarity: "common", stackable: false, stackLimit: 1, equipSlot: "head", bodyModelAssetId: "a.muts" }),
+    doc("actor_archetype", "actor_archetype:actor.bandiet", { actorId: "actor.bandiet", displayName: "Bandiet", healthMax: 50, attackPower: 5, armor: 0, level: 1, abilityRef: "ability:ability.slaan",
+      xpReward: 10, respawnMs: 60000, behavior: "aggressive", aggroRangeMm: 8000, leashRangeMm: 20000, moveSpeedMmPerS: 3000, radiusMm: 600, modelAssetId: "asset.man",
+      wears: [{ ref: "item_definition:item.jas" }, { ref: "item_definition:item.hemd" }, { ref: "item_definition:item.muts" }], randomLook: true, randomBody: true }),
+    doc("actor_spawn", "actor_spawn:spawn.bandiet", { spawnId: "spawn.bandiet", archetypeRef: "actor_archetype:actor.bandiet", xMm: 1000, zMm: 1000 })
+  ];
+  const compiled = compileCanonical(docs, {});
+  assert.deepEqual(compiled.errors, []);
+  const wear = { itemIds: ["item.jas", "item.hemd", "item.muts"], random: true, randomBody: true };
+  const client = JSON.parse(compiled.files["client.json"].text).actors.archetypes["actor.bandiet"];
+  assert.deepEqual(client.wear, wear);
+  assert.equal(client.wears, undefined, "de losse velden gaan niet mee");
+  const server = JSON.parse(compiled.files["server.json"].text);
+  const editorWorld = buildRuntimeWorld(server, { editor: true });
+  assert.deepEqual(editorWorld.entities.find((entity) => String(entity.id).endsWith("actor_spawn:spawn.bandiet")).wear, wear, "de editor toont de vijand-plek met kleding");
+  // Per vak 1 stuk, vast per vijand (zelfde ID = zelfde bandiet), en verschillende vijanden verschillen.
+  const items = { "item.jas": { equipSlot: "chest" }, "item.hemd": { equipSlot: "chest" }, "item.muts": { equipSlot: "head" } };
+  const pick = (seed) => pickPerSlot(wear.itemIds, items, seededRandom(seed));
+  assert.equal(pick("spawn.bandiet:1").length, 2, "1 borststuk en de muts");
+  assert.ok(pick("spawn.bandiet:1").includes("item.muts"));
+  assert.deepEqual(pick("spawn.bandiet:1"), pick("spawn.bandiet:1"));
+  const chests = new Set(Array.from({ length: 20 }, (_, i) => pick("spawn.bandiet:" + i).find((id) => id !== "item.muts")));
+  assert.equal(chests.size, 2, "over 20 keer verschijnen komen beide borststukken voor");
 });

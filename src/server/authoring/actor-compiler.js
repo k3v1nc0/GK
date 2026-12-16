@@ -5,7 +5,7 @@ import { cellKeyForPointMm, rectContains } from "../../../apps/web/public/shared
 import { LEGACY_PLAYER_ATTACK, MAX_LOOT_DEPTH } from "../../../apps/web/public/shared/combat-math.js";
 import { splitByAudience } from "../../shared/authoring/kinds.js";
 import { routePointsOf } from "../../shared/authoring/route-points.js";
-import { wearFromFields } from "../../../apps/web/public/shared/character-look.js";
+import { WEAR_FIELD_KEYS, wearFromFields } from "../../../apps/web/public/shared/character-look.js";
 
 export const ACTOR_SECTION_VERSION = "gk-actors-1";
 export const ACTOR_DOC_KINDS = Object.freeze(["ability", "loot_table", "resource_definition", "resource_spawn", "actor_archetype", "actor_spawn"]);
@@ -177,6 +177,14 @@ export function compileActorSection(documents, options = {}) {
       else if (clipNames && !clipNames.has(clip)) errors.push({ code: "CLIP_UNKNOWN", docKey: doc.docKey, message: label + ": model heeft geen animatie " + clip + "." });
     }
     const split = splitByAudience(doc.kind, doc.body);
+    // M5 (Kevin 16-12): uiterlijk en kleding (zoals een NPC) als 1 veld wear; de losse velden gaan niet mee.
+    for (const row of Array.isArray(doc.body.wears) ? doc.body.wears : []) needRef(doc, row?.ref, "item_definition", label + " (draagt)");
+    for (const key of ["lookFace", "lookHair", "lookBeard"]) if (doc.body[key]) needAsset(doc, doc.body[key], "model", label + " (uiterlijk)");
+    const lookLists = active.find((item) => item.kind === "body_type" && item.body?.modelAssetId && item.body.modelAssetId === doc.body.modelAssetId)?.body
+      || active.find((item) => item.kind === "character_look_settings")?.body || null;
+    const wear = wearFromFields(doc.body, lookLists);
+    for (const key of WEAR_FIELD_KEYS) { delete split.server[key]; delete split.client[key]; }
+    if (wear) { split.server.wear = wear; split.client.wear = wear; }
     const server = Object.assign({}, split.server, { abilityId: idFromRef(doc.body.abilityRef) });
     if (doc.body.lootTableRef) server.lootTableId = idFromRef(doc.body.lootTableRef);
     if (healAbility) server.healAbilityId = healAbility.body.abilityId;
