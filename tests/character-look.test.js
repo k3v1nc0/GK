@@ -214,6 +214,11 @@ test("M3 sets: Man_/Vrouw_IJzer_* worden 1 set; items maken, verdelen en de hele
   const versions = setVersions(set, docs.concat([{ docKey: "item_definition:item.stalen_borst", body: staal }]));
   assert.deepEqual(versions.map((version) => [version.label, version.items.length]), [["IJzeren", 5], ["Stalen", 1]]);
   assert.deepEqual(versions[0].values, { label: "IJzeren", armor: 100, level: 5, rarity: "rare", value: 12, tintOn: "none", tint: "#c8d2dc" });
+  // Kevin 16-12: Man_IJzer_Item_Borst (model voor in de wereld) is geen eigen set maar het grondmodel van set IJzer.
+  const withItems = assets.concat(["Man_IJzer_Item_Benen", "Man_Leer_Item_Borst"].map((name) => ({ id: "a." + name.toLowerCase(), name, assetType: "model" })));
+  const again = assetSets(withItems, bodies);
+  assert.deepEqual(again.map((entry) => entry.name), ["IJzer"], "geen set IJzer_Item; een _Item zonder set telt niet als set van 1");
+  assert.equal(again[0].pieces.find((piece) => piece.word === "Benen").ground, "a.man_ijzer_item_benen");
   // Later opnieuw: meer bescherming, level terug naar 1, andere naam; een los hernoemd item houdt zijn naam als het naamdeel gelijk blijft.
   const next = Object.assign({}, versions[0].values, { armor: 50, level: 1 });
   const updated = setVersionItemBody(set, versions[0], versions[0].items[1], next);

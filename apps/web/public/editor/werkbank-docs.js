@@ -11,7 +11,7 @@ import { areaCenterMm, areaCirclePointsMm, areaRectPointsMm, areaSoort, convertA
 import { QUEST_START_MODES, hasOwnSteps, objectiveText, questGraphIssues, questStartIssues, questStartMode, requirementText, stepsFromSimple } from "../shared/quest-graph.js?v=20261110-fase5";
 import { openQuestBuilder } from "./quest-builder.js?v=20261110-fase5";
 import { ATTACH_POINTS, WEAR_POINT, attachPointDef, attachPointForItem, normalizeBodyHides, tintOfItem } from "../shared/equipment-attach.js?v=20261215-m2";
-import { assetNameIndex, assetSets, bodyModelsFor, bodyNamePart, setOfItem, splitBodyName } from "../shared/character-look.js?v=20261216-m3";
+import { assetNameIndex, assetSets, bodyModelsFor, bodyNamePart, setOfItem, splitBodyName } from "../shared/character-look.js?v=20261216-m3b";
 import { tintImage, tintedIconUrl } from "../shared/tint-icon.js?v=20261202-kleur";
 
 const DOC_MIME = "application/x-gk-doc";
@@ -1862,7 +1862,7 @@ export function createDocBench(options = {}) {
   bench.libraryFolder = null;
   let setClickTimer = 0;
   bench.renderLibraryTiles = function renderLibraryTiles(host, args) {
-    const { kinds, query = "", onSelect, onNew, onSet } = args;
+    const { kinds, query = "", onSelect, onNew, onSet, setImage } = args;
     host.replaceChildren();
     const q = query.trim().toLowerCase();
     const grid = el("div", { class: "wbdTiles" });
@@ -1878,7 +1878,10 @@ export function createDocBench(options = {}) {
     } else {
       for (const { set, docs } of folders) {
         const tile = el("button", { type: "button", class: "wbdTile wbdTileSet" + (bench.setPanelKey === set.key ? " active" : ""), title: "Set " + set.name + ": " + docs.length + " items · klik = set aanpassen, dubbelklik = map openen" });
-        tile.append(thumb(docs[0], "🗂️"), el("span", { class: "wbdTileName", text: "🗂️ " + set.name }), el("span", { class: "wbdTileKind", text: String(docs.length) }));
+        // Kevin 16-12: het plaatje = de man met de hele set aan (getekend door de 3D-view); tot dan het eerste item.
+        const image = typeof setImage === "function" ? setImage(set) : null;
+        const cover = image ? el("div", { class: "wbdThumb" }, el("img", { src: image, alt: "", draggable: "false" })) : thumb(docs[0], "🗂️");
+        tile.append(cover, el("span", { class: "wbdTileName", text: "🗂️ " + set.name }), el("span", { class: "wbdTileKind", text: String(docs.length) }));
         // Even wachten met de enkele klik: bij een dubbelklik gaat alleen de map open.
         tile.addEventListener("click", () => {
           window.clearTimeout(setClickTimer);

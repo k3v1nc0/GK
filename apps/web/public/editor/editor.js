@@ -1,4 +1,4 @@
-import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261216-m3";
+import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261216-m3b";
 import { edgeBetweenPoints, editClosedEdges } from "./walkable-edge-tools.js?v=20261031-randen1";
 import { createTerrainEditor } from "./terrain-editor.js?v=20261209-grond1";
 import { createEditorSearch, TERRAIN_TOOL_FOR_KIND } from "./editor-search.js?v=20261130-u3h4";
@@ -12,14 +12,14 @@ import {
   normalizeTagQuery
 } from "../shared/node-contract.js?v=20261106-perf1";
 import { referenceKindFromId, referenceMatchesKinds, referencePickerSort } from "../shared/reference-utils.js?v=20261106-perf1";
-import { createDocBench, PLACED_KINDS } from "./werkbank-docs.js?v=20261216-m3";
+import { createDocBench, PLACED_KINDS } from "./werkbank-docs.js?v=20261216-m3b";
 import { createAssetPicker } from "./mini-asset-picker.js?v=20261106-thumbs150";
 import { csrfFetch, rememberCsrfToken, currentCsrfToken } from "./csrf-fetch.js";
 import { createDocDrop, docKeyFromRuntimeId, docSideFromRuntimeId, regionRefAt, runtimeIdForDocKey, DOC_MIME } from "./werkbank-world.js?v=20261122-doorgang1";
 import { createRoadEditor } from "./road-editor.js?v=20261123-muur14";
 import { createRouteEditor } from "./route-editor.js?v=20261116-herstel1";
 import { createBodyFitEditor } from "./body-fit-editor.js?v=20261215-m2";
-import { SET_RARITIES, SET_SLOT_HIDES, assetSets, setItemBody, setVersionItemBody, setVersions } from "../shared/character-look.js?v=20261216-m3";
+import { SET_RARITIES, SET_SLOT_HIDES, assetSets, setItemBody, setVersionItemBody, setVersions } from "../shared/character-look.js?v=20261216-m3b";
 import { tintOfItem } from "../shared/equipment-attach.js?v=20261215-m2";
 import { createLampFitEditor } from "./lamp-fit-editor.js?v=20261126-l1c";
 import { AREA_EDITOR_PREFIX, AREA_SOORTEN, AREA_SOORT_ORDER, areaBodyFromNodePatch, areaCirclePointsMm, areaNodeValues, areaSoort } from "../shared/area-soorten.js?v=20261123-muur14";
@@ -17156,8 +17156,9 @@ function renderDocLibrary(root, controls, kind) {
         else focusDoc(docKey);
       },
       onNew: kind === "area" ? null : function (newKind) { focusDoc(null, newKind); },
-      // M3: 1 klik op een set-map = het set-paneel.
-      onSet: function (key) { openSetPanel(key); }
+      // M3: 1 klik op een set-map = het set-paneel; het plaatje = de man met de hele set aan.
+      onSet: function (key) { openSetPanel(key); },
+      setImage: function (set) { return setCoverImage(set); }
     });
   };
   search.addEventListener("input", function () { state.workbenchSearch = search.value; draw(); });
@@ -31130,8 +31131,8 @@ function renderAssets() {
     viewButton.textContent = isList ? "Miniaturen" : "Lijst";
     viewButton.setAttribute("aria-pressed", String(isList));
     document.querySelector("#assetSummary").textContent = list.length + " / " + state.assets.length + " assets · " + assetFileSize(list.reduce(function (sum, asset) { return sum + (Number(asset.sizeBytes) || 0); }, 0)) + " totaal";
-    el.assetGrid.classList.toggle("empty", !list.length && !setCards.length);
-    if (!list.length && !setCards.length) {
+    el.assetGrid.classList.toggle("empty", !list.length && !setCards.length && !openSet);
+    if (!list.length && !setCards.length && !openSet) {
       const empty = document.createElement("div");
       empty.className = "assetEmptyState";
       const title = document.createElement("div");
@@ -31155,6 +31156,16 @@ function renderAssets() {
     } else for (const set of setCards) fragment.appendChild(buildAssetSetCard(set));
     if (isList) { if (list.length) fragment.appendChild(buildAssetTable(list, usageById)); }
     else for (const asset of list) fragment.appendChild(buildAssetCard(asset));
+    // Kevin 16-12: in de set-map ook de items van de set (10 stukken + 5 items = 15).
+    if (openSet && !state.assetSearch) {
+      const itemDocs = setItemDocsOf(openSet);
+      if (isList && itemDocs.length) {
+        const row = document.createElement("div");
+        row.className = "assetSetRow";
+        for (const doc of itemDocs) row.appendChild(buildSetItemCard(doc));
+        fragment.appendChild(row);
+      } else for (const doc of itemDocs) fragment.appendChild(buildSetItemCard(doc));
+    }
     el.assetGrid.appendChild(fragment);
   } finally {
     logTiming("renderAssets", startedAt);
@@ -31356,10 +31367,58 @@ function assetSetImage(bodyModel, pieces, options) {
   if (typeof runtime.registerRuntimeAssets === "function") runtime.registerRuntimeAssets(state.assets.filter(function (asset) { return ids.includes(asset.id); }));
   const sig = ids.map(function (id) { return id + ":" + String(assetById(id)?.sha256 || "").slice(0, 8); }).join(",")
     + "|" + pieces.map(function (piece) { return (piece.hides || []).join("+") + (piece.tint ? piece.tint.on + piece.tint.color + (piece.tint.pct || "") : ""); }).join(",");
-  return runtime.gearSetImage(bodyModel, pieces, sig, options && options.bare === false ? renderSetPanelSoon : renderAssetsSoon, options || {});
+  return runtime.gearSetImage(bodyModel, pieces, sig, function () { renderAssetsSoon(); renderSetPanelSoon(); renderWorkbenchLibrarySoon(); }, options || {});
 }
-function assetSetItemCount(set) {
-  return editorItemDocs().filter(function (doc) { return [doc.body?.bodyModelAssetId, doc.body?.worldModelAssetId].some(function (id) { return id && set.assetIds.includes(id); }); }).length;
+// Het lijf met alle stukken van de set aan (Kevin 16-12: ook het plaatje van de set in Assets en Items). { url, problems } of null.
+function setWornImage(set, body, tint, turn) {
+  const worn = set.pieces.filter(function (piece) { return piece.byBody[body]; })
+    .map(function (piece) { return Object.assign({ assetId: piece.byBody[body], hides: SET_SLOT_HIDES[piece.slot] || [] }, tint ? { tint } : {}); });
+  return worn.length ? assetSetImage(body, worn, { bare: false, turn: turn || 0 }) : null;
+}
+function setCoverImage(set) {
+  const shot = set.cover ? setWornImage(set, set.cover.bodyModel, null, 0) : null;
+  return shot ? shot.url : null;
+}
+let libraryRenderTimer = 0;
+function renderWorkbenchLibrarySoon() {
+  if (libraryRenderTimer || state.editorMode !== "workbench") return;
+  libraryRenderTimer = window.setTimeout(function () { libraryRenderTimer = 0; if (state.editorMode === "workbench") renderWorkbenchLibrary(workbenchContext()); }, 300);
+}
+function setItemDocsOf(set) {
+  return editorItemDocs().filter(function (doc) { return [doc.body?.bodyModelAssetId, doc.body?.worldModelAssetId].some(function (id) { return id && set.assetIds.includes(id); }); });
+}
+// Een item als kaart in de set-map van Assets (klik = openen in de Werkbank).
+function buildSetItemCard(doc) {
+  const card = document.createElement("div");
+  card.className = "assetCard assetSetItemCard";
+  card.setAttribute("role", "button");
+  card.title = (doc.body?.displayName || doc.docKey) + " · item · klik = openen";
+  const thumb = document.createElement("div");
+  thumb.className = "assetThumb";
+  const asset = assetById(doc.body?.worldModelAssetId || doc.body?.bodyModelAssetId || "");
+  if (asset?.thumbnailPath) {
+    const img = document.createElement("img");
+    img.src = assetThumbSrc(asset);
+    img.alt = "";
+    img.draggable = false;
+    thumb.appendChild(img);
+  }
+  const badge = document.createElement("span");
+  badge.className = "assetAnimCount";
+  badge.textContent = "🎒";
+  thumb.appendChild(badge);
+  const meta = document.createElement("div");
+  meta.className = "assetMeta";
+  const name = document.createElement("div");
+  name.className = "assetName";
+  name.textContent = doc.body?.displayName || doc.docKey;
+  const sub = document.createElement("div");
+  sub.className = "assetSub";
+  sub.textContent = "item";
+  meta.append(name, sub);
+  card.append(thumb, meta);
+  card.addEventListener("click", function () { openDocFromBalance(doc.docKey); });
+  return card;
 }
 function buildAssetSetCard(set) {
   const card = document.createElement("div");
@@ -31369,7 +31428,7 @@ function buildAssetSetCard(set) {
   card.title = "Set " + set.name + " · " + set.assetIds.length + " assets · klik = set aanpassen, dubbelklik = map openen";
   const thumb = document.createElement("div");
   thumb.className = "assetThumb assetSetThumb";
-  const image = set.cover ? assetSetImage(set.cover.bodyModel, set.cover.assetIds.map(function (assetId) { return { assetId }; }), { bare: true }) : null;
+  const image = setCoverImage(set);
   if (image) {
     const img = document.createElement("img");
     img.src = image;
@@ -31391,7 +31450,8 @@ function buildAssetSetCard(set) {
   }
   const badge = document.createElement("span");
   badge.className = "assetAnimCount";
-  badge.textContent = "🗂️ " + set.assetIds.length;
+  const items = setItemDocsOf(set).length;
+  badge.textContent = "🗂️ " + (set.assetIds.length + items);
   thumb.appendChild(badge);
   const meta = document.createElement("div");
   meta.className = "assetMeta";
@@ -31400,7 +31460,6 @@ function buildAssetSetCard(set) {
   name.textContent = "🗂️ " + set.name;
   const sub = document.createElement("div");
   sub.className = "assetSub";
-  const items = assetSetItemCount(set);
   sub.textContent = set.pieces.length + " stukken" + (items ? " · " + items + " items" : "");
   meta.append(name, sub);
   card.append(thumb, meta);
@@ -31442,16 +31501,6 @@ function renderAssetSetBar(set) {
   panel.title = "Open het set-paneel in de Werkbank (items maken, bescherming, kleur, passen)";
   panel.addEventListener("click", function () { openSetPanel(set.key); });
   bar.append(back, title, panel);
-  // De items van de set (klik = openen in de Werkbank).
-  for (const doc of editorItemDocs().filter(function (entry) { return [entry.body?.bodyModelAssetId, entry.body?.worldModelAssetId].some(function (id) { return id && set.assetIds.includes(id); }); })) {
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "assetSetBack";
-    chip.textContent = "🎒 " + (doc.body?.displayName || doc.docKey);
-    chip.title = "Open dit item in de Werkbank";
-    chip.addEventListener("click", function () { openDocFromBalance(doc.docKey); });
-    bar.appendChild(chip);
-  }
 }
 
 // ---------- M3: het set-paneel in de Werkbank (1 klik op een set in Assets of Items) ----------
@@ -31501,6 +31550,40 @@ function renderSetPanel() {
   close.title = "Sluiten";
   close.addEventListener("click", function () { state.workbenchSet = null; renderWorkbench(); });
   head.appendChild(close);
+  // 🧍 Passen (Kevin 16-12: bovenaan, dan zie je meteen of alles er is): de hele set aan op elk lichaam, met de gekozen
+  // kleur, van alle kanten (◀ ▶). Past een stuk niet op een lijf, dan staat eronder waarom.
+  const fit = add(make("div", "setPanelFit"));
+  const turn = function (step) { panel.turn = ((panel.turn || 0) + step + 360) % 360; renderWorkbench(); };
+  const left = make("button", "wbdGhost", "◀");
+  left.type = "button";
+  left.addEventListener("click", function () { turn(-45); });
+  fit.appendChild(left);
+  const problemLines = [];
+  for (const body of bodies) {
+    const count = set.pieces.filter(function (piece) { return piece.byBody[body.modelAssetId]; }).length;
+    const box = make("figure", "setPanelFitBody");
+    const shot = count ? setWornImage(set, body.modelAssetId, tint, panel.turn || 0) : null;
+    if (shot) {
+      const img = document.createElement("img");
+      img.src = shot.url;
+      img.alt = body.displayName || "";
+      box.appendChild(img);
+      for (const problem of shot.problems || []) {
+        const name = assetById(problem.assetId)?.name || problem.assetId;
+        problemLines.push("⚠️ " + (body.displayName || "") + ": " + name + " " + (problem.reason === "laden" ? "kon niet laden."
+          : problem.reason === "skelet" ? "heeft geen skelet (geen Armature/vertex groups): exporteer het stuk samen met het skelet."
+          : problem.reason === "botten" ? "past niet op dit lijf: botten " + (problem.bones || []).join(", ") + " ontbreken in " + (assetById(body.modelAssetId)?.name || "het lijf") + "."
+          : "toont, maar botten " + (problem.bones || []).join(", ") + " volgen het bot erboven."));
+      }
+    } else box.appendChild(make("div", "setPanelFitWait", count ? "Laden…" : "Geen stukken"));
+    box.appendChild(make("figcaption", "", "🧍 " + (body.displayName || "") + " · " + count + "/" + set.pieces.length));
+    fit.appendChild(box);
+  }
+  const right = make("button", "wbdGhost", "▶");
+  right.type = "button";
+  right.addEventListener("click", function () { turn(45); });
+  fit.appendChild(right);
+  for (const line of problemLines) add(make("div", "wbdNote", line));
   // Per stuk: welke lichamen het hebben, het grondmodel en de items.
   const pieces = add(make("div", "setPanelPieces"));
   for (const piece of set.pieces) {
@@ -31606,31 +31689,6 @@ function renderSetPanel() {
       list.appendChild(chip);
     }
   }
-  // 🧍 Passen: de hele set aan op elk lichaam, met de gekozen kleur, van alle kanten (◀ ▶).
-  const fit = add(make("div", "setPanelFit"));
-  const turn = function (step) { panel.turn = ((panel.turn || 0) + step + 360) % 360; renderWorkbench(); };
-  const left = make("button", "wbdGhost", "◀");
-  left.type = "button";
-  left.addEventListener("click", function () { turn(-45); });
-  fit.appendChild(left);
-  for (const body of bodies) {
-    const worn = set.pieces.filter(function (piece) { return piece.byBody[body.modelAssetId]; })
-      .map(function (piece) { return Object.assign({ assetId: piece.byBody[body.modelAssetId], hides: SET_SLOT_HIDES[piece.slot] || [] }, tint ? { tint } : {}); });
-    const box = make("figure", "setPanelFitBody");
-    const url = worn.length ? assetSetImage(body.modelAssetId, worn, { bare: false, turn: panel.turn || 0 }) : null;
-    if (url) {
-      const img = document.createElement("img");
-      img.src = url;
-      img.alt = body.displayName || "";
-      box.appendChild(img);
-    } else box.appendChild(make("div", "setPanelFitWait", worn.length ? "Laden…" : "Geen stukken"));
-    box.appendChild(make("figcaption", "", "🧍 " + (body.displayName || "") + " · " + worn.length + "/" + set.pieces.length));
-    fit.appendChild(box);
-  }
-  const right = make("button", "wbdGhost", "▶");
-  right.type = "button";
-  right.addEventListener("click", function () { turn(45); });
-  fit.appendChild(right);
   return true;
 }
 let setPanelRenderTimer = 0;

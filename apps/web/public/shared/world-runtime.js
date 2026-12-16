@@ -39,7 +39,7 @@ import { createSkyLayer } from "./sky-render.js?v=20261120-sky2";
 import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=20261123-muur14";
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
-import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261211-k1b";
+import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261216-m3b";
 import { LOOK_PARTS, isLookOnlyRow } from "./character-look.js?v=20261215-m1";
 import { mergeCharacter, releaseMergedMesh, unmergeCharacter } from "./character-merge.js?v=20261202-atlas";
 export {
@@ -11274,6 +11274,8 @@ function resolveChunkDebugCenter(policy) {
   // Een eigen kloon uit de cache (lijf + uitrusting), los van het poppetje in de wereld. null = nog aan het laden.
   // M3: bare = het lijf onzichtbaar (alleen het harnas, voor het plaatje van een set in Assets).
   function buildPortraitModel(assetId, entries, bare = false) {
+    // M3: wat niet op het lijf kon (niet geladen, geen skelet, andere botten), voor de melding in het set-paneel.
+    const problems = [];
     const asset = assetId ? assetById(world, assetId) : null;
     const body = asset?.sourcePath ? ensureModelRecord(asset, world) : null;
     if (body?.status !== "ready" || !body.gltf?.scene) return null;
@@ -11285,6 +11287,7 @@ function resolveChunkDebugCenter(policy) {
       const record = gearAsset?.sourcePath ? ensureModelRecord(gearAsset, world) : null;
       if (record?.status === "loading") return null;
       if (record?.status === "ready" && record.gltf?.scene) gear.push({ entry, gltf: record.gltf });
+      else problems.push({ assetId: entry.assetId, reason: "laden" });
     }
     const model = SkeletonUtils.clone(body.gltf.scene);
     const skin = (entries || []).find((entry) => entry?.pointKey === "skin" && entry.tint);
@@ -11293,6 +11296,8 @@ function resolveChunkDebugCenter(policy) {
       if (entry.wear || entry.pointKey === WEAR_POINT) {
         const worn = wearOnBody(THREE, model, gltf.scene, entry.hides || [], false, entry.hideMeshes || null);
         if (entry.tint) tintGear(worn.meshes, entry.tint);
+        if (!worn.meshes.length) problems.push({ assetId: entry.assetId, reason: worn.missingBones.length ? "botten" : "skelet", bones: worn.missingBones.slice(0, 6) });
+        else if (worn.missingBones.length) problems.push({ assetId: entry.assetId, reason: "enkele botten", bones: worn.missingBones.slice(0, 6) });
         continue;
       }
       const bone = findAttachBone(model, entry.pointKey, entry.boneName || "") || model;
@@ -11302,7 +11307,7 @@ function resolveChunkDebugCenter(policy) {
     }
     if (bare) for (const mesh of lookBodyMeshes(model)) mesh.visible = false;
     const clips = Array.isArray(body.gltf.animations) ? body.gltf.animations : [];
-    return { model, clips, metadata: asset.metadata || {} };
+    return { model, clips, metadata: asset.metadata || {}, problems };
   }
   function capturePlayerPortrait() {
     portraitTimer = 0;
@@ -11315,9 +11320,11 @@ function resolveChunkDebugCenter(policy) {
   // tekening als je eigen portret; 1 plaatje per uiterlijk+uitrusting (bots met dezelfde spullen delen er 1), om de
   // beurt getekend en bewaard (max 40), dus het kost alleen iets als iemand iets anders aantrekt.
   const lookPortraits = new Map();
+  const lookPortraitProblems = new Map();
   const lookPortraitQueue = new Map();
   let lookPortraitTimer = 0;
-  const LOOK_PORTRAIT_MAX = 40;
+  // M3: in de editor meer (set-plaatjes in Assets, Items en het set-paneel van alle kanten).
+  const LOOK_PORTRAIT_MAX = mode === "editor" ? 160 : 40;
   // U2b: angle (graden) = van welke kant (character maken: draaien met ◀ ▶). 0 = zoals het portret.
   function lookPortrait(assetId, entries, sig, angle = 0) {
     if (mode !== "game" || !assetId) return null;
@@ -11332,13 +11339,14 @@ function resolveChunkDebugCenter(policy) {
   // M3 (Kevin 16-12): het plaatje van een harnasset in Assets (editor): alle stukken samen op het lijf. bare = het lijf
   // onzichtbaar (plaatje van de set); anders het lijf met de set aan (Passen: hele set), turn = van welke kant (graden).
   // pieces = asset-ID's of { assetId, hides }. Zelfde tekening en rij als de portretten; done(url) zodra het klaar is.
+  // Geeft { url, problems } (problems = stukken die niet op het lijf konden) of null zolang het nog getekend wordt.
   function gearSetImage(bodyAssetId, pieces, sig, done, options = {}) {
     if (!bodyAssetId || !renderer) return null;
     const bare = options?.bare !== false;
     const turn = Math.round(Number(options?.turn) || 0) % 360;
     const key = "set|" + String(bodyAssetId) + "|" + String(sig || "") + (bare ? "" : "|lijf") + (turn ? "|@" + turn : "");
     const known = lookPortraits.get(key);
-    if (known) return known;
+    if (known) return { url: known, problems: lookPortraitProblems.get(key) || [] };
     const entries = (Array.isArray(pieces) ? pieces : []).map((piece) => (typeof piece === "string" ? { assetId: piece } : piece))
       .filter((piece) => piece?.assetId).map((piece) => Object.assign({ assetId: piece.assetId, pointKey: WEAR_POINT, wear: true, hides: Array.isArray(piece.hides) ? piece.hides.slice() : [] }, piece.tint ? { tint: piece.tint } : {}));
     if (!lookPortraitQueue.has(key)) lookPortraitQueue.set(key, { assetId: String(bodyAssetId), entries, tries: 0, turn, bare, done });
@@ -11360,8 +11368,10 @@ function resolveChunkDebugCenter(policy) {
           const oldest = lookPortraits.keys().next().value;
           const oldUrl = lookPortraits.get(oldest);
           lookPortraits.delete(oldest);
+          lookPortraitProblems.delete(oldest);
           window.setTimeout(function () { URL.revokeObjectURL(oldUrl); }, 2000);
         }
+        if (job.bare !== undefined) lookPortraitProblems.set(key, built.problems || []);
         if (typeof job.done === "function") job.done(url);
         else if (onLookPortrait) onLookPortrait();
       }, job.turn || 0);

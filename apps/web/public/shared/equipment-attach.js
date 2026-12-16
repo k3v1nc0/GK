@@ -274,7 +274,8 @@ export function gearFromItems(itemIds, items, lookPoints = null, wearerModel = n
 // K1b: skipTags = stukken uit het bestand die niet mee mogen (de kap als Hoofddeksel tonen uit staat); ze worden niet
 // eens aangemaakt, dus ze kosten ook niets.
 export function wearOnBody(THREE, character, sourceScene, hides = [], castShadow = false, skipTags = null) {
-  const worn = { wear: true, meshes: [], hidden: [] };
+  // M3 (16-12): missingBones = botten van het stuk die het lijf niet heeft (voor de melding in de editor).
+  const worn = { wear: true, meshes: [], hidden: [], missingBones: [] };
   if (!character || !sourceScene) return worn;
   const bones = new Map();
   const nodes = new Map();
@@ -293,10 +294,24 @@ export function wearOnBody(THREE, character, sourceScene, hides = [], castShadow
   sourceScene.traverse(function (source) {
     if (!source.isSkinnedMesh || !source.skeleton) return;
     if (Array.isArray(skipTags) && skipTags.length && skipTags.includes(bodyPartTag(source.name))) return;
-    const mapped = source.skeleton.bones.map((bone) => findBone(bone?.name));
-    if (!mapped.length || mapped.some((bone) => !bone)) return;
+    const sourceBones = source.skeleton.bones;
+    const mapped = sourceBones.map((bone) => findBone(bone?.name));
+    const inverses = source.skeleton.boneInverses.map((matrix) => matrix.clone());
+    // M3 (Kevin 16-12): een paar botten die het lijf niet heeft (HeadTop_End, vingers) volgen het bot erboven, met de
+    // stand van dat bot. Mist meer dan een kwart, dan is het een ander skelet: niets tonen.
+    const missing = sourceBones.filter((bone, index) => !mapped[index]).map((bone) => bone?.name || "?");
+    for (const name of missing) if (!worn.missingBones.includes(name)) worn.missingBones.push(name);
+    if (!mapped.length || missing.length * 4 > mapped.length) return;
+    for (let index = 0; index < mapped.length; index += 1) {
+      if (mapped[index]) continue;
+      for (let parent = sourceBones[index]?.parent; parent; parent = parent.parent) {
+        const at = sourceBones.indexOf(parent);
+        if (at >= 0 && mapped[at]) { mapped[index] = mapped[at]; inverses[index] = source.skeleton.boneInverses[at].clone(); break; }
+      }
+    }
+    if (mapped.some((bone) => !bone)) return;
     const shared = body.skeleton.bones.length === mapped.length && mapped.every((bone, index) => bone === body.skeleton.bones[index]);
-    const skeleton = shared ? body.skeleton : new THREE.Skeleton(mapped, source.skeleton.boneInverses.map((matrix) => matrix.clone()));
+    const skeleton = shared ? body.skeleton : new THREE.Skeleton(mapped, inverses);
     const mesh = new THREE.SkinnedMesh(source.geometry, source.material);
     mesh.name = source.name;
     mesh.userData = { runtimeAlive: true, runtimeResourcesShared: true, gkGear: true, gkWear: true };

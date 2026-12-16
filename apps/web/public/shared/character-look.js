@@ -82,6 +82,8 @@ const SET_SLOT_ORDER = ["head", "chest", "hands", "legs", "feet", "outfit"];
 // Wat van het lijf weg moet onder een stuk (de stukken van het lijf heten Man_Borst, Vrouw_Benen...). Een helm verbergt
 // niets (het haar gaat vanzelf weg onder een helm); een outfit alles behalve het hoofd.
 export const SET_SLOT_HIDES = Object.freeze({ head: [], chest: ["borst"], hands: ["handen"], legs: ["benen"], feet: ["voeten"], outfit: ["borst", "handen", "benen", "voeten"] });
+// Woorden voor "model op de grond" tussen set en stuk: Man_IJzer_Item_Borst = het grondmodel van de borst van set IJzer.
+const SET_GROUND_WORDS = Object.freeze(["item", "items", "grond", "wereld"]);
 const setWords = (text) => String(text || "").split(/[_\-\s]+/).filter(Boolean);
 
 // Alle sets in een assetlijst: [{ key, name, pieces: [{ word, slot, byBody: { lijfmodel: assetId }, ground }], assetIds, cover }].
@@ -90,30 +92,38 @@ export function assetSets(assets, bodies) {
   const sets = new Map();
   const models = (Array.isArray(assets) ? assets : []).filter((asset) => asset?.assetType === "model" && asset.id && asset.name);
   let order = [];
-  for (const asset of models) {
-    const split = splitBodyName(asset.name, bodies);
-    if (!split) continue;
-    order = split.bodies;
-    const words = setWords(split.rest);
-    const word = words[words.length - 1] || "";
-    const slot = SET_PIECE_SLOTS[word.toLowerCase()];
-    if (words.length < 2 || !slot) continue;
-    const name = words.slice(0, -1).join("_");
+  const grounds = [];
+  const addPiece = (name, word, slot, bodyModel, assetId) => {
     let set = sets.get(name.toLowerCase());
     if (!set) sets.set(name.toLowerCase(), set = { key: name.toLowerCase(), name, pieces: [], assetIds: [], cover: null });
     let piece = set.pieces.find((entry) => entry.word.toLowerCase() === word.toLowerCase());
     if (!piece) set.pieces.push(piece = { word, slot, byBody: {}, ground: null });
-    if (!piece.byBody[split.body.modelAssetId]) piece.byBody[split.body.modelAssetId] = asset.id;
-    set.assetIds.push(asset.id);
-  }
-  // Het model op de grond: IJzer_Borst (zonder Man_ of Vrouw_).
+    if (!piece.byBody[bodyModel]) piece.byBody[bodyModel] = assetId;
+    set.assetIds.push(assetId);
+  };
   for (const asset of models) {
-    const words = setWords(asset.name);
-    const set = words.length >= 2 ? sets.get(words.slice(0, -1).join("_").toLowerCase()) : null;
-    const piece = set ? set.pieces.find((entry) => entry.word.toLowerCase() === words[words.length - 1].toLowerCase()) : null;
-    if (!piece || piece.ground || set.assetIds.includes(asset.id)) continue;
-    piece.ground = asset.id;
-    set.assetIds.push(asset.id);
+    const split = splitBodyName(asset.name, bodies);
+    if (split) order = split.bodies;
+    const words = setWords(split ? split.rest : asset.name);
+    const word = words[words.length - 1] || "";
+    const slot = SET_PIECE_SLOTS[word.toLowerCase()];
+    if (words.length < 2 || !slot) continue;
+    // Het model op de grond (Kevin 16-12): Man_IJzer_Item_Borst, IJzer_Item_Borst of IJzer_Borst (zonder lichaam).
+    const ground = words.length >= 3 && SET_GROUND_WORDS.includes(words[words.length - 2].toLowerCase());
+    const name = words.slice(0, ground ? -2 : -1).join("_");
+    if (ground || !split) grounds.push({ asset, name, word, slot, split, ground });
+    else addPiece(name, word, slot, split.body.modelAssetId, asset.id);
+  }
+  for (const entry of grounds) {
+    const set = sets.get(entry.name.toLowerCase());
+    const piece = set ? set.pieces.find((item) => item.word.toLowerCase() === entry.word.toLowerCase()) : null;
+    if (piece && !piece.ground) {
+      piece.ground = entry.asset.id;
+      set.assetIds.push(entry.asset.id);
+    } else if (!piece && entry.split) {
+      // Geen gewone set met die naam: dan is het zelf een set (zoals vroeger).
+      addPiece(setWords(entry.split.rest).slice(0, -1).join("_"), entry.word, entry.slot, entry.split.body.modelAssetId, entry.asset.id);
+    }
   }
   const out = Array.from(sets.values()).filter((set) => set.assetIds.length >= 2);
   for (const set of out) {

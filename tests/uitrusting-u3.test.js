@@ -107,6 +107,17 @@ test("game: ander botnaam-schema (mixamorig:) werkt, onbekende botten niet", () 
   assert.equal(none.hidden.length, 0, "en dan ook niets verbergen (geen gat)");
 });
 
+test("M3: een paar botten die het lijf mist (HeadTop_End) volgen het bot erboven; de editor hoort welke", () => {
+  const man = body(["Hips", "Spine", "Neck", "Head"], ["Man_Hoofd"]);
+  const helm = body(["Hips", "Spine", "Neck", "Head", "HeadTop_End"], ["Man_IJzer_Hoofd"]);
+  const worn = wearOnBody(THREE, man.root, helm.root, []);
+  assert.equal(worn.meshes.length, 1, "1 van 5 botten mist: de helm staat er toch");
+  assert.equal(worn.meshes[0].skeleton.bones[4], man.bones[3], "HeadTop_End volgt Head");
+  assert.deepEqual(worn.missingBones, ["HeadTop_End"]);
+  const none = wearOnBody(THREE, body(["Hips", "Spine"], ["Man_Borst"]).root, body(["Hips", "Staart"], ["Man_IJzer_Borst"]).root, []);
+  assert.deepEqual([none.meshes.length, none.missingBones], [0, ["Staart"]]);
+});
+
 test("runtime en editor: harnas in de game, bij anderen en bij 🧍 Passen", () => {
   const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
   assert.match(runtime, /const worn = wearOnBody\(THREE, clone, gltf\.scene, entry\.hides \|\| \[\], castShadow === true\);[\s\S]{0,80}applied\.attaches\.push\(worn\);/);
