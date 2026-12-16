@@ -40,7 +40,7 @@ import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=2026
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
 import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, gearFromItems, HEADWEAR_OFF, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261216-m3c";
-import { LOOK_PARTS, isLookOnlyRow, lookGear, lookOptions, pickPerSlot, randomLook, seededRandom, withLookGear } from "./character-look.js?v=20261216-m6";
+import { LOOK_PARTS, isLookOnlyRow, lookGear, lookOptions, pickPerSlot, randomLook, seededRandom, wearVariantSeed, withLookGear } from "./character-look.js?v=20261216-m8";
 import { mergeCharacter, releaseMergedMesh, unmergeCharacter } from "./character-merge.js?v=20261202-atlas";
 export {
   effectiveGroundBounds,
@@ -11268,7 +11268,7 @@ function resolveChunkDebugCenter(policy) {
     if (wear?.randomBody !== true) return modelAssetId;
     const models = (world?.gameProject?.characterBodies || []).map((body) => body?.modelAssetId).filter((id) => id && assetById(world, id)?.sourcePath);
     if (!models.length) return modelAssetId;
-    const rand = seededRandom(String(seed || "") + "|lijf");
+    const rand = seededRandom(wearVariantSeed(wear, seed) + "|lijf");
     return models[Math.min(models.length - 1, Math.floor(rand() * models.length))];
   }
   function wearRowsFor(wear, modelAssetId, seed = "") {
@@ -11277,7 +11277,7 @@ function resolveChunkDebugCenter(policy) {
     let itemIds = Array.isArray(wear.itemIds) ? wear.itemIds : [];
     let look = wear.look || null;
     if (wear.random === true) {
-      const rand = seededRandom(String(seed || "") + "|uiterlijk");
+      const rand = seededRandom(wearVariantSeed(wear, seed) + "|uiterlijk");
       const options = lookOptions(world?.gameProject || null, modelAssetId);
       // Wat vast is ingevuld blijft (als het bij dit lichaam past); de rest kiest de game.
       const fixed = Object.fromEntries(Object.entries(wear.look || {}).filter(([key, value]) => {

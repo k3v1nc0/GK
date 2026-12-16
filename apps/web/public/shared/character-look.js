@@ -397,7 +397,7 @@ export function withLookGear(lookRows, gearRows) {
 }
 
 // Alle velden van het blok 🧍 Uiterlijk en kleding (NPC en vijand); de build zet ze om in 1 veld wear.
-export const WEAR_FIELD_KEYS = Object.freeze(["wears", "lookFace", "lookHair", "lookBeard", "lookSkin", "lookHairColor", "lookHeightPct", "showHeadwear", "randomLook", "randomBody"]);
+export const WEAR_FIELD_KEYS = Object.freeze(["wears", "lookFace", "lookHair", "lookBeard", "lookSkin", "lookHairColor", "lookHeightPct", "showHeadwear", "randomLook", "randomBody", "lookVariants"]);
 
 // M4 (Kevin 16-12): het uiterlijk en de kleding van een NPC (later ook een vijand), uit de velden van zijn kaart:
 // 🙂 Gezicht, 💇 Kapsel, 🧔 Baard, 🎨 Huidkleur, 🖌️ Haarkleur, 📏 Lengte en 👕 Draagt (items). Geeft { look, itemIds } of
@@ -431,8 +431,23 @@ export function wearFromFields(body, lists = null) {
   const headwearOff = b.showHeadwear === false && itemIds.length > 0;
   // M5 (Kevin 16-12): 🎲 Elke keer anders (uiterlijk + per vak 1 stuk uit Draagt) en ⚧️ man of vrouw willekeurig.
   const flags = Object.assign({}, b.randomLook === true ? { random: true } : {}, b.randomBody === true ? { randomBody: true } : {});
+  // Kevin 16-12: 🧬 Aantal varianten (standaard 4): de game kiest uit zoveel vaste looks (zuinig met geheugen).
+  if (flags.random || flags.randomBody) {
+    const variants = Math.round(Number(b.lookVariants));
+    flags.variants = b.lookVariants === null || b.lookVariants === undefined || b.lookVariants === "" || !Number.isFinite(variants) ? 4 : Math.max(1, Math.min(20, variants));
+  }
   return hasLook || itemIds.length || Object.keys(flags).length
     ? Object.assign({ itemIds }, hasLook ? { look } : {}, headwearOff ? { headwearOff: true } : {}, flags) : null;
+}
+
+// Kevin 16-12: met 🧬 Aantal varianten kiest elke vijand (instance-ID) 1 van de vaste varianten; vijanden met dezelfde
+// kleding en hetzelfde aantal varianten delen die (zelfde look = zelfde samengevoegde plaatje). Geeft de seed voor de look.
+export function wearVariantSeed(wear, seed) {
+  const count = Math.round(Number(wear?.variants));
+  if (!(count >= 1) || !(wear.random === true || wear.randomBody === true)) return String(seed || "");
+  const index = Math.floor(seededRandom(String(seed || "") + "|variant")() * count);
+  const pool = JSON.stringify([wear.itemIds || [], wear.look || null, wear.headwearOff === true, wear.random === true, wear.randomBody === true, count]);
+  return "variant|" + pool + "|" + index;
 }
 
 // M5: vast "willekeurig" per vijand (iedereen ziet dezelfde bandiet): getallen 0..1 uit een tekst (zijn instance-ID).

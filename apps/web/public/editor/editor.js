@@ -1,4 +1,4 @@
-import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261216-m6";
+import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261216-m7";
 import { edgeBetweenPoints, editClosedEdges } from "./walkable-edge-tools.js?v=20261031-randen1";
 import { createTerrainEditor } from "./terrain-editor.js?v=20261209-grond1";
 import { createEditorSearch, TERRAIN_TOOL_FOR_KIND } from "./editor-search.js?v=20261130-u3h4";
@@ -19,7 +19,7 @@ import { createDocDrop, docKeyFromRuntimeId, docSideFromRuntimeId, regionRefAt, 
 import { createRoadEditor } from "./road-editor.js?v=20261123-muur14";
 import { createRouteEditor } from "./route-editor.js?v=20261116-herstel1";
 import { createBodyFitEditor } from "./body-fit-editor.js?v=20261215-m2";
-import { SET_RARITIES, SET_SLOT_HIDES, assetSets, setItemBody, setPieceOfItem, setVersionItemBody, setVersions, wearFromFields } from "../shared/character-look.js?v=20261216-m7";
+import { SET_RARITIES, SET_SLOT_HIDES, assetSets, setItemBody, setPieceOfItem, setVersionItemBody, setVersions, wearFromFields } from "../shared/character-look.js?v=20261216-m8";
 import { tintOfItem } from "../shared/equipment-attach.js?v=20261215-m2";
 import { createLampFitEditor } from "./lamp-fit-editor.js?v=20261126-l1c";
 import { AREA_EDITOR_PREFIX, AREA_SOORTEN, AREA_SOORT_ORDER, areaBodyFromNodePatch, areaCirclePointsMm, areaNodeValues, areaSoort } from "../shared/area-soorten.js?v=20261123-muur14";

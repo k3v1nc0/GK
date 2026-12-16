@@ -65,6 +65,13 @@ export const ACTOR_KINDS = {
         help: help("Kan de vijand bij elke keer verschijnen een man of een vrouw zijn (alle 🧍 Lichamen)?",
           "Aan voor een gemengde groep bandieten. Zorg dat elk lichaam dezelfde animatienamen heeft.",
           "Een lichaam staat stijf → dat lichaam mist de animaties van deze vijand; geef het dezelfde animaties.") },
+      // Kevin 16-12: zuinig met geheugen. Elke andere look = een eigen samengevoegd plaatje; met een vast aantal varianten
+      // delen vijanden die er hetzelfde uitzien dat plaatje (10 bandieten met 4 varianten = hooguit 4 plaatjes).
+      lookVariants: { type: "integer", required: false, min: 1, max: 20, audience: "client", label: "Aantal varianten",
+        ui: ui("🧬", "slider", "werkbank", { step: 1, range: [1, 20], group: LOOK_GROUP, when: { key: "randomLook", is: [true] } }), default: 4,
+        help: help("Uit hoeveel verschillende looks kiest de game bij 🎲 Elke keer anders? Elke look kost een eigen plaatje in het geheugen.",
+          "4 is genoeg voor een groep bandieten; 1 = allemaal gelijk; meer = meer verschil maar meer geheugen (oude laptop, mobiel).",
+          "Te veel gelijke vijanden → zet hem hoger; game wordt traag of haperig bij veel vijanden → zet hem lager.") },
       modelScaleBp: { type: "integer", required: false, min: 100, max: 100000, audience: "client", label: "Modelschaal",
         ui: ui("📏", "slider", "werkbank", { step: 100, unit: "%", scale: 100, range: [1000, 40000], more: true }), default: 10000, help: HELP_SCALE },
       idleClip: clipField("Animatie stilstaan", "🧍", "stilstaan"),

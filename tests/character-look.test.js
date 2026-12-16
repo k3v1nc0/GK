@@ -10,7 +10,7 @@ import { compileCanonical } from "../src/server/authoring/build-service.js";
 import { compileGameSection } from "../src/server/authoring/game-compiler.js";
 import { buildRuntimeWorld } from "../src/server/authoring/world-builder.js";
 import { characterLookFor, characterStageFor } from "../src/server/mmo-service.js";
-import { assetNameIndex, assetSets, bodyForModel, bodyModelsFor, lookGear, setItemBody, setOfItem, setVersionItemBody, setVersions, splitSetArmor, wearFromFields, pickPerSlot, seededRandom, lookHasChoices, lookKey, lookOptions, normalizeLook, randomLook, withLookGear } from "../apps/web/public/shared/character-look.js";
+import { assetNameIndex, assetSets, bodyForModel, bodyModelsFor, lookGear, setItemBody, setOfItem, setVersionItemBody, setVersions, splitSetArmor, wearFromFields, wearVariantSeed, pickPerSlot, seededRandom, lookHasChoices, lookKey, lookOptions, normalizeLook, randomLook, withLookGear } from "../apps/web/public/shared/character-look.js";
 import { gearFromItems, isSkinMaterial } from "../apps/web/public/shared/equipment-attach.js";
 
 const doc = (kind, key, body) => {
@@ -282,7 +282,7 @@ test("M5 vijand: uiterlijk en Draagt zoals een NPC, 🎲 elke keer anders (vast 
   ];
   const compiled = compileCanonical(docs, {});
   assert.deepEqual(compiled.errors, []);
-  const wear = { itemIds: ["item.jas", "item.hemd", "item.muts"], random: true, randomBody: true };
+  const wear = { itemIds: ["item.jas", "item.hemd", "item.muts"], random: true, randomBody: true, variants: 4 };
   const client = JSON.parse(compiled.files["client.json"].text).actors.archetypes["actor.bandiet"];
   assert.deepEqual(client.wear, wear);
   assert.equal(client.wears, undefined, "de losse velden gaan niet mee");
@@ -319,4 +319,17 @@ test("M5 herstel 1: hele outfits (Man + Vrouw) zijn 1 set van 1 stuk en worden 1
   const item = setItemBody(bakker, bakker.pieces[0], "Bakker", bodies, [], { label: "Bakker", armor: 100 });
   assert.deepEqual([item.itemId, item.displayName, item.equipSlot, item.bodyModelAssetId, item.worldModelAssetId, item.bodyHides, item.armorBonus],
     ["item.bakker_outfit", "Bakker outfit", "equipment_slot.outfit", "a.man_bakker_outfit", "a.man_bakker_item_outfit", ["borst", "handen", "benen", "voeten"], undefined]);
+});
+
+test("vijanden zuinig: 🧬 Aantal varianten (standaard 4) begrenst hoeveel looks er zijn", () => {
+  const wears = [{ ref: "item_definition:item.jas" }];
+  assert.equal(wearFromFields({ wears, randomLook: true }).variants, 4, "zonder veld: 4");
+  assert.equal(wearFromFields({ wears, randomLook: true, lookVariants: 2 }).variants, 2);
+  assert.equal(wearFromFields({ wears, randomLook: true, lookVariants: 99 }).variants, 20);
+  assert.equal(wearFromFields({ wears, lookVariants: 2 }).variants, undefined, "zonder 🎲 geen varianten");
+  const wear = wearFromFields({ wears, randomLook: true, lookVariants: 3 });
+  const seeds = new Set(Array.from({ length: 60 }, (_, i) => wearVariantSeed(wear, "spawn.bandiet:" + i)));
+  assert.equal(seeds.size, 3, "60 bandieten = 3 looks");
+  assert.equal(wearVariantSeed(wear, "spawn.a:1"), wearVariantSeed(wear, "spawn.a:1"), "zelfde bandiet = zelfde look");
+  assert.equal(wearVariantSeed({ itemIds: [] }, "npc.1"), "npc.1", "een NPC zonder 🎲 houdt zijn eigen seed");
 });
