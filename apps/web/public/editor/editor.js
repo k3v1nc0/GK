@@ -62,6 +62,8 @@ import {
   minimapEntityRole,
   minimapPhysicalMarkerKey
 } from "../shared/minimap-utils.js?v=20261008-minimap-roles1";
+// Kevin 16-12: de map met alle hele outfits in Assets (state.assetSet), zoals 🎭 Outfits in Items.
+const ASSET_OUTFITS = "outfits:alle";
 
 const RESTORE_GRAPH_ROUTE = "/api/editor/graph/restore";
 const DELETE_GRAPH_SELECTION_ROUTE = "/api/editor/graph/delete-selection";
@@ -31116,11 +31118,20 @@ function renderAssets() {
     });
     // M3 (Kevin 16-12): stukken van een set (Man_IJzer_Borst, Vrouw_IJzer_Borst...) als 1 gestapelde kaart; klik = set-paneel, dubbelklik = de map in.
     const sets = editorAssetSets();
-    const openSet = state.assetSet ? sets.find(function (set) { return set.key === state.assetSet; }) || null : null;
-    if (state.assetSet && !openSet) state.assetSet = null;
+    // Kevin 16-12: alle hele outfits samen in 1 kaart 🎭 Outfits (zoals in Items); in die map elk outfit als eigen 🎭-kaart.
+    const outfitSets = sets.filter(function (set) { return set.outfit; });
+    const inOutfits = state.assetSet === ASSET_OUTFITS && outfitSets.length > 0;
+    const openSet = state.assetSet && !inOutfits ? sets.find(function (set) { return set.key === state.assetSet; }) || null : null;
+    if (state.assetSet && !openSet && !inOutfits) state.assetSet = null;
     let setCards = [];
+    let outfitsCard = false;
     let folder = null;
-    if (openSet) {
+    if (inOutfits) {
+      setCards = state.assetSearch ? [] : outfitSets;
+      const grouped = new Set(outfitSets.flatMap(function (set) { return set.assetIds; }));
+      list = list.filter(function (asset) { return grouped.has(asset.id); });
+      if (!state.assetSearch) list = [];
+    } else if (openSet) {
       // Kevin 16-12: in de map eerst de stukken per lichaam (Man, Vrouw), dan de items. Het item-model (Man_<Set>_Item_<Stuk>)
       // zit in het item; een los item-model staat er alleen als er nog geen item mee is (🌍).
       folder = setFolderView(openSet);
@@ -31131,16 +31142,18 @@ function renderAssets() {
       setCards = sets.filter(function (set) { return set.assetIds.some(function (id) { return shown.has(id); }); });
       const grouped = new Set(setCards.flatMap(function (set) { return set.assetIds; }));
       list = list.filter(function (asset) { return !grouped.has(asset.id); });
+      outfitsCard = setCards.some(function (set) { return set.outfit; });
+      setCards = setCards.filter(function (set) { return !set.outfit; });
     }
-    renderAssetSetBar(openSet);
+    renderAssetSetBar(openSet, inOutfits ? outfitSets : null);
     const isList = state.assetView === "list";
     el.assetGrid.classList.toggle("listView", isList);
     const viewButton = document.querySelector("#assetViewToggle");
     viewButton.textContent = isList ? "Miniaturen" : "Lijst";
     viewButton.setAttribute("aria-pressed", String(isList));
     document.querySelector("#assetSummary").textContent = list.length + " / " + state.assets.length + " assets · " + assetFileSize(list.reduce(function (sum, asset) { return sum + (Number(asset.sizeBytes) || 0); }, 0)) + " totaal";
-    el.assetGrid.classList.toggle("empty", !list.length && !setCards.length && !openSet);
-    if (!list.length && !setCards.length && !openSet) {
+    el.assetGrid.classList.toggle("empty", !list.length && !setCards.length && !openSet && !outfitsCard);
+    if (!list.length && !setCards.length && !openSet && !outfitsCard) {
       const empty = document.createElement("div");
       empty.className = "assetEmptyState";
       const title = document.createElement("div");
@@ -31156,12 +31169,16 @@ function renderAssets() {
       return;
     }
     const fragment = document.createDocumentFragment();
-    if (isList && setCards.length) {
+    if (isList && (setCards.length || outfitsCard)) {
       const row = document.createElement("div");
       row.className = "assetSetRow";
+      if (outfitsCard) row.appendChild(buildAssetOutfitsCard(outfitSets));
       for (const set of setCards) row.appendChild(buildAssetSetCard(set));
       fragment.appendChild(row);
-    } else for (const set of setCards) fragment.appendChild(buildAssetSetCard(set));
+    } else {
+      if (outfitsCard) fragment.appendChild(buildAssetOutfitsCard(outfitSets));
+      for (const set of setCards) fragment.appendChild(buildAssetSetCard(set));
+    }
     if (isList) { if (list.length) fragment.appendChild(buildAssetTable(list, usageById)); }
     else for (const asset of list) fragment.appendChild(buildAssetCard(asset, folder ? folder.labels.get(asset.id) : null));
     // Kevin 16-12: in de set-map ook de items van de set (10 stukken + 5 items = 15).
@@ -31468,6 +31485,62 @@ function buildSetItemCard(doc, set) {
   card.addEventListener("click", function () { openDocFromBalance(doc.docKey); });
   return card;
 }
+// Kevin 16-12: 1 kaart voor alle hele outfits; klik = de map in (elk outfit heeft daar zijn eigen kaart en paneel),
+// slepen = alle outfit-items op 👕 Draagt (met 🎲 Elke keer anders kiest een vijand er 1).
+function buildAssetOutfitsCard(outfitSets) {
+  const card = document.createElement("div");
+  card.className = "assetCard assetSetCard";
+  card.dataset.assetSet = ASSET_OUTFITS;
+  card.setAttribute("role", "button");
+  card.title = "🎭 Outfits · " + outfitSets.length + " outfits · klik = map openen, slepen = alle outfits op 👕 Draagt";
+  const items = editorItemDocs();
+  const keys = outfitSets.flatMap(function (set) { const version = setVersions(set, items)[0]; return version ? version.items.map(function (entry) { return entry.doc.docKey; }) : []; });
+  if (keys.length) {
+    card.draggable = true;
+    card.addEventListener("dragstart", function (event) {
+      event.dataTransfer.setData(SET_MIME, JSON.stringify(keys));
+      event.dataTransfer.setData("text/plain", "Outfits");
+      event.dataTransfer.effectAllowed = "copyLink";
+    });
+  }
+  const thumb = document.createElement("div");
+  thumb.className = "assetThumb assetSetThumb";
+  const image = setCoverImage(outfitSets[0]);
+  if (image) {
+    const img = document.createElement("img");
+    img.src = image;
+    img.alt = "Outfits";
+    img.draggable = false;
+    thumb.appendChild(img);
+  } else {
+    thumb.classList.add("assetSetCollage");
+    for (const set of outfitSets.slice(0, 4)) {
+      const asset = assetById(set.cover?.assetIds?.[0] || set.assetIds[0]);
+      if (!asset?.thumbnailPath) continue;
+      const img = document.createElement("img");
+      img.src = assetThumbSrc(asset);
+      img.alt = "";
+      img.draggable = false;
+      thumb.appendChild(img);
+    }
+  }
+  const badge = document.createElement("span");
+  badge.className = "assetAnimCount";
+  badge.textContent = "🎭 " + outfitSets.length;
+  thumb.appendChild(badge);
+  const meta = document.createElement("div");
+  meta.className = "assetMeta";
+  const name = document.createElement("div");
+  name.className = "assetName";
+  name.textContent = "🎭 Outfits";
+  const sub = document.createElement("div");
+  sub.className = "assetSub";
+  sub.textContent = outfitSets.length + " outfits" + (keys.length ? " · " + keys.length + " items" : "");
+  meta.append(name, sub);
+  card.append(thumb, meta);
+  card.addEventListener("click", function () { state.assetSet = ASSET_OUTFITS; renderAssets(); });
+  return card;
+}
 function buildAssetSetCard(set) {
   const card = document.createElement("div");
   card.className = "assetCard assetSetCard";
@@ -31535,9 +31608,9 @@ function buildAssetSetCard(set) {
   return card;
 }
 // De balk boven de open set-map in Assets: terug en naar het set-paneel.
-function renderAssetSetBar(set) {
+function renderAssetSetBar(set, outfitSets) {
   let bar = document.querySelector("#assetSetBar");
-  if (!set) { if (bar) bar.remove(); return; }
+  if (!set && !outfitSets) { if (bar) bar.remove(); return; }
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "assetSetBar";
@@ -31548,9 +31621,16 @@ function renderAssetSetBar(set) {
   const back = document.createElement("button");
   back.type = "button";
   back.className = "assetSetBack";
-  back.textContent = "◀ Alle assets";
-  back.addEventListener("click", function () { state.assetSet = null; renderAssets(); });
+  // Een outfit ligt in de map 🎭 Outfits: terug = naar die map.
+  const toOutfits = Boolean(set?.outfit);
+  back.textContent = toOutfits ? "◀ Outfits" : "◀ Alle assets";
+  back.addEventListener("click", function () { state.assetSet = toOutfits ? ASSET_OUTFITS : null; renderAssets(); });
   const title = document.createElement("strong");
+  if (!set) {
+    title.textContent = "🎭 Outfits · " + outfitSets.length + " outfits";
+    bar.append(back, title);
+    return;
+  }
   title.textContent = setIcon(set) + " " + set.name + " · " + set.assetIds.length + " assets";
   const panel = document.createElement("button");
   panel.type = "button";
