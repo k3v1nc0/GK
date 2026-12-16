@@ -240,6 +240,12 @@ test("M4 NPC: lichaam, uiterlijk en Draagt gaan mee naar de wereld en naar een N
   { itemIds: ["item.borst"], look: { face: "asset.vhoofd", skin: "#7a4e30" } });
   assert.deepEqual(wearFromFields({ lookHeightPct: 300 }), { itemIds: [], look: { height: 150 } });
   assert.equal(wearFromFields({ lookFace: "asset.mhoofd" }, { faces: ["asset.vhoofd"] }), null, "een gezicht dat niet bij dit lichaam hoort valt weg");
+  // Kevin 16-12: 🧢 Hoofddeksel tonen uit = geen helm (zelfde merkje als de knop in C).
+  const zonderHelm = wearFromFields({ showHeadwear: false, wears: [{ ref: "item_definition:item.helm" }] });
+  assert.equal(zonderHelm.headwearOff, true);
+  const helmItems = { "item.helm": { equipSlot: "head", bodyModelAssetId: "a.helm" } };
+  assert.deepEqual(gearFromItems(zonderHelm.itemIds.concat(["gk.headwear.off"]), helmItems).length, 0, "helm niet te zien");
+  assert.equal(gearFromItems(zonderHelm.itemIds, helmItems).length, 1);
   const docs = [
     doc("project_settings", "project_settings", { gameName: "GK" }),
     doc("body_type", "body_type:vrouw", { bodyTypeId: "vrouw", displayName: "Vrouw", modelAssetId: "asset.vrouw", faces: ["asset.vhoofd"] }),

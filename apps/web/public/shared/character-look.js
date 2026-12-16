@@ -387,7 +387,9 @@ export function wearFromFields(body, lists = null) {
     if (id && !itemIds.includes(id)) itemIds.push(id);
   }
   const hasLook = Object.keys(look).length > 0;
-  return hasLook || itemIds.length ? Object.assign({ itemIds }, hasLook ? { look } : {}) : null;
+  // Kevin 16-12: 🧢 Hoofddeksel tonen uit = geen helm, muts of kap (zoals de knop in C, HEADWEAR_OFF in de runtime).
+  const headwearOff = b.showHeadwear === false && itemIds.length > 0;
+  return hasLook || itemIds.length ? Object.assign({ itemIds }, hasLook ? { look } : {}, headwearOff ? { headwearOff: true } : {}) : null;
 }
 
 // Rijen zonder model (huid, lengte) tellen ook mee in de uitrustingslijst.

@@ -371,3 +371,5 @@
 .wbdSwatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .wbdSwatch { width: 28px; height: 28px; border-radius: 6px; border: 2px solid var(--wbd-line); cursor: pointer; padding: 0; font: inherit; color: var(--wbd-text); background: var(--wbd-card); }
 .wbdSwatch.active { border-color: #f0c674; box-shadow: 0 0 0 2px rgba(240, 198, 116, 0.35); }
+/* Kevin 16-12: NPC-model: eerst Man / Vrouw met 1 klik, daaronder de gewone lijst. */
+.wbdBodyPick { display: grid; gap: 6px; }

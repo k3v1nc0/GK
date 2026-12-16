@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261216-m4";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261216-m4b";
 import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261215-m2";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261215-m1";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
@@ -15678,7 +15678,9 @@ function ensureGkHud() {
     npcFaceUrl: function (targetRef) {
       const npcId = String(targetRef || "").replace(/^target\.npc\./, "");
       const entity = (state.gameWorld?.entities || []).find(function (candidate) { return candidate && candidate.id === "npc_entity." + npcId; });
-      return gkHudAssetUrl(entity?.modelAssetId, true);
+      // Kevin 16-12: met zijn hele uiterlijk en kleding (M4); tot dat getekend is de thumbnail van het model.
+      const worn = entity?.wear && typeof state.runtime?.wearPortrait === "function" ? state.runtime.wearPortrait(entity.modelAssetId, entity.wear) : null;
+      return worn || gkHudAssetUrl(entity?.modelAssetId, true);
     },
     vendor: function (vendorId) {
       return vendorId ? node05Vendors().find(function (vendor) { return vendor.vendorId === vendorId; }) || null : null;

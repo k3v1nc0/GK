@@ -506,8 +506,21 @@ export function createDocBench(options = {}) {
   }
 
   function assetControl(field, value, onChange) {
-    return createAssetPicker({ getAssets, value, assetTypes: [field.assetType], label: field.label,
+    const picker = createAssetPicker({ getAssets, value, assetTypes: [field.assetType], label: field.label,
       onChange, allowClear: !field.required, onError: (message) => setStatus(message, "error") });
+    // Kevin 16-12: bij een NPC eerst het lichaam kiezen met 1 klik (Man / Vrouw), zonder te zoeken tussen alle set-stukken.
+    const bodies = field.ui?.bodyChoices ? bench.docs("body_type").map((doc) => doc.body || {}).filter((body) => body.modelAssetId)
+      .sort((a, b) => String(a.displayName || "").localeCompare(String(b.displayName || ""))) : [];
+    if (!bodies.length) return picker;
+    const choices = el("div", { class: "wbdChoices wbdBodyChoices", role: "radiogroup" });
+    for (const body of bodies) {
+      const active = value === body.modelAssetId;
+      const button = el("button", { type: "button", class: "wbdChoice" + (active ? " active" : ""), "aria-pressed": String(active), title: "Lichaam " + (body.displayName || "") },
+        [el("span", { class: "wbdChoiceIcon", text: "🧍" }), el("span", { text: body.displayName || body.modelAssetId })]);
+      button.addEventListener("click", () => { if (!active) onChange(body.modelAssetId); });
+      choices.append(button);
+    }
+    return el("div", { class: "wbdBodyPick" }, [choices, picker]);
   }
 
   function refControl(field, value, onChange) {

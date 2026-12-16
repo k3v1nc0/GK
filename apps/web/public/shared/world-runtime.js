@@ -39,7 +39,7 @@ import { createSkyLayer } from "./sky-render.js?v=20261120-sky2";
 import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=20261123-muur14";
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
-import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, gearFromItems, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261216-m3c";
+import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, gearFromItems, HEADWEAR_OFF, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261216-m3c";
 import { LOOK_PARTS, isLookOnlyRow, lookGear, withLookGear } from "./character-look.js?v=20261215-m1";
 import { mergeCharacter, releaseMergedMesh, unmergeCharacter } from "./character-merge.js?v=20261202-atlas";
 export {
@@ -11265,11 +11265,17 @@ function resolveChunkDebugCenter(policy) {
   function wearRowsFor(wear, modelAssetId) {
     if (!wear || typeof wear !== "object") return null;
     const catalogs = world?.gameProject?.catalogs || {};
-    const ids = Array.isArray(wear.itemIds) ? wear.itemIds : [];
+    const ids = (Array.isArray(wear.itemIds) ? wear.itemIds : []).concat(wear.headwearOff === true ? [HEADWEAR_OFF] : []);
     const owner = modelAssetId ? Object.values(catalogs.playableCharacters || {}).find((entry) => entry?.attachPoints?.[modelAssetId]) : null;
     const gear = ids.length ? gearFromItems(ids, catalogs.items || {}, owner ? owner.attachPoints[modelAssetId] : null, modelAssetId || null) : [];
     const entries = withLookGear(lookGear(wear.look || null), gear);
     return entries.length ? { entries, sig: JSON.stringify(entries) } : null;
+  }
+  // Kevin 16-12: het plaatje in het praatvenster = de NPC zoals hij erbij staat (lijf + uiterlijk + kleding).
+  // null = nog aan het tekenen (of niets aan): dan de thumbnail van het model.
+  function wearPortrait(modelAssetId, wear) {
+    const rows = wearRowsFor(wear, modelAssetId);
+    return rows && modelAssetId ? lookPortrait(modelAssetId, rows.entries, rows.sig) : null;
   }
   function hangWear(holder, clone, wear, modelAssetId) {
     const rows = wearRowsFor(wear, modelAssetId);
@@ -24710,6 +24716,7 @@ function resolveChunkDebugCenter(policy) {
     setViewRange: setViewRange,
     setFullPlayers: setFullPlayers,
     lookPortrait: lookPortrait,
+    wearPortrait: wearPortrait,
     gearSetImage: gearSetImage,
     setRealLampCount: setRealLampCount,
     getPlayerState: getPlayerState,

@@ -197,8 +197,9 @@ export const GAME_KINDS = {
     fields: {
       npcId: idField("NPC-ID", "deze NPC"),
       displayName: nameField("deze NPC"),
+      // Kevin 16-12: knoppen 🧍 Man / Vrouw (de lichamen) boven de lijst; een ander model (dier, monster) kan nog steeds.
       modelAssetId: { type: "asset", assetType: "model", required: false, maxLength: 160, audience: "client", label: "Model",
-        ui: ui("🧊", "asset", "werkbank"), default: null, help: HELP_MODEL },
+        ui: ui("🧊", "asset", "werkbank", { bodyChoices: true }), default: null, help: HELP_MODEL },
       // M4 (Kevin 16-12): wat hij draagt (sleep items of een hele set-map) en zijn uiterlijk. De vrouwversie van elk stuk zoekt de game zelf (M2).
       wears: refList("Draagt", "👕", ["item_definition"], [], "werkbank",
         help("Wat de NPC aanheeft of in zijn hand heeft: harnas, outfit, muts, wapen. Puur uiterlijk; hij vecht er niet mee.",
@@ -213,6 +214,10 @@ export const GAME_KINDS = {
       lookHeightPct: { type: "integer", required: false, min: 50, max: 150, audience: "client", label: "Lengte",
         ui: ui("📏", "slider", "werkbank", { step: 1, unit: "%", group: LOOK_GROUP }), default: 100,
         help: help("Hoe groot de NPC is ten opzichte van het model.", "90-110 % voor gewone mensen; een kind kleiner, een reus groter.", "Zweeft of zakt in de grond → zet terug op 100 % en gebruik Modelschaal.") },
+      // Kevin 16-12: net als de knop Hoofddeksel tonen in C. Uit = geen helm, muts of kap (het haar komt terug).
+      showHeadwear: toggle("Hoofddeksel tonen", "🧢", true, "werkbank",
+        help("Zie je de helm, muts of kap van de NPC, of zijn haar en gezicht?", "Aan voor een wachter met helm; uit voor een smid die zijn helm in de winkel niet op heeft.", "De helm blijft weg → zet dit aan en kijk of er een helm bij 👕 Draagt staat."),
+        { group: LOOK_GROUP }),
       greeting: { type: "text", required: false, maxLength: 300, audience: "client", label: "Wat zegt hij",
         ui: ui("💬", "text", "werkbank"), default: null,
         help: help("Wat de NPC zegt als je met hem praat.", "Eén of twee korte zinnen, bijv. \"Hallo reiziger! Kan ik je helpen?\"", "Spelers lezen het niet → maak het korter.") },
