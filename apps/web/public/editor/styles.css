@@ -3929,3 +3929,25 @@ body.terreinMode #viewportCanvas { cursor: crosshair; }
 .assetUsageDot.published { background: #4ade80; }
 .assetUsageDot.draft { background: #fb923c; }
 .assetUsageDot.unknown { background: transparent; border: 1px solid #89939d; }
+
+/* M3 (Kevin 16-12): sets in Assets (gestapelde kaart, map-balk) en het set-paneel in de Werkbank. */
+.assetCard.assetSetCard { overflow: visible; border-color: #b99446; box-shadow: 3px -3px 0 -1px #101822, 3px -3px 0 0 #6b5a34, 6px -6px 0 -1px #101822, 6px -6px 0 0 #4a3f28; }
+.assetCard.assetSetCard .assetThumb { border-radius: 6px; }
+.assetSetThumb.assetSetCollage { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; padding: 4px; }
+.assetSetThumb.assetSetCollage img { width: 100%; height: 100%; object-fit: contain; }
+.assetSetRow { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 6px 10px; }
+.assetSetRow .assetSetCard { width: 120px; height: 120px; }
+.assetSetBar { flex: 0 0 auto; display: flex; flex-wrap: wrap; max-height: 40%; overflow-y: auto; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid #233140; background: #0d151e; }
+.assetSetBar strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assetSetBack, .assetSetGo { border: 1px solid #2c3b4c; border-radius: 6px; background: #142030; color: inherit; font: inherit; padding: 4px 8px; cursor: pointer; }
+.assetSetGo { border-color: #b99446; }
+.setPanelPieces { display: grid; gap: 2px; margin: 6px 0; }
+.setPanelPiece { display: flex; gap: 8px; align-items: baseline; }
+.setPanelPieceName { min-width: 90px; font-weight: 600; }
+.setPanelField { display: grid; grid-template-columns: 150px 1fr; gap: 8px; align-items: center; margin: 4px 0; }
+.setPanelField input[type="text"], .setPanelField input[type="number"], .setPanelField select { min-width: 0; }
+.setPanelInline { display: flex; gap: 6px; align-items: center; }
+.setPanelFit { display: flex; gap: 6px; align-items: center; justify-content: center; margin-top: 10px; }
+.setPanelFitBody { margin: 0; display: grid; justify-items: center; gap: 2px; }
+.setPanelFitBody img, .setPanelFitWait { width: 150px; height: 150px; object-fit: contain; background: #0a1119; border-radius: 8px; }
+.setPanelFitWait { display: grid; place-items: center; color: #8899aa; }

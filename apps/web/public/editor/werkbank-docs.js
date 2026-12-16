@@ -11,7 +11,7 @@ import { areaCenterMm, areaCirclePointsMm, areaRectPointsMm, areaSoort, convertA
 import { QUEST_START_MODES, hasOwnSteps, objectiveText, questGraphIssues, questStartIssues, questStartMode, requirementText, stepsFromSimple } from "../shared/quest-graph.js?v=20261110-fase5";
 import { openQuestBuilder } from "./quest-builder.js?v=20261110-fase5";
 import { ATTACH_POINTS, WEAR_POINT, attachPointDef, attachPointForItem, normalizeBodyHides, tintOfItem } from "../shared/equipment-attach.js?v=20261215-m2";
-import { assetNameIndex, bodyModelsFor, bodyNamePart, splitBodyName } from "../shared/character-look.js?v=20261215-m2";
+import { assetNameIndex, assetSets, bodyModelsFor, bodyNamePart, setOfItem, splitBodyName } from "../shared/character-look.js?v=20261216-m3";
 import { tintImage, tintedIconUrl } from "../shared/tint-icon.js?v=20261202-kleur";
 
 const DOC_MIME = "application/x-gk-doc";
@@ -1850,14 +1850,49 @@ export function createDocBench(options = {}) {
 
   // ---------- Bibliotheek: kaarten uit documenten ----------
 
-  bench.renderLibraryTiles = function renderLibraryTiles(host, { kinds, query = "", onSelect, onNew }) {
+  // M3 (Kevin 16-12): items van een set (modellen Man_IJzer_Borst...) staan in Items als 1 map 🗂️. Alleen sets met 2+ items.
+  function itemSetFolders() {
+    const bodies = bench.docs("body_type").map((doc) => doc.body || {}).filter((body) => body.modelAssetId)
+      .sort((a, b) => String(a.displayName || "").localeCompare(String(b.displayName || "")));
+    if (!bodies.length) return [];
+    const items = bench.docs("item_definition");
+    return assetSets(getAssets(), bodies).map((set) => ({ set, docs: items.filter((doc) => setOfItem(doc.body, [set])) })).filter((entry) => entry.docs.length >= 2);
+  }
+
+  bench.libraryFolder = null;
+  let setClickTimer = 0;
+  bench.renderLibraryTiles = function renderLibraryTiles(host, args) {
+    const { kinds, query = "", onSelect, onNew, onSet } = args;
     host.replaceChildren();
     const q = query.trim().toLowerCase();
     const grid = el("div", { class: "wbdTiles" });
+    // Sets: 1 klik = set-paneel (alles van de set aanpassen), dubbelklik = de map in; ◀ = terug.
+    const folders = kinds.includes("item_definition") && !q ? itemSetFolders() : [];
+    const open = bench.libraryFolder ? folders.find((entry) => entry.set.key === bench.libraryFolder) || null : null;
+    if (bench.libraryFolder && !open) bench.libraryFolder = null;
+    const inFolder = new Set(folders.flatMap((entry) => entry.docs.map((doc) => doc.docKey)));
+    if (open) {
+      const back = el("button", { type: "button", class: "wbdTile wbdTileBack", title: "Terug naar alle items" }, [el("div", { class: "wbdThumb" }, el("span", { class: "wbdThumbIcon", text: "◀" })), el("span", { class: "wbdTileName", text: "Alle items" })]);
+      back.addEventListener("click", () => { bench.libraryFolder = null; renderLibraryTiles(host, args); });
+      grid.append(back);
+    } else {
+      for (const { set, docs } of folders) {
+        const tile = el("button", { type: "button", class: "wbdTile wbdTileSet" + (bench.setPanelKey === set.key ? " active" : ""), title: "Set " + set.name + ": " + docs.length + " items · klik = set aanpassen, dubbelklik = map openen" });
+        tile.append(thumb(docs[0], "🗂️"), el("span", { class: "wbdTileName", text: "🗂️ " + set.name }), el("span", { class: "wbdTileKind", text: String(docs.length) }));
+        // Even wachten met de enkele klik: bij een dubbelklik gaat alleen de map open.
+        tile.addEventListener("click", () => {
+          window.clearTimeout(setClickTimer);
+          setClickTimer = window.setTimeout(() => { if (typeof onSet === "function") onSet(set.key); }, 260);
+        });
+        tile.addEventListener("dblclick", () => { window.clearTimeout(setClickTimer); bench.libraryFolder = set.key; renderLibraryTiles(host, args); });
+        grid.append(tile);
+      }
+    }
     for (const kind of kinds) {
       const spec = bench.spec(kind);
       if (!spec) continue;
       for (const doc of bench.docs(kind)) {
+        if (open ? !open.docs.includes(doc) : inFolder.has(doc.docKey)) continue;
         const name = docName(doc);
         if (q && !name.toLowerCase().includes(q)) continue;
         const tile = el("button", { type: "button", class: "wbdTile" + (bench.selectedDocKey === doc.docKey ? " active" : ""), draggable: "true", title: spec.label + ": " + name });

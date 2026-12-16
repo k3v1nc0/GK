@@ -363,3 +363,7 @@
 @keyframes wbdFlash { 0%, 40% { background: rgba(255, 180, 84, .28); box-shadow: 0 0 0 2px var(--wbd-accent); } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }
 /* Uitrusting U1a (25-11): 🧍 Passen in het blok 👕 Aan het lichaam. */
 .wbdBodyFit { display: flex; flex-direction: column; gap: 6px; }
+
+/* M3 (Kevin 16-12): een set in Items = gestapelde map-tegel. */
+.wbdTile.wbdTileSet { border-color: #b99446; box-shadow: 3px -3px 0 -1px var(--wbd-card), 3px -3px 0 0 #6b5a34; }
+.wbdTile.wbdTileBack { cursor: pointer; }

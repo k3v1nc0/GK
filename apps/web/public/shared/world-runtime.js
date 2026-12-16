@@ -11272,7 +11272,8 @@ function resolveChunkDebugCenter(policy) {
     portraitTimer = window.setTimeout(capturePlayerPortrait, 400);
   }
   // Een eigen kloon uit de cache (lijf + uitrusting), los van het poppetje in de wereld. null = nog aan het laden.
-  function buildPortraitModel(assetId, entries) {
+  // M3: bare = het lijf onzichtbaar (alleen het harnas, voor het plaatje van een set in Assets).
+  function buildPortraitModel(assetId, entries, bare = false) {
     const asset = assetId ? assetById(world, assetId) : null;
     const body = asset?.sourcePath ? ensureModelRecord(asset, world) : null;
     if (body?.status !== "ready" || !body.gltf?.scene) return null;
@@ -11299,6 +11300,7 @@ function resolveChunkDebugCenter(policy) {
       if (entry.tint) tintGear(item, entry.tint);
       attachToBone(THREE, model, bone, item, entry.point, entry.item);
     }
+    if (bare) for (const mesh of lookBodyMeshes(model)) mesh.visible = false;
     const clips = Array.isArray(body.gltf.animations) ? body.gltf.animations : [];
     return { model, clips, metadata: asset.metadata || {} };
   }
@@ -11327,6 +11329,22 @@ function resolveChunkDebugCenter(policy) {
     if (!lookPortraitTimer) lookPortraitTimer = window.setTimeout(drawNextLookPortrait, 250);
     return null;
   }
+  // M3 (Kevin 16-12): het plaatje van een harnasset in Assets (editor): alle stukken samen op het lijf. bare = het lijf
+  // onzichtbaar (plaatje van de set); anders het lijf met de set aan (Passen: hele set), turn = van welke kant (graden).
+  // pieces = asset-ID's of { assetId, hides }. Zelfde tekening en rij als de portretten; done(url) zodra het klaar is.
+  function gearSetImage(bodyAssetId, pieces, sig, done, options = {}) {
+    if (!bodyAssetId || !renderer) return null;
+    const bare = options?.bare !== false;
+    const turn = Math.round(Number(options?.turn) || 0) % 360;
+    const key = "set|" + String(bodyAssetId) + "|" + String(sig || "") + (bare ? "" : "|lijf") + (turn ? "|@" + turn : "");
+    const known = lookPortraits.get(key);
+    if (known) return known;
+    const entries = (Array.isArray(pieces) ? pieces : []).map((piece) => (typeof piece === "string" ? { assetId: piece } : piece))
+      .filter((piece) => piece?.assetId).map((piece) => Object.assign({ assetId: piece.assetId, pointKey: WEAR_POINT, wear: true, hides: Array.isArray(piece.hides) ? piece.hides.slice() : [] }, piece.tint ? { tint: piece.tint } : {}));
+    if (!lookPortraitQueue.has(key)) lookPortraitQueue.set(key, { assetId: String(bodyAssetId), entries, tries: 0, turn, bare, done });
+    if (!lookPortraitTimer) lookPortraitTimer = window.setTimeout(drawNextLookPortrait, 250);
+    return null;
+  }
   function drawNextLookPortrait() {
     lookPortraitTimer = 0;
     if (disposed || !renderer) return;
@@ -11334,7 +11352,7 @@ function resolveChunkDebugCenter(policy) {
     if (!next) return;
     const [key, job] = next;
     lookPortraitQueue.delete(key);
-    const built = buildPortraitModel(job.assetId, job.entries);
+    const built = buildPortraitModel(job.assetId, job.entries, job.bare === true);
     if (built) {
       renderPortrait(built, function (url) {
         lookPortraits.set(key, url);
@@ -11344,7 +11362,8 @@ function resolveChunkDebugCenter(policy) {
           lookPortraits.delete(oldest);
           window.setTimeout(function () { URL.revokeObjectURL(oldUrl); }, 2000);
         }
-        if (onLookPortrait) onLookPortrait();
+        if (typeof job.done === "function") job.done(url);
+        else if (onLookPortrait) onLookPortrait();
       }, job.turn || 0);
     } else if (job.tries < 20) {
       // Model of uitrusting nog aan het laden: straks nog een keer (achteraan de rij).
@@ -11359,7 +11378,7 @@ function resolveChunkDebugCenter(policy) {
     let mixer = null;
     try {
       // Rust-houding: de Idle van dit uiterlijk (zelfde keuze als in de game).
-      const idleName = clips.length ? resolveClipNameForState(player.root, clips, "idle", built.metadata) : null;
+      const idleName = clips.length ? resolveClipNameForState(player?.root || null, clips, "idle", built.metadata) : null;
       const idle = idleName ? clips.find(function (clip) { return clip.name === idleName; }) : null;
       if (idle) {
         mixer = new THREE.AnimationMixer(model);
@@ -24656,6 +24675,7 @@ function resolveChunkDebugCenter(policy) {
     setViewRange: setViewRange,
     setFullPlayers: setFullPlayers,
     lookPortrait: lookPortrait,
+    gearSetImage: gearSetImage,
     setRealLampCount: setRealLampCount,
     getPlayerState: getPlayerState,
     getCameraGroundBasis: getCameraGroundBasis,

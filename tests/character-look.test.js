@@ -10,7 +10,7 @@ import { compileCanonical } from "../src/server/authoring/build-service.js";
 import { compileGameSection } from "../src/server/authoring/game-compiler.js";
 import { buildRuntimeWorld } from "../src/server/authoring/world-builder.js";
 import { characterLookFor, characterStageFor } from "../src/server/mmo-service.js";
-import { assetNameIndex, bodyForModel, bodyModelsFor, lookGear, lookHasChoices, lookKey, lookOptions, normalizeLook, randomLook, withLookGear } from "../apps/web/public/shared/character-look.js";
+import { assetNameIndex, assetSets, bodyForModel, bodyModelsFor, lookGear, setItemBody, setOfItem, setVersionItemBody, setVersions, splitSetArmor, lookHasChoices, lookKey, lookOptions, normalizeLook, randomLook, withLookGear } from "../apps/web/public/shared/character-look.js";
 import { gearFromItems, isSkinMaterial } from "../apps/web/public/shared/equipment-attach.js";
 
 const doc = (kind, key, body) => {
@@ -178,4 +178,45 @@ test("M2 kleding per lichaam: Man_IJzer_Borst heeft bij de Vrouw Vrouw_IJzer_Bor
   assert.deepEqual(gearFromItems(ids, items, null, "asset.man").map((row) => row.assetId).sort(), ["a.mb", "a.mh"]);
   assert.deepEqual(gearFromItems(ids, items, null, "asset.ork").map((row) => row.assetId).sort(), ["a.mb", "a.mh"]);
   assert.deepEqual(gearFromItems(ids, items).map((row) => row.assetId).sort(), ["a.mb", "a.mh"]);
+});
+
+test("M3 sets: Man_/Vrouw_IJzer_* worden 1 set; items maken, verdelen en de hele set later opnieuw aanpassen", () => {
+  const bodies = [{ displayName: "Man", modelAssetId: "asset.man" }, { displayName: "Vrouw", modelAssetId: "asset.vrouw" }];
+  const names = ["Man_IJzer_Borst", "Man_Ijzer_Hoofd", "Man_IJzer_Handen", "Man_IJzer_Benen", "Man_IJzer_Voeten", "Vrouw_IJzer_Borst", "Vrouw_IJzer_Benen",
+    "IJzer_Borst", "Man_Hoofd_02", "Vrouw_Haar_Lang", "Man_Borst", "Zwaard"];
+  const assets = names.map((name) => ({ id: "a." + name.toLowerCase(), name, assetType: "model" }));
+  const sets = assetSets(assets, bodies);
+  assert.deepEqual(sets.map((set) => set.name), ["IJzer"], "gezichten, kapsels, lijfstukken en een zwaard zijn geen set");
+  const set = sets[0];
+  assert.deepEqual(set.pieces.map((piece) => [piece.word, piece.slot]), [["Hoofd", "head"], ["Borst", "chest"], ["Handen", "hands"], ["Benen", "legs"], ["Voeten", "feet"]]);
+  assert.deepEqual(set.pieces[1].byBody, { "asset.man": "a.man_ijzer_borst", "asset.vrouw": "a.vrouw_ijzer_borst" });
+  assert.equal(set.pieces[1].ground, "a.ijzer_borst", "IJzer_Borst = het model op de grond");
+  assert.equal(set.assetIds.length, 8);
+  assert.deepEqual(set.cover, { bodyModel: "asset.man", assetIds: ["a.man_ijzer_hoofd", "a.man_ijzer_borst", "a.man_ijzer_handen", "a.man_ijzer_benen", "a.man_ijzer_voeten"] });
+  // Bescherming voor de hele set: verdeeld, samen precies het totaal.
+  const armor = splitSetArmor(set.pieces, 100);
+  assert.deepEqual(armor, { hoofd: 15, borst: 35, handen: 12, benen: 25, voeten: 13 });
+  assert.equal(Object.values(splitSetArmor(set.pieces, 7)).reduce((a, b) => a + b, 0), 7);
+  // Items maken: geldige kaarten met vak, model van de Man, Verbergt en de waarden van het paneel.
+  const values = { label: "IJzeren", armor: 100, level: 5, rarity: "rare", value: 12, tintOn: "none" };
+  const made = set.pieces.map((piece, index, all) => setItemBody(set, piece, values.label, bodies, all.slice(0, index).map((p) => "item.ijzeren_" + p.word.toLowerCase()), values));
+  for (const body of made) doc("item_definition", "item_definition:" + body.itemId, body);
+  const borst = made[1];
+  assert.deepEqual([borst.itemId, borst.displayName, borst.equipSlot, borst.bodyModelAssetId, borst.worldModelAssetId, borst.bodyHides, borst.armorBonus, borst.requiredLevel, borst.rarity, borst.vendorValue],
+    ["item.ijzeren_borst", "IJzeren borst", "equipment_slot.chest", "a.man_ijzer_borst", "a.ijzer_borst", ["borst"], 35, 5, "rare", 12]);
+  assert.equal(made[0].bodyHides, undefined, "een helm verbergt geen lijfstuk (het haar gaat vanzelf weg)");
+  assert.equal(made[0].worldModelAssetId, "a.man_ijzer_hoofd", "zonder grondmodel: het stuk van de Man");
+  const docs = made.map((body) => ({ docKey: "item_definition:" + body.itemId, body }));
+  assert.equal(setOfItem(borst, sets), set);
+  // Kleurversie: zelfde modellen, eigen versie. Het paneel leest de huidige waarden steeds opnieuw uit de items.
+  const staal = setItemBody(set, set.pieces[1], "Stalen", bodies, made.map((body) => body.itemId), { label: "Stalen", armor: 200, tintOn: "metal", tint: "#9AA6B2" });
+  assert.deepEqual([staal.itemId, staal.bodyTintOn, staal.bodyTint, staal.armorBonus], ["item.stalen_borst", "metal", "#9aa6b2", 70]);
+  const versions = setVersions(set, docs.concat([{ docKey: "item_definition:item.stalen_borst", body: staal }]));
+  assert.deepEqual(versions.map((version) => [version.label, version.items.length]), [["IJzeren", 5], ["Stalen", 1]]);
+  assert.deepEqual(versions[0].values, { label: "IJzeren", armor: 100, level: 5, rarity: "rare", value: 12, tintOn: "none", tint: "#c8d2dc" });
+  // Later opnieuw: meer bescherming, level terug naar 1, andere naam; een los hernoemd item houdt zijn naam als het naamdeel gelijk blijft.
+  const next = Object.assign({}, versions[0].values, { armor: 50, level: 1 });
+  const updated = setVersionItemBody(set, versions[0], versions[0].items[1], next);
+  assert.deepEqual([updated.armorBonus, updated.requiredLevel, updated.displayName], [18, undefined, "IJzeren borst"]);
+  assert.equal(setVersionItemBody(set, versions[0], versions[0].items[1], Object.assign({}, next, { label: "Roestige" })).displayName, "Roestige borst");
 });

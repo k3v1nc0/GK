@@ -1,4 +1,4 @@
-import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261215-m1";
+import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261216-m3";
 import { edgeBetweenPoints, editClosedEdges } from "./walkable-edge-tools.js?v=20261031-randen1";
 import { createTerrainEditor } from "./terrain-editor.js?v=20261209-grond1";
 import { createEditorSearch, TERRAIN_TOOL_FOR_KIND } from "./editor-search.js?v=20261130-u3h4";
@@ -12,13 +12,15 @@ import {
   normalizeTagQuery
 } from "../shared/node-contract.js?v=20261106-perf1";
 import { referenceKindFromId, referenceMatchesKinds, referencePickerSort } from "../shared/reference-utils.js?v=20261106-perf1";
-import { createDocBench, PLACED_KINDS } from "./werkbank-docs.js?v=20261215-m2";
+import { createDocBench, PLACED_KINDS } from "./werkbank-docs.js?v=20261216-m3";
 import { createAssetPicker } from "./mini-asset-picker.js?v=20261106-thumbs150";
 import { csrfFetch, rememberCsrfToken, currentCsrfToken } from "./csrf-fetch.js";
 import { createDocDrop, docKeyFromRuntimeId, docSideFromRuntimeId, regionRefAt, runtimeIdForDocKey, DOC_MIME } from "./werkbank-world.js?v=20261122-doorgang1";
 import { createRoadEditor } from "./road-editor.js?v=20261123-muur14";
 import { createRouteEditor } from "./route-editor.js?v=20261116-herstel1";
 import { createBodyFitEditor } from "./body-fit-editor.js?v=20261215-m2";
+import { SET_RARITIES, SET_SLOT_HIDES, assetSets, setItemBody, setVersionItemBody, setVersions } from "../shared/character-look.js?v=20261216-m3";
+import { tintOfItem } from "../shared/equipment-attach.js?v=20261215-m2";
 import { createLampFitEditor } from "./lamp-fit-editor.js?v=20261126-l1c";
 import { AREA_EDITOR_PREFIX, AREA_SOORTEN, AREA_SOORT_ORDER, areaBodyFromNodePatch, areaCirclePointsMm, areaNodeValues, areaSoort } from "../shared/area-soorten.js?v=20261123-muur14";
 import { WALL_EDGE_KEYS, wallLinkWithKind, wallNetLinks } from "../shared/walls.js?v=20261123-muur14";
@@ -263,6 +265,11 @@ const state = {
   assetView: readAssetView(),
   assetFilter: "all",
   assetUsageFilter: "all",
+  // M3 (Kevin 16-12): open set-map in Assets (key) en de keuzes onder 🎒 Maak items.
+  assetSet: null,
+  // Het set-paneel in de Werkbank: welke set en de invulvelden van de gekozen versie.
+  workbenchSet: null,
+  setPanel: null,
   assetCardSize: loadStoredAssetCardSize(),
   mobilePanel: loadStoredMobilePanel(),
   allLayoutTree: null,
@@ -942,6 +949,9 @@ const docBench = createDocBench({
     bodyFitEditor.sync();
     lampFitEditor.sync();
     if (state.editorMode === "workbench") renderWorkbenchLibrary(workbenchContext());
+    // M3: sets in Assets hangen af van 🧍 Lichamen en de items; na laden of een wijziging de assets opnieuw groeperen.
+    const setKey = JSON.stringify(editorBodies().map(function (body) { return [body.modelAssetId, body.displayName, body.namePart]; })) + "|" + editorItemDocs().length;
+    if (setKey !== lastAssetSetKey) { lastAssetSetKey = setKey; renderAssetsSoon(); }
     if (state.editorMode === "settings" && el.settingsMenuPanel) docBench.renderSettingsMenu(el.settingsMenuPanel, renderSettingsCardOnly);
     if (state.editorMode === "terrain") terrainEditor.render();
   }
@@ -16994,6 +17004,7 @@ function clearDocFocus() {
 }
 
 function focusDoc(docKey, newKind = null) {
+  state.workbenchSet = null;
   if (!(state.selectedDocKeys || []).includes(docKey)) state.selectedDocKeys = [];
   docBench.selectedDocKey = docKey;
   docBench.newKind = newKind;
@@ -17144,7 +17155,9 @@ function renderDocLibrary(root, controls, kind) {
         else if (PLACED_DOC_KINDS.has(kind)) selectPlacedDoc(docKey);
         else focusDoc(docKey);
       },
-      onNew: kind === "area" ? null : function (newKind) { focusDoc(null, newKind); }
+      onNew: kind === "area" ? null : function (newKind) { focusDoc(null, newKind); },
+      // M3: 1 klik op een set-map = het set-paneel.
+      onSet: function (key) { openSetPanel(key); }
     });
   };
   search.addEventListener("input", function () { state.workbenchSearch = search.value; draw(); });
@@ -18699,7 +18712,9 @@ function renderWorkbench() {
     // Zonder nodes: links de gekozen kaart (of uitleg), rechts de Bibliotheek, Contentoverzicht leest de kaarten.
     const context = workbenchContext();
     if (docFocusActive()) renderDocFocusPanel();
+    else if (state.workbenchSet && renderSetPanel()) { /* M3: set-paneel */ }
     else renderDocHintPanel();
+    docBench.setPanelKey = state.workbenchSet || null;
     renderWorkbenchLibrary(context);
     renderDocRelationStrip();
     if (state.workbenchStage === "overview") renderDocOverview();
@@ -31096,14 +31111,27 @@ function renderAssets() {
       const compared = typeof left === "number" ? left - right : left.localeCompare(right, "nl", { numeric: true, sensitivity: "base" });
       return compared * state.assetSortDirection || String(a.name || "").localeCompare(String(b.name || ""), "nl", { numeric: true });
     });
+    // M3 (Kevin 16-12): stukken van een set (Man_IJzer_Borst, Vrouw_IJzer_Borst...) als 1 gestapelde kaart; klik = set-paneel, dubbelklik = de map in.
+    const sets = editorAssetSets();
+    const openSet = state.assetSet ? sets.find(function (set) { return set.key === state.assetSet; }) || null : null;
+    if (state.assetSet && !openSet) state.assetSet = null;
+    let setCards = [];
+    if (openSet) list = list.filter(function (asset) { return openSet.assetIds.includes(asset.id); });
+    else if (!state.assetSearch && sets.length) {
+      const shown = new Set(list.map(function (asset) { return asset.id; }));
+      setCards = sets.filter(function (set) { return set.assetIds.some(function (id) { return shown.has(id); }); });
+      const grouped = new Set(setCards.flatMap(function (set) { return set.assetIds; }));
+      list = list.filter(function (asset) { return !grouped.has(asset.id); });
+    }
+    renderAssetSetBar(openSet);
     const isList = state.assetView === "list";
     el.assetGrid.classList.toggle("listView", isList);
     const viewButton = document.querySelector("#assetViewToggle");
     viewButton.textContent = isList ? "Miniaturen" : "Lijst";
     viewButton.setAttribute("aria-pressed", String(isList));
     document.querySelector("#assetSummary").textContent = list.length + " / " + state.assets.length + " assets · " + assetFileSize(list.reduce(function (sum, asset) { return sum + (Number(asset.sizeBytes) || 0); }, 0)) + " totaal";
-    el.assetGrid.classList.toggle("empty", !list.length);
-    if (!list.length) {
+    el.assetGrid.classList.toggle("empty", !list.length && !setCards.length);
+    if (!list.length && !setCards.length) {
       const empty = document.createElement("div");
       empty.className = "assetEmptyState";
       const title = document.createElement("div");
@@ -31119,7 +31147,13 @@ function renderAssets() {
       return;
     }
     const fragment = document.createDocumentFragment();
-    if (isList) fragment.appendChild(buildAssetTable(list, usageById));
+    if (isList && setCards.length) {
+      const row = document.createElement("div");
+      row.className = "assetSetRow";
+      for (const set of setCards) row.appendChild(buildAssetSetCard(set));
+      fragment.appendChild(row);
+    } else for (const set of setCards) fragment.appendChild(buildAssetSetCard(set));
+    if (isList) { if (list.length) fragment.appendChild(buildAssetTable(list, usageById)); }
     else for (const asset of list) fragment.appendChild(buildAssetCard(asset));
     el.assetGrid.appendChild(fragment);
   } finally {
@@ -31290,6 +31324,362 @@ function buildAssetCard(asset) {
   card.appendChild(menu);
   if (dragHandle) card.appendChild(dragHandle);
   return card;
+}
+
+// ---------- M3 (Kevin 16-12): sets in Assets ----------
+// Een set = alle assets met dezelfde setnaam: Man_IJzer_Borst, Vrouw_IJzer_Borst, IJzer_Borst (grond). Welke namen bij een
+// lichaam horen zeggen de kaarten Instellingen > 🧍 Lichamen (Naam of Naamdeel). Puur op naam: niets apart instellen.
+const SET_SLOT_ICONS = { head: "🪖", chest: "🥋", hands: "🧤", legs: "👖", feet: "🥾", outfit: "🎭" };
+function editorBodies() {
+  return (docBench.workspace ? docBench.docs("body_type") : []).map(function (doc) { return doc.body || {}; })
+    .filter(function (body) { return body.modelAssetId; })
+    .sort(function (a, b) { return String(a.displayName || "").localeCompare(String(b.displayName || "")); });
+}
+function editorAssetSets() {
+  const bodies = editorBodies();
+  return bodies.length ? assetSets(state.assets, bodies) : [];
+}
+function editorItemDocs() {
+  return docBench.workspace ? docBench.docs("item_definition") : [];
+}
+let assetSetRenderTimer = 0;
+let lastAssetSetKey = "";
+let assetSetClickTimer = 0;
+function renderAssetsSoon() {
+  if (assetSetRenderTimer) return;
+  assetSetRenderTimer = window.setTimeout(function () { assetSetRenderTimer = 0; renderAssets(); }, 150);
+}
+// Plaatje getekend door de 3D-view (zelfde tekening als het portret in de game). null = nog bezig; dan komt het straks.
+function assetSetImage(bodyModel, pieces, options) {
+  if (!runtime || typeof runtime.gearSetImage !== "function" || !bodyModel || !pieces.length) return null;
+  const ids = [bodyModel].concat(pieces.map(function (piece) { return piece.assetId; }));
+  if (typeof runtime.registerRuntimeAssets === "function") runtime.registerRuntimeAssets(state.assets.filter(function (asset) { return ids.includes(asset.id); }));
+  const sig = ids.map(function (id) { return id + ":" + String(assetById(id)?.sha256 || "").slice(0, 8); }).join(",")
+    + "|" + pieces.map(function (piece) { return (piece.hides || []).join("+") + (piece.tint ? piece.tint.on + piece.tint.color + (piece.tint.pct || "") : ""); }).join(",");
+  return runtime.gearSetImage(bodyModel, pieces, sig, options && options.bare === false ? renderSetPanelSoon : renderAssetsSoon, options || {});
+}
+function assetSetItemCount(set) {
+  return editorItemDocs().filter(function (doc) { return [doc.body?.bodyModelAssetId, doc.body?.worldModelAssetId].some(function (id) { return id && set.assetIds.includes(id); }); }).length;
+}
+function buildAssetSetCard(set) {
+  const card = document.createElement("div");
+  card.className = "assetCard assetSetCard";
+  card.dataset.assetSet = set.key;
+  card.setAttribute("role", "button");
+  card.title = "Set " + set.name + " · " + set.assetIds.length + " assets · klik = set aanpassen, dubbelklik = map openen";
+  const thumb = document.createElement("div");
+  thumb.className = "assetThumb assetSetThumb";
+  const image = set.cover ? assetSetImage(set.cover.bodyModel, set.cover.assetIds.map(function (assetId) { return { assetId }; }), { bare: true }) : null;
+  if (image) {
+    const img = document.createElement("img");
+    img.src = image;
+    img.alt = set.name;
+    img.draggable = false;
+    thumb.appendChild(img);
+  } else {
+    // Zolang het plaatje getekend wordt: de losse stukken klein naast elkaar.
+    thumb.classList.add("assetSetCollage");
+    for (const assetId of (set.cover?.assetIds || set.assetIds).slice(0, 4)) {
+      const asset = assetById(assetId);
+      if (!asset?.thumbnailPath) continue;
+      const img = document.createElement("img");
+      img.src = assetThumbSrc(asset);
+      img.alt = "";
+      img.draggable = false;
+      thumb.appendChild(img);
+    }
+  }
+  const badge = document.createElement("span");
+  badge.className = "assetAnimCount";
+  badge.textContent = "🗂️ " + set.assetIds.length;
+  thumb.appendChild(badge);
+  const meta = document.createElement("div");
+  meta.className = "assetMeta";
+  const name = document.createElement("div");
+  name.className = "assetName";
+  name.textContent = "🗂️ " + set.name;
+  const sub = document.createElement("div");
+  sub.className = "assetSub";
+  const items = assetSetItemCount(set);
+  sub.textContent = set.pieces.length + " stukken" + (items ? " · " + items + " items" : "");
+  meta.append(name, sub);
+  card.append(thumb, meta);
+  // Kevin 16-12: 1 klik = het set-paneel in de Werkbank (alles van de set aanpassen), dubbelklik = de map in.
+  // Even wachten met de enkele klik: bij een dubbelklik gaat alleen de map open.
+  card.addEventListener("click", function () {
+    window.clearTimeout(assetSetClickTimer);
+    assetSetClickTimer = window.setTimeout(function () { openSetPanel(set.key); }, 260);
+  });
+  card.addEventListener("dblclick", function () {
+    window.clearTimeout(assetSetClickTimer);
+    state.assetSet = set.key;
+    renderAssets();
+  });
+  return card;
+}
+// De balk boven de open set-map in Assets: terug en naar het set-paneel.
+function renderAssetSetBar(set) {
+  let bar = document.querySelector("#assetSetBar");
+  if (!set) { if (bar) bar.remove(); return; }
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "assetSetBar";
+    bar.className = "assetSetBar";
+    el.assetGrid.parentNode.insertBefore(bar, el.assetGrid);
+  }
+  bar.innerHTML = "";
+  const back = document.createElement("button");
+  back.type = "button";
+  back.className = "assetSetBack";
+  back.textContent = "◀ Alle assets";
+  back.addEventListener("click", function () { state.assetSet = null; renderAssets(); });
+  const title = document.createElement("strong");
+  title.textContent = "🗂️ " + set.name + " · " + set.assetIds.length + " assets";
+  const panel = document.createElement("button");
+  panel.type = "button";
+  panel.className = "assetSetGo";
+  panel.textContent = "⚙️ Set aanpassen";
+  panel.title = "Open het set-paneel in de Werkbank (items maken, bescherming, kleur, passen)";
+  panel.addEventListener("click", function () { openSetPanel(set.key); });
+  bar.append(back, title, panel);
+  // De items van de set (klik = openen in de Werkbank).
+  for (const doc of editorItemDocs().filter(function (entry) { return [entry.body?.bodyModelAssetId, entry.body?.worldModelAssetId].some(function (id) { return id && set.assetIds.includes(id); }); })) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "assetSetBack";
+    chip.textContent = "🎒 " + (doc.body?.displayName || doc.docKey);
+    chip.title = "Open dit item in de Werkbank";
+    chip.addEventListener("click", function () { openDocFromBalance(doc.docKey); });
+    bar.appendChild(chip);
+  }
+}
+
+// ---------- M3: het set-paneel in de Werkbank (1 klik op een set in Assets of Items) ----------
+// Altijd opnieuw aan te passen: de waarden komen steeds uit de items zelf (per versie: IJzeren, Stalen...).
+function openSetPanel(key) {
+  clearDocFocus();
+  state.workbenchSet = key;
+  state.setPanel = null;
+  if (state.editorMode !== "workbench") setEditorMode("workbench");
+  renderWorkbench();
+}
+function renderSetPanel() {
+  const set = editorAssetSets().find(function (entry) { return entry.key === state.workbenchSet; }) || null;
+  if (!set) { state.workbenchSet = null; return false; }
+  const root = el.workbenchSelectionPanel;
+  root.innerHTML = "";
+  const host = document.createElement("div");
+  host.className = "wbdPanel wbdForm setPanel";
+  root.appendChild(host);
+  const bodies = editorBodies();
+  const items = editorItemDocs();
+  const versions = setVersions(set, items);
+  // Gekozen versie (of "new" = nieuwe kleurversie); de invulvelden beginnen bij de huidige waarden van die versie.
+  let panel = state.setPanel && state.setPanel.key === set.key ? state.setPanel : null;
+  if (!panel || (panel.version !== "new" && !versions.some(function (version) { return version.key === panel.version; }))) {
+    const first = versions[0] || null;
+    panel = state.setPanel = { key: set.key, version: first ? first.key : "new", turn: panel ? panel.turn : 0,
+      values: first ? Object.assign({}, first.values) : { label: set.name, armor: 0, level: 1, rarity: "common", value: 0, tintOn: "none", tint: "#c8d2dc" } };
+  }
+  const version = versions.find(function (entry) { return entry.key === panel.version; }) || null;
+  const values = panel.values;
+  const tint = values.tintOn === "metal" || values.tintOn === "all" ? tintOfItem({ bodyTintOn: values.tintOn, bodyTint: values.tint }) : null;
+  const add = function (node) { host.appendChild(node); return node; };
+  const make = function (tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const head = add(make("div", "wbdHead"));
+  head.append(make("span", "wbdHeadIcon", "🗂️"));
+  const headText = make("div", "wbdHeadText");
+  headText.append(make("div", "wbdHeadKind", "Set"), make("div", "wbdHeadName", set.name + " · " + set.pieces.length + " stukken"));
+  head.appendChild(headText);
+  const close = make("button", "wbdGhost", "✕");
+  close.type = "button";
+  close.title = "Sluiten";
+  close.addEventListener("click", function () { state.workbenchSet = null; renderWorkbench(); });
+  head.appendChild(close);
+  // Per stuk: welke lichamen het hebben, het grondmodel en de items.
+  const pieces = add(make("div", "setPanelPieces"));
+  for (const piece of set.pieces) {
+    const row = make("div", "setPanelPiece");
+    row.append(make("span", "setPanelPieceName", (SET_SLOT_ICONS[piece.slot] || "•") + " " + piece.word),
+      make("span", "wbdMuted", bodies.map(function (body) { return (piece.byBody[body.modelAssetId] ? "✓ " : "— ") + (body.displayName || ""); }).join("  ") + (piece.ground ? "  · grond ✓" : "")));
+    pieces.appendChild(row);
+  }
+  // Versies: klik = die versie aanpassen; ➕ = nieuwe kleurversie met dezelfde modellen.
+  const chips = add(make("div", "wbdChoices"));
+  for (const entry of versions) {
+    const chip = make("button", "wbdChoice" + (entry.key === panel.version ? " active" : ""), (entry.tintOn === "none" ? "⬜ " : "🎨 ") + (entry.label || set.name) + " (" + entry.items.length + ")");
+    chip.type = "button";
+    chip.addEventListener("click", function () { state.setPanel = { key: set.key, version: entry.key, turn: panel.turn, values: Object.assign({}, entry.values) }; renderWorkbench(); });
+    chips.appendChild(chip);
+  }
+  const fresh = make("button", "wbdChoice" + (panel.version === "new" ? " active" : ""), versions.length ? "➕ Nieuwe kleurversie" : "➕ Items maken");
+  fresh.type = "button";
+  fresh.addEventListener("click", function () {
+    state.setPanel = { key: set.key, version: "new", turn: panel.turn, values: versions.length
+      ? { label: "", armor: version ? version.values.armor : 0, level: version ? version.values.level : 1, rarity: version ? version.values.rarity : "common", value: version ? version.values.value : 0, tintOn: "metal", tint: "#9aa6b2" }
+      : { label: set.name, armor: 0, level: 1, rarity: "common", value: 0, tintOn: "none", tint: "#c8d2dc" } };
+    renderWorkbench();
+  });
+  chips.appendChild(fresh);
+  // De velden voor alle items van deze versie.
+  const field = function (label, input, help) {
+    const row = make("label", "setPanelField");
+    row.append(make("span", "setPanelLabel", label), input);
+    if (help) row.title = help;
+    return add(row);
+  };
+  const number = function (key, min, max) {
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = String(min);
+    input.max = String(max);
+    input.value = String(values[key] || 0);
+    input.addEventListener("input", function () { values[key] = Math.max(min, Math.min(max, Math.round(Number(input.value) || 0))); });
+    return input;
+  };
+  const labelInput = document.createElement("input");
+  labelInput.type = "text";
+  labelInput.maxLength = 40;
+  labelInput.value = values.label || "";
+  labelInput.placeholder = "bijv. IJzeren of Stalen";
+  labelInput.addEventListener("input", function () { values.label = labelInput.value; });
+  field("🏷️ Naam", labelInput, "De items heten naam + stuk, bijv. IJzeren borst.");
+  field("🛡️ Bescherming hele set", number("armor", 0, 100000), "Eén getal voor de hele set; borst 35 %, benen 25 %, helm 15 %, voeten 13 %, handen 12 %.");
+  field("🎚️ Vanaf level", number("level", 1, 500), "Vanaf welk level je de stukken kunt aandoen.");
+  const rarity = document.createElement("select");
+  const rarityNames = { common: "⚪ Gewoon", uncommon: "🟢 Ongewoon", rare: "🔵 Zeldzaam", epic: "🟣 Episch", legendary: "🟠 Legendarisch" };
+  for (const key of SET_RARITIES.concat(SET_RARITIES.includes(values.rarity) ? [] : [values.rarity])) {
+    const option = document.createElement("option");
+    option.value = key;
+    option.textContent = rarityNames[key] || key;
+    rarity.appendChild(option);
+  }
+  rarity.value = values.rarity || "common";
+  rarity.addEventListener("change", function () { values.rarity = rarity.value; });
+  field("💎 Zeldzaamheid", rarity);
+  field("🪙 Verkoopwaarde per stuk", number("value", 0, 100000000));
+  const tintOn = document.createElement("select");
+  for (const [key, text] of [["none", "⬜ Kleur uit Blender"], ["metal", "🪙 Alleen metaal"], ["all", "🎨 Het hele stuk"]]) {
+    const option = document.createElement("option");
+    option.value = key;
+    option.textContent = text;
+    tintOn.appendChild(option);
+  }
+  tintOn.value = values.tintOn || "none";
+  tintOn.addEventListener("change", function () { values.tintOn = tintOn.value; renderWorkbench(); });
+  const color = document.createElement("input");
+  color.type = "color";
+  color.value = values.tint || "#c8d2dc";
+  color.hidden = values.tintOn === "none";
+  color.addEventListener("change", function () { values.tint = color.value; renderWorkbench(); });
+  const colorWrap = make("span", "setPanelInline");
+  colorWrap.append(tintOn, color);
+  field("🎨 Kleur", colorWrap, "Zelfde modellen, andere kleur (ijzer, staal, goud). Een andere kleur = een eigen versie.");
+  // Knoppen: opslaan op alle items van deze versie, ontbrekende stukken maken.
+  const missing = set.pieces.filter(function (piece) { return !(version && version.items.some(function (entry) { return entry.piece === piece; })); });
+  const actions = add(make("div", "wbdActions"));
+  if (version) {
+    const save = make("button", "wbdPrimary", "💾 Opslaan op alle " + version.items.length + " items");
+    save.type = "button";
+    save.addEventListener("click", function () { void saveSetVersion(set, version, values); });
+    actions.appendChild(save);
+  }
+  if (missing.length) {
+    const create = make("button", version ? "wbdGhost" : "wbdPrimary", (version ? "🎒 Maak ontbrekende items (" : tint ? "🎨 Maak deze kleurversie (" : "🎒 Maak items van deze set (") + missing.length + ")");
+    create.type = "button";
+    create.addEventListener("click", function () { void makeSetItems(set, missing, values); });
+    actions.appendChild(create);
+  }
+  add(make("div", "wbdNote", "Elk stuk is 1 item met het vak uit de naam en Verbergt ingevuld; de vrouwversie vindt de game zelf. Opslaan schrijft deze waarden over alle items van deze versie heen. Dubbelklik op de set = de map met alles erin."));
+  // Items van deze versie (klik = openen).
+  if (version) {
+    const list = add(make("div", "wbdChoices"));
+    for (const entry of version.items) {
+      const chip = make("button", "wbdGhost", "🎒 " + (entry.doc.body?.displayName || entry.doc.docKey));
+      chip.type = "button";
+      chip.addEventListener("click", function () { state.workbenchSet = null; focusDoc(entry.doc.docKey); });
+      list.appendChild(chip);
+    }
+  }
+  // 🧍 Passen: de hele set aan op elk lichaam, met de gekozen kleur, van alle kanten (◀ ▶).
+  const fit = add(make("div", "setPanelFit"));
+  const turn = function (step) { panel.turn = ((panel.turn || 0) + step + 360) % 360; renderWorkbench(); };
+  const left = make("button", "wbdGhost", "◀");
+  left.type = "button";
+  left.addEventListener("click", function () { turn(-45); });
+  fit.appendChild(left);
+  for (const body of bodies) {
+    const worn = set.pieces.filter(function (piece) { return piece.byBody[body.modelAssetId]; })
+      .map(function (piece) { return Object.assign({ assetId: piece.byBody[body.modelAssetId], hides: SET_SLOT_HIDES[piece.slot] || [] }, tint ? { tint } : {}); });
+    const box = make("figure", "setPanelFitBody");
+    const url = worn.length ? assetSetImage(body.modelAssetId, worn, { bare: false, turn: panel.turn || 0 }) : null;
+    if (url) {
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = body.displayName || "";
+      box.appendChild(img);
+    } else box.appendChild(make("div", "setPanelFitWait", worn.length ? "Laden…" : "Geen stukken"));
+    box.appendChild(make("figcaption", "", "🧍 " + (body.displayName || "") + " · " + worn.length + "/" + set.pieces.length));
+    fit.appendChild(box);
+  }
+  const right = make("button", "wbdGhost", "▶");
+  right.type = "button";
+  right.addEventListener("click", function () { turn(45); });
+  fit.appendChild(right);
+  return true;
+}
+let setPanelRenderTimer = 0;
+function renderSetPanelSoon() {
+  if (setPanelRenderTimer || !state.workbenchSet) return;
+  setPanelRenderTimer = window.setTimeout(function () {
+    setPanelRenderTimer = 0;
+    if (!state.workbenchSet || state.editorMode !== "workbench" || docFocusActive()) return;
+    // Niet tekenen terwijl je in een veld typt; even later nog eens.
+    if (el.workbenchSelectionPanel.contains(document.activeElement) && document.activeElement.matches("input, select")) { renderSetPanelSoon(); return; }
+    renderSetPanel();
+  }, 300);
+}
+async function saveSetVersion(set, version, values) {
+  let saved = 0;
+  for (const entry of version.items) {
+    const body = setVersionItemBody(set, version, entry, values);
+    if (JSON.stringify(body) === JSON.stringify(entry.doc.body || {})) continue;
+    try {
+      await docBench.saveDoc("item_definition", entry.doc, body, "Set " + set.name + ": " + (body.displayName || entry.doc.docKey));
+      saved += 1;
+    } catch {
+      break; // saveDoc meldt de fout in de statusregel.
+    }
+  }
+  setStatus(saved ? "💾 " + saved + " items van set " + set.name + " bijgewerkt." : "Niets veranderd.", saved ? "ok" : "");
+  state.setPanel = null;
+  renderWorkbench();
+}
+async function makeSetItems(set, pieces, values) {
+  if (!docBench.workspace) { setStatus("Werkbank laadt nog; probeer zo opnieuw.", "error"); return; }
+  const bodies = editorBodies();
+  const taken = docBench.docs("item_definition", true).map(function (doc) { return doc.body?.itemId; }).filter(Boolean);
+  let made = 0;
+  for (const piece of pieces) {
+    const body = setItemBody(set, piece, values.label, bodies, taken, values);
+    if (!body) continue;
+    taken.push(body.itemId);
+    try {
+      await docBench.saveDoc("item_definition", null, body, "Item gemaakt: " + body.displayName);
+      made += 1;
+    } catch {
+      break; // saveDoc meldt de fout in de statusregel.
+    }
+  }
+  if (made) setStatus("🎒 " + made + " items gemaakt voor set " + set.name + ". In Items staan ze in de map 🗂️ " + set.name + ".", "ok");
+  state.setPanel = null;
+  renderWorkbench();
+  renderAssets();
 }
 
 function editorCameraCenterModelPosition() {
