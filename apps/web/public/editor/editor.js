@@ -1,4 +1,4 @@
-import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261216-m3b";
+import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261216-m3c";
 import { edgeBetweenPoints, editClosedEdges } from "./walkable-edge-tools.js?v=20261031-randen1";
 import { createTerrainEditor } from "./terrain-editor.js?v=20261209-grond1";
 import { createEditorSearch, TERRAIN_TOOL_FOR_KIND } from "./editor-search.js?v=20261130-u3h4";
@@ -31573,7 +31573,9 @@ function renderSetPanel() {
         problemLines.push("⚠️ " + (body.displayName || "") + ": " + name + " " + (problem.reason === "laden" ? "kon niet laden."
           : problem.reason === "skelet" ? "heeft geen skelet (geen Armature/vertex groups): exporteer het stuk samen met het skelet."
           : problem.reason === "botten" ? "past niet op dit lijf: botten " + (problem.bones || []).join(", ") + " ontbreken in " + (assetById(body.modelAssetId)?.name || "het lijf") + "."
-          : "toont, maar botten " + (problem.bones || []).join(", ") + " volgen het bot erboven."));
+          : (problem.bones || []).some(function (bone) { return /^neutral_?bone$/i.test(bone); })
+            ? "toont, maar heeft punten zonder vertex group (neutral_bone); die volgen nu het bot met de meeste punten. Netter: in Blender alle punten van het stuk een vertex group geven."
+            : "toont, maar botten " + (problem.bones || []).join(", ") + " volgen het bot erboven."));
       }
     } else box.appendChild(make("div", "setPanelFitWait", count ? "Laden…" : "Geen stukken"));
     box.appendChild(make("figcaption", "", "🧍 " + (body.displayName || "") + " · " + count + "/" + set.pieces.length));

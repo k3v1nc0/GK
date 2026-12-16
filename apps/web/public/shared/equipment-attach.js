@@ -289,7 +289,9 @@ export function wearOnBody(THREE, character, sourceScene, hides = [], castShadow
   });
   if (!body) return worn;
   const boneList = Array.from(bones.values());
-  const findBone = (name) => bones.get(name) || boneList.find((bone) => boneNameMatches(bone.name, name) || boneNameMatches(name, bone.name)) || null;
+  const findByName = (name) => bones.get(name) || boneList.find((bone) => boneNameMatches(bone.name, name) || boneNameMatches(name, bone.name)) || null;
+  // M3 (Kevin 16-12): Blender maakt van een dubbele naam "Head.001"; three haalt de punt weg ("Head001"). Dat is gewoon Head.
+  const findBone = (name) => findByName(name) || (/[._]?\d{3}$/.test(String(name || "")) ? findByName(String(name).replace(/[._]?\d{3}$/, "")) : null);
   sourceScene.updateMatrixWorld(true);
   sourceScene.traverse(function (source) {
     if (!source.isSkinnedMesh || !source.skeleton) return;
@@ -301,7 +303,14 @@ export function wearOnBody(THREE, character, sourceScene, hides = [], castShadow
     // stand van dat bot. Mist meer dan een kwart, dan is het een ander skelet: niets tonen.
     const missing = sourceBones.filter((bone, index) => !mapped[index]).map((bone) => bone?.name || "?");
     for (const name of missing) if (!worn.missingBones.includes(name)) worn.missingBones.push(name);
-    if (!mapped.length || missing.length * 4 > mapped.length) return;
+    if (!mapped.length || missing.filter((name) => !NEUTRAL_BONE.test(name)).length * 4 > mapped.length) return;
+    // neutral_bone (Blender-export): punten zonder vertex group. Die volgen het bot waar de meeste punten van het stuk aan
+    // hangen (bij een helm: Head).
+    const neutral = sourceBones.findIndex((bone, index) => !mapped[index] && NEUTRAL_BONE.test(bone?.name || ""));
+    if (neutral >= 0) {
+      const main = dominantJoint(source.geometry, mapped.length, (index) => index !== neutral && Boolean(mapped[index]));
+      if (main >= 0) { mapped[neutral] = mapped[main]; inverses[neutral] = source.skeleton.boneInverses[main].clone(); }
+    }
     for (let index = 0; index < mapped.length; index += 1) {
       if (mapped[index]) continue;
       for (let parent = sourceBones[index]?.parent; parent; parent = parent.parent) {
@@ -330,6 +339,25 @@ export function wearOnBody(THREE, character, sourceScene, hides = [], castShadow
   });
   if (worn.meshes.length) hideBodyParts(character, worn, hides);
   return worn;
+}
+
+// Het bot met het meeste gewicht in een SkinnedMesh-vorm (skinIndex/skinWeight), alleen botten waarvoor ok(index) geldt.
+const NEUTRAL_BONE = /^neutral_?bone$/i;
+function dominantJoint(geometry, count, ok) {
+  const index = geometry?.attributes?.skinIndex;
+  const weight = geometry?.attributes?.skinWeight;
+  if (!index || !weight) return -1;
+  const totals = new Float64Array(count);
+  const getters = ["getX", "getY", "getZ", "getW"];
+  for (let vertex = 0; vertex < index.count; vertex += 1) {
+    for (const get of getters) {
+      const joint = index[get](vertex);
+      if (joint >= 0 && joint < count && ok(joint)) totals[joint] += weight[get](vertex);
+    }
+  }
+  let best = -1;
+  for (let joint = 0; joint < count; joint += 1) if (totals[joint] > 0 && (best < 0 || totals[joint] > totals[best])) best = joint;
+  return best;
 }
 
 export function hideBodyParts(character, worn, hides) {

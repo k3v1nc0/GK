@@ -114,6 +114,14 @@ test("M3: een paar botten die het lijf mist (HeadTop_End) volgen het bot erboven
   assert.equal(worn.meshes.length, 1, "1 van 5 botten mist: de helm staat er toch");
   assert.equal(worn.meshes[0].skeleton.bones[4], man.bones[3], "HeadTop_End volgt Head");
   assert.deepEqual(worn.missingBones, ["HeadTop_End"]);
+  // Kevin 16-12: Blender "Head.001" heet in three "Head001" = Head.
+  const dubbel = wearOnBody(THREE, man.root, body(["Hips", "Spine", "Neck", "Head001"], ["Man_Leader_Hoofd"]).root, []);
+  assert.deepEqual([dubbel.meshes.length, dubbel.missingBones, dubbel.meshes[0].skeleton.bones[3] === man.bones[3]], [1, [], true]);
+  // neutral_bone (punten zonder vertex group, Blender-export) volgt het bot met de meeste punten (hier Head).
+  const neutraal = body(["Hips", "Spine", "Neck", "Head", "neutral_bone"], ["Vrouw_Leader_Hoofd"]);
+  neutraal.meshes[0].geometry.attributes.skinIndex.array.fill(3);
+  const kap = wearOnBody(THREE, man.root, neutraal.root, []);
+  assert.deepEqual([kap.meshes.length, kap.missingBones, kap.meshes[0].skeleton.bones[4] === man.bones[3]], [1, ["neutral_bone"], true]);
   const none = wearOnBody(THREE, body(["Hips", "Spine"], ["Man_Borst"]).root, body(["Hips", "Staart"], ["Man_IJzer_Borst"]).root, []);
   assert.deepEqual([none.meshes.length, none.missingBones], [0, ["Staart"]]);
 });
