@@ -1,4 +1,4 @@
-import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261216-m5";
+import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261216-m6";
 import { edgeBetweenPoints, editClosedEdges } from "./walkable-edge-tools.js?v=20261031-randen1";
 import { createTerrainEditor } from "./terrain-editor.js?v=20261209-grond1";
 import { createEditorSearch, TERRAIN_TOOL_FOR_KIND } from "./editor-search.js?v=20261130-u3h4";
@@ -12,14 +12,14 @@ import {
   normalizeTagQuery
 } from "../shared/node-contract.js?v=20261106-perf1";
 import { referenceKindFromId, referenceMatchesKinds, referencePickerSort } from "../shared/reference-utils.js?v=20261106-perf1";
-import { createDocBench, PLACED_KINDS, SET_MIME } from "./werkbank-docs.js?v=20261216-m4b";
+import { createDocBench, PLACED_KINDS, SET_MIME } from "./werkbank-docs.js?v=20261216-m6";
 import { createAssetPicker } from "./mini-asset-picker.js?v=20261106-thumbs150";
 import { csrfFetch, rememberCsrfToken, currentCsrfToken } from "./csrf-fetch.js";
 import { createDocDrop, docKeyFromRuntimeId, docSideFromRuntimeId, regionRefAt, runtimeIdForDocKey, DOC_MIME } from "./werkbank-world.js?v=20261122-doorgang1";
 import { createRoadEditor } from "./road-editor.js?v=20261123-muur14";
 import { createRouteEditor } from "./route-editor.js?v=20261116-herstel1";
 import { createBodyFitEditor } from "./body-fit-editor.js?v=20261215-m2";
-import { SET_RARITIES, SET_SLOT_HIDES, assetSets, setItemBody, setPieceOfItem, setVersionItemBody, setVersions } from "../shared/character-look.js?v=20261216-m4";
+import { SET_RARITIES, SET_SLOT_HIDES, assetSets, setItemBody, setPieceOfItem, setVersionItemBody, setVersions, wearFromFields } from "../shared/character-look.js?v=20261216-m6";
 import { tintOfItem } from "../shared/equipment-attach.js?v=20261215-m2";
 import { createLampFitEditor } from "./lamp-fit-editor.js?v=20261126-l1c";
 import { AREA_EDITOR_PREFIX, AREA_SOORTEN, AREA_SOORT_ORDER, areaBodyFromNodePatch, areaCirclePointsMm, areaNodeValues, areaSoort } from "../shared/area-soorten.js?v=20261123-muur14";
@@ -921,6 +921,8 @@ function loadStoredMobilePanel() {
 // Werkbank Fase 1: documenten (schema) voor Werkbank en Instellingen. Vroeg aangemaakt zodat elke render hem kent.
 const docBench = createDocBench({
   getAssets: function () { return state.assets || []; },
+  // Kevin 16-12: een NPC of vijand in de Bibliotheek en op zijn kaart zoals hij erbij staat (uiterlijk + kleding), niet de Man-thumbnail.
+  docImage: function (doc) { return wornDocImage(doc); },
   setStatus: function (message, kind) { setStatus(message, kind); },
   onUndoable: function (entry) {
     pushHistorySnapshot({ label: entry.label, doc: entry });
@@ -31347,10 +31349,20 @@ function buildAssetCard(asset, folderLabel) {
 // Een set = alle assets met dezelfde setnaam: Man_IJzer_Borst, Vrouw_IJzer_Borst, IJzer_Borst (grond). Welke namen bij een
 // lichaam horen zeggen de kaarten Instellingen > 🧍 Lichamen (Naam of Naamdeel). Puur op naam: niets apart instellen.
 const SET_SLOT_ICONS = { head: "🪖", chest: "🥋", hands: "🧤", legs: "👖", feet: "🥾", outfit: "🎭" };
+// Een set met alleen een outfit (Man_Bakker_Outfit + Vrouw_Bakker_Outfit) = een heel outfit: 🎭 in plaats van 🗂️.
+function setIcon(set) { return set?.outfit ? "🎭" : "🗂️"; }
 function editorBodies() {
   return (docBench.workspace ? docBench.docs("body_type") : []).map(function (doc) { return doc.body || {}; })
     .filter(function (body) { return body.modelAssetId; })
     .sort(function (a, b) { return String(a.displayName || "").localeCompare(String(b.displayName || "")); });
+}
+function wornDocImage(doc) {
+  if (!doc || (doc.kind !== "npc" && doc.kind !== "actor_archetype") || !doc.body?.modelAssetId || typeof runtime?.wearImage !== "function" || !docBench.workspace) return null;
+  const model = doc.body.modelAssetId;
+  const lists = docBench.docs("body_type").map(function (entry) { return entry.body || {}; }).find(function (body) { return body.modelAssetId === model; })
+    || docBench.docs("character_look_settings")[0]?.body || null;
+  const wear = wearFromFields(doc.body, lists);
+  return wear ? runtime.wearImage(model, wear, doc.docKey, renderWorkbenchLibrarySoon) : null;
 }
 function editorAssetSets() {
   const bodies = editorBodies();
@@ -31461,7 +31473,7 @@ function buildAssetSetCard(set) {
   card.className = "assetCard assetSetCard";
   card.dataset.assetSet = set.key;
   card.setAttribute("role", "button");
-  card.title = "Set " + set.name + " · " + set.assetIds.length + " assets · klik = set aanpassen, dubbelklik = map openen, slepen = op 👕 Draagt van een NPC";
+  card.title = (set.outfit ? "Outfit " : "Set ") + set.name + " · " + set.assetIds.length + " assets · klik = " + (set.outfit ? "outfit" : "set") + " aanpassen, dubbelklik = map openen, slepen = op 👕 Draagt van een NPC";
   // M4 (Kevin 16-12): de set op 👕 Draagt van een NPC slepen = de items van de eerste versie (bijv. IJzeren).
   const versions = setVersions(set, editorItemDocs());
   if (versions.length) {
@@ -31497,16 +31509,16 @@ function buildAssetSetCard(set) {
   const badge = document.createElement("span");
   badge.className = "assetAnimCount";
   const items = setItemDocsOf(set).length;
-  badge.textContent = "🗂️ " + (set.assetIds.length + items);
+  badge.textContent = setIcon(set) + " " + (set.assetIds.length + items);
   thumb.appendChild(badge);
   const meta = document.createElement("div");
   meta.className = "assetMeta";
   const name = document.createElement("div");
   name.className = "assetName";
-  name.textContent = "🗂️ " + set.name;
+  name.textContent = setIcon(set) + " " + set.name;
   const sub = document.createElement("div");
   sub.className = "assetSub";
-  sub.textContent = set.pieces.length + " stukken" + (items ? " · " + items + " items" : "");
+  sub.textContent = (set.outfit ? "outfit" : set.pieces.length + " stukken") + (items ? " · " + items + " items" : "");
   meta.append(name, sub);
   card.append(thumb, meta);
   // Kevin 16-12: 1 klik = het set-paneel in de Werkbank (alles van de set aanpassen), dubbelklik = de map in.
@@ -31539,11 +31551,11 @@ function renderAssetSetBar(set) {
   back.textContent = "◀ Alle assets";
   back.addEventListener("click", function () { state.assetSet = null; renderAssets(); });
   const title = document.createElement("strong");
-  title.textContent = "🗂️ " + set.name + " · " + set.assetIds.length + " assets";
+  title.textContent = setIcon(set) + " " + set.name + " · " + set.assetIds.length + " assets";
   const panel = document.createElement("button");
   panel.type = "button";
   panel.className = "assetSetGo";
-  panel.textContent = "⚙️ Set aanpassen";
+  panel.textContent = set.outfit ? "⚙️ Outfit aanpassen" : "⚙️ Set aanpassen";
   panel.title = "Open het set-paneel in de Werkbank (items maken, bescherming, kleur, passen)";
   panel.addEventListener("click", function () { openSetPanel(set.key); });
   bar.append(back, title, panel);
@@ -31587,9 +31599,9 @@ function renderSetPanel() {
     return node;
   };
   const head = add(make("div", "wbdHead"));
-  head.append(make("span", "wbdHeadIcon", "🗂️"));
+  head.append(make("span", "wbdHeadIcon", setIcon(set)));
   const headText = make("div", "wbdHeadText");
-  headText.append(make("div", "wbdHeadKind", "Set"), make("div", "wbdHeadName", set.name + " · " + set.pieces.length + " stukken"));
+  headText.append(make("div", "wbdHeadKind", set.outfit ? "Outfit" : "Set"), make("div", "wbdHeadName", set.name + (set.outfit ? "" : " · " + set.pieces.length + " stukken")));
   head.appendChild(headText);
   const close = make("button", "wbdGhost", "✕");
   close.type = "button";
@@ -31680,7 +31692,8 @@ function renderSetPanel() {
   labelInput.placeholder = "bijv. IJzeren of Stalen";
   labelInput.addEventListener("input", function () { values.label = labelInput.value; });
   field("🏷️ Naam", labelInput, "De items heten naam + stuk, bijv. IJzeren borst.");
-  field("🛡️ Bescherming hele set", number("armor", 0, 100000), "Eén getal voor de hele set; borst 35 %, benen 25 %, helm 15 %, voeten 13 %, handen 12 %.");
+  // Een outfit is alleen uiterlijk (het harnas eronder telt): geen bescherming.
+  if (!set.outfit) field("🛡️ Bescherming hele set", number("armor", 0, 100000), "Eén getal voor de hele set; borst 35 %, benen 25 %, helm 15 %, voeten 13 %, handen 12 %.");
   field("🎚️ Vanaf level", number("level", 1, 500), "Vanaf welk level je de stukken kunt aandoen.");
   const rarity = document.createElement("select");
   const rarityNames = { common: "⚪ Gewoon", uncommon: "🟢 Ongewoon", rare: "🔵 Zeldzaam", epic: "🟣 Episch", legendary: "🟠 Legendarisch" };
@@ -31723,12 +31736,14 @@ function renderSetPanel() {
     actions.appendChild(save);
   }
   if (missing.length) {
-    const create = make("button", version ? "wbdGhost" : "wbdPrimary", (version ? "🎒 Maak ontbrekende items (" : tint ? "🎨 Maak deze kleurversie (" : "🎒 Maak items van deze set (") + missing.length + ")");
+    const create = make("button", version ? "wbdGhost" : "wbdPrimary", set.outfit && !version && !tint ? "🎭 Maak item van dit outfit" : (version ? "🎒 Maak ontbrekende items (" : tint ? "🎨 Maak deze kleurversie (" : "🎒 Maak items van deze set (") + missing.length + ")");
     create.type = "button";
     create.addEventListener("click", function () { void makeSetItems(set, missing, values); });
     actions.appendChild(create);
   }
-  add(make("div", "wbdNote", "Elk stuk is 1 item met het vak uit de naam en Verbergt ingevuld; de vrouwversie vindt de game zelf. Opslaan schrijft deze waarden over alle items van deze versie heen. Dubbelklik op de set = de map met alles erin."));
+  add(make("div", "wbdNote", set.outfit
+    ? "Het hele outfit is 1 item in vak 🎭 Outfit (Verbergt borst, handen, benen en voeten); de vrouwversie vindt de game zelf. In Items staat het in de map 🎭 Outfits."
+    : "Elk stuk is 1 item met het vak uit de naam en Verbergt ingevuld (helm: haar); de vrouwversie vindt de game zelf. Opslaan schrijft deze waarden over alle items van deze versie heen. Dubbelklik op de set = de map met alles erin."));
   // Items van deze versie (klik = openen).
   if (version) {
     const list = add(make("div", "wbdChoices"));
@@ -31784,7 +31799,8 @@ async function makeSetItems(set, pieces, values) {
       break; // saveDoc meldt de fout in de statusregel.
     }
   }
-  if (made) setStatus("🎒 " + made + " items gemaakt voor set " + set.name + ". In Items staan ze in de map 🗂️ " + set.name + ".", "ok");
+  if (made) setStatus(set.outfit ? "🎭 Outfit " + set.name + " is een item. In Items staat het in de map 🎭 Outfits."
+    : "🎒 " + made + " items gemaakt voor set " + set.name + ". In Items staan ze in de map 🗂️ " + set.name + ".", "ok");
   state.setPanel = null;
   renderWorkbench();
   renderAssets();

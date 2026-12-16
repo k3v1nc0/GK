@@ -40,7 +40,7 @@ import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=2026
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
 import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, gearFromItems, HEADWEAR_OFF, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261216-m3c";
-import { LOOK_PARTS, isLookOnlyRow, lookGear, lookOptions, pickPerSlot, randomLook, seededRandom, withLookGear } from "./character-look.js?v=20261216-m5";
+import { LOOK_PARTS, isLookOnlyRow, lookGear, lookOptions, pickPerSlot, randomLook, seededRandom, withLookGear } from "./character-look.js?v=20261216-m6";
 import { mergeCharacter, releaseMergedMesh, unmergeCharacter } from "./character-merge.js?v=20261202-atlas";
 export {
   effectiveGroundBounds,
@@ -11398,6 +11398,21 @@ function resolveChunkDebugCenter(policy) {
     const entries = (Array.isArray(pieces) ? pieces : []).map((piece) => (typeof piece === "string" ? { assetId: piece } : piece))
       .filter((piece) => piece?.assetId).map((piece) => Object.assign({ assetId: piece.assetId, pointKey: WEAR_POINT, wear: true, hides: Array.isArray(piece.hides) ? piece.hides.slice() : [] }, piece.tint ? { tint: piece.tint } : {}));
     if (!lookPortraitQueue.has(key)) lookPortraitQueue.set(key, { assetId: String(bodyAssetId), entries, tries: 0, turn, bare, done });
+    if (!lookPortraitTimer) lookPortraitTimer = window.setTimeout(drawNextLookPortrait, 250);
+    return null;
+  }
+  // Kevin 16-12: het plaatje van een NPC of vijand in de editor (Bibliotheek, kaart) met zijn uiterlijk en kleding.
+  // wear = { itemIds, look, ... } van de kaart; seed = vast "willekeurig" (🎲). Zelfde rij als de portretten;
+  // done(url) zodra het klaar is. null = nog niet getekend of niets aan (dan de thumbnail van het model).
+  function wearImage(modelAssetId, wear, seed, done) {
+    if (!renderer || !modelAssetId || !wear) return null;
+    const model = wearBodyFor(wear, modelAssetId, seed);
+    const rows = wearRowsFor(wear, model, seed);
+    if (!model || !rows) return null;
+    const key = "wear|" + String(model) + "|" + rows.sig;
+    const known = lookPortraits.get(key);
+    if (known) return known;
+    if (!lookPortraitQueue.has(key)) lookPortraitQueue.set(key, { assetId: String(model), entries: rows.entries, tries: 0, turn: 0, done });
     if (!lookPortraitTimer) lookPortraitTimer = window.setTimeout(drawNextLookPortrait, 250);
     return null;
   }
@@ -24743,6 +24758,7 @@ function resolveChunkDebugCenter(policy) {
     setFullPlayers: setFullPlayers,
     lookPortrait: lookPortrait,
     wearPortrait: wearPortrait,
+    wearImage: wearImage,
     gearSetImage: gearSetImage,
     setRealLampCount: setRealLampCount,
     getPlayerState: getPlayerState,

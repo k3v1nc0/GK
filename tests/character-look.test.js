@@ -204,7 +204,7 @@ test("M3 sets: Man_/Vrouw_IJzer_* worden 1 set; items maken, verdelen en de hele
   const borst = made[1];
   assert.deepEqual([borst.itemId, borst.displayName, borst.equipSlot, borst.bodyModelAssetId, borst.worldModelAssetId, borst.bodyHides, borst.armorBonus, borst.requiredLevel, borst.rarity, borst.vendorValue],
     ["item.ijzeren_borst", "IJzeren borst", "equipment_slot.chest", "a.man_ijzer_borst", "a.ijzer_borst", ["borst"], 35, 5, "rare", 12]);
-  assert.equal(made[0].bodyHides, undefined, "een helm verbergt geen lijfstuk (het haar gaat vanzelf weg)");
+  assert.deepEqual(made[0].bodyHides, ["haar"], "Kevin 16-12: een helm verbergt standaard het haar");
   assert.equal(made[0].worldModelAssetId, "a.man_ijzer_hoofd", "zonder grondmodel: het stuk van de Man");
   const docs = made.map((body) => ({ docKey: "item_definition:" + body.itemId, body }));
   assert.equal(setOfItem(borst, sets), set);
@@ -297,4 +297,20 @@ test("M5 vijand: uiterlijk en Draagt zoals een NPC, 🎲 elke keer anders (vast 
   assert.deepEqual(pick("spawn.bandiet:1"), pick("spawn.bandiet:1"));
   const chests = new Set(Array.from({ length: 20 }, (_, i) => pick("spawn.bandiet:" + i).find((id) => id !== "item.muts")));
   assert.equal(chests.size, 2, "over 20 keer verschijnen komen beide borststukken voor");
+});
+
+test("M5 herstel 1: hele outfits (Man + Vrouw) zijn 1 set van 1 stuk en worden 1 item in vak Outfit", () => {
+  const bodies = [{ displayName: "Man", modelAssetId: "asset.man" }, { displayName: "Vrouw", modelAssetId: "asset.vrouw" }];
+  const names = ["Man_Bakker_Outfit", "Vrouw_Bakker_Outfit", "Man_Bakker_Item_Outfit", "Man_Outfit_Visser", "Vrouw_Outfit_Visser", "Man_Smid_Gewaad", "Vrouw_Smid_Gewaad",
+    "Man_IJzer_Borst", "Vrouw_IJzer_Borst", "Man_Hoofd_02"];
+  const assets = names.map((name) => ({ id: "a." + name.toLowerCase(), name, assetType: "model" }));
+  const sets = assetSets(assets, bodies);
+  assert.deepEqual(sets.map((set) => [set.name, set.outfit]), [["Bakker", true], ["IJzer", false], ["Smid", true], ["Visser", true]]);
+  const bakker = sets[0];
+  assert.deepEqual(bakker.pieces.map((piece) => [piece.word, piece.slot, piece.byBody, piece.ground]),
+    [["Outfit", "outfit", { "asset.man": "a.man_bakker_outfit", "asset.vrouw": "a.vrouw_bakker_outfit" }, "a.man_bakker_item_outfit"]]);
+  assert.deepEqual(sets[3].pieces[0].byBody, { "asset.man": "a.man_outfit_visser", "asset.vrouw": "a.vrouw_outfit_visser" }, "outfit-woord vooraan mag ook");
+  const item = setItemBody(bakker, bakker.pieces[0], "Bakker", bodies, [], { label: "Bakker", armor: 100 });
+  assert.deepEqual([item.itemId, item.displayName, item.equipSlot, item.bodyModelAssetId, item.worldModelAssetId, item.bodyHides, item.armorBonus],
+    ["item.bakker_outfit", "Bakker outfit", "equipment_slot.outfit", "a.man_bakker_outfit", "a.man_bakker_item_outfit", ["borst", "handen", "benen", "voeten"], undefined]);
 });

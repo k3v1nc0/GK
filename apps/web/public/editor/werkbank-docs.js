@@ -11,7 +11,7 @@ import { areaCenterMm, areaCirclePointsMm, areaRectPointsMm, areaSoort, convertA
 import { QUEST_START_MODES, hasOwnSteps, objectiveText, questGraphIssues, questStartIssues, questStartMode, requirementText, stepsFromSimple } from "../shared/quest-graph.js?v=20261110-fase5";
 import { openQuestBuilder } from "./quest-builder.js?v=20261110-fase5";
 import { ATTACH_POINTS, WEAR_POINT, attachPointDef, attachPointForItem, normalizeBodyHides, tintOfItem } from "../shared/equipment-attach.js?v=20261215-m2";
-import { assetNameIndex, assetSets, bodyModelsFor, bodyNamePart, setOfItem, setVersions, splitBodyName } from "../shared/character-look.js?v=20261216-m4";
+import { assetNameIndex, assetSets, bodyModelsFor, bodyNamePart, setOfItem, setVersions, splitBodyName } from "../shared/character-look.js?v=20261216-m6";
 import { tintImage, tintedIconUrl } from "../shared/tint-icon.js?v=20261202-kleur";
 
 const DOC_MIME = "application/x-gk-doc";
@@ -87,6 +87,8 @@ function helpText(field) {
 
 export function createDocBench(options = {}) {
   const getAssets = options.getAssets || (() => []);
+  // Kevin 16-12: een eigen plaatje voor een kaart (NPC of vijand met zijn uiterlijk en kleding); null = de thumbnail van het model.
+  const docImage = typeof options.docImage === "function" ? options.docImage : () => null;
   const onUndoable = options.onUndoable || (() => {});
   const setStatus = options.setStatus || (() => {});
   const onChanged = options.onChanged || (() => {});
@@ -203,12 +205,16 @@ export function createDocBench(options = {}) {
     return tintOfItem(Object.assign({}, body, { bodyTint: body.bodyTint || "#c8d2dc" }));
   }
   function docThumbPath(doc) {
+    const own = doc ? docImage(doc) : null;
+    if (own) return own;
     const asset = docThumbAsset(doc);
     return tintedIconUrl(asset?.thumbnailPath || "", docThumbTint(doc, asset));
   }
 
   function thumb(doc, kindIcon) {
     const box = el("div", { class: "wbdThumb" });
+    const own = doc ? docImage(doc) : null;
+    if (own) { box.append(el("img", { src: own, alt: "", loading: "lazy", draggable: "false" })); return box; }
     const asset = docThumbAsset(doc);
     if (asset?.thumbnailPath) box.append(tintImage(el("img", { src: asset.thumbnailPath, alt: "", loading: "lazy", draggable: "false" }), asset.thumbnailPath, docThumbTint(doc, asset)));
     else box.append(el("span", { class: "wbdThumbIcon", text: kindIcon || "📄" }));
@@ -1914,8 +1920,16 @@ export function createDocBench(options = {}) {
       .sort((a, b) => String(a.displayName || "").localeCompare(String(b.displayName || "")));
     if (!bodies.length) return [];
     const items = bench.docs("item_definition");
-    return assetSets(getAssets(), bodies).map((set) => ({ set, docs: items.filter((doc) => setOfItem(doc.body, [set])) })).filter((entry) => entry.docs.length >= 2);
+    const sets = assetSets(getAssets(), bodies).map((set) => ({ set, docs: items.filter((doc) => setOfItem(doc.body, [set])) }));
+    const folders = sets.filter((entry) => !entry.set.outfit && entry.docs.length >= 2);
+    // Kevin 16-12: hele outfits (Man + Vrouw) samen in 1 map 🎭 Outfits, net als de sets. Ook losse items in vak Outfit.
+    const inSet = new Set(folders.flatMap((entry) => entry.docs.map((doc) => doc.docKey)));
+    const outfitSets = sets.filter((entry) => entry.set.outfit && entry.docs.length);
+    const outfitDocs = items.filter((doc) => !inSet.has(doc.docKey) && (outfitSets.some((entry) => entry.docs.includes(doc)) || doc.body?.equipSlot === "equipment_slot.outfit"));
+    if (outfitDocs.length) folders.unshift({ set: { key: OUTFITS_KEY, name: "Outfits", outfit: true, cover: outfitSets[0]?.set || null }, docs: outfitDocs, outfits: true });
+    return folders;
   }
+  const OUTFITS_KEY = "outfits:alle";
 
   bench.libraryFolder = null;
   let setClickTimer = 0;
@@ -1934,19 +1948,28 @@ export function createDocBench(options = {}) {
       back.addEventListener("click", () => { bench.libraryFolder = null; renderLibraryTiles(host, args); });
       grid.append(back);
     } else {
-      for (const { set, docs } of folders) {
-        const tile = el("button", { type: "button", class: "wbdTile wbdTileSet" + (bench.setPanelKey === set.key ? " active" : ""), draggable: "true", title: "Set " + set.name + ": " + docs.length + " items · klik = set aanpassen, dubbelklik = map openen, slepen = op Draagt van een NPC" });
+      for (const { set, docs, outfits } of folders) {
+        const tile = el("button", { type: "button", class: "wbdTile wbdTileSet" + (bench.setPanelKey === set.key ? " active" : ""), draggable: "true", title: outfits
+          ? "🎭 Outfits: " + docs.length + " hele outfits · klik = map openen, slepen = alle outfits op Draagt (met 🎲 Elke keer anders kiest een vijand er 1)"
+          : "Set " + set.name + ": " + docs.length + " items · klik = set aanpassen, dubbelklik = map openen, slepen = op Draagt van een NPC" });
         // M4: slepen = de items van de eerste versie van de set (bijv. IJzeren) op 👕 Draagt.
         tile.addEventListener("dragstart", (event) => {
-          const version = setVersions(set, docs)[0];
+          const version = outfits ? null : setVersions(set, docs)[0];
           event.dataTransfer.setData(SET_MIME, JSON.stringify((version ? version.items.map((entry) => entry.doc) : docs).map((doc) => doc.docKey)));
           event.dataTransfer.setData("text/plain", set.name);
           event.dataTransfer.effectAllowed = "copyLink";
         });
         // Kevin 16-12: het plaatje = de man met de hele set aan (getekend door de 3D-view); tot dan het eerste item.
-        const image = typeof setImage === "function" ? setImage(set) : null;
-        const cover = image ? el("div", { class: "wbdThumb" }, el("img", { src: image, alt: "", draggable: "false" })) : thumb(docs[0], "🗂️");
-        tile.append(cover, el("span", { class: "wbdTileName", text: "🗂️ " + set.name }), el("span", { class: "wbdTileKind", text: String(docs.length) }));
+        const icon = set.outfit ? "🎭" : "🗂️";
+        const image = typeof setImage === "function" && (outfits ? set.cover : set) ? setImage(outfits ? set.cover : set) : null;
+        const cover = image ? el("div", { class: "wbdThumb" }, el("img", { src: image, alt: "", draggable: "false" })) : thumb(docs[0], icon);
+        tile.append(cover, el("span", { class: "wbdTileName", text: icon + " " + set.name }), el("span", { class: "wbdTileKind", text: String(docs.length) }));
+        // De map Outfits heeft geen set-paneel (elk outfit wel, in Assets): 1 klik = de map in.
+        if (outfits) {
+          tile.addEventListener("click", () => { bench.libraryFolder = set.key; renderLibraryTiles(host, args); });
+          grid.append(tile);
+          continue;
+        }
         // Even wachten met de enkele klik: bij een dubbelklik gaat alleen de map open.
         tile.addEventListener("click", () => {
           window.clearTimeout(setClickTimer);

@@ -77,11 +77,13 @@ export function bodyModelsFor(assetId, assetName, bodies, findAssetId) {
 // (IJzer_Borst) = het model op de grond. Puur: Assets, Items en de tests delen dit.
 export const SET_PIECE_SLOTS = Object.freeze({ hoofd: "head", helm: "head", kap: "head", muts: "head", hoed: "head",
   borst: "chest", torso: "chest", jas: "chest", shirt: "chest", handen: "hands", handschoenen: "hands", armen: "hands",
-  benen: "legs", broek: "legs", voeten: "feet", laarzen: "feet", schoenen: "feet", outfit: "outfit", kostuum: "outfit" });
+  benen: "legs", broek: "legs", voeten: "feet", laarzen: "feet", schoenen: "feet",
+  // Hele outfits (Kevin 16-12): Man_Bakker_Outfit, Vrouw_Bakker_Gewaad... Het outfit-woord mag ook vooraan: Man_Outfit_Bakker.
+  outfit: "outfit", outfits: "outfit", kostuum: "outfit", costume: "outfit", gewaad: "outfit", gewaard: "outfit", robe: "outfit" });
 const SET_SLOT_ORDER = ["head", "chest", "hands", "legs", "feet", "outfit"];
 // Wat van het lijf weg moet onder een stuk (de stukken van het lijf heten Man_Borst, Vrouw_Benen...). Een helm verbergt
-// niets (het haar gaat vanzelf weg onder een helm); een outfit alles behalve het hoofd.
-export const SET_SLOT_HIDES = Object.freeze({ head: [], chest: ["borst"], hands: ["handen"], legs: ["benen"], feet: ["voeten"], outfit: ["borst", "handen", "benen", "voeten"] });
+// het haar (Kevin 16-12: standaard "haar"; baard of het hele hoofd zet hij zelf); een outfit alles behalve het hoofd.
+export const SET_SLOT_HIDES = Object.freeze({ head: ["haar"], chest: ["borst"], hands: ["handen"], legs: ["benen"], feet: ["voeten"], outfit: ["borst", "handen", "benen", "voeten"] });
 // Woorden voor "model op de grond" tussen set en stuk: Man_IJzer_Item_Borst = het grondmodel van de borst van set IJzer.
 const SET_GROUND_WORDS = Object.freeze(["item", "items", "grond", "wereld"]);
 const setWords = (text) => String(text || "").split(/[_\-\s]+/).filter(Boolean);
@@ -105,13 +107,18 @@ export function assetSets(assets, bodies) {
     const split = splitBodyName(asset.name, bodies);
     if (split) order = split.bodies;
     const words = setWords(split ? split.rest : asset.name);
-    const word = words[words.length - 1] || "";
+    // Het stuk = het laatste woord; een outfit-woord mag ook ergens anders staan (Man_Outfit_Bakker).
+    let at = words.length - 1;
+    if (!SET_PIECE_SLOTS[String(words[at] || "").toLowerCase()]) at = words.findIndex((entry) => SET_PIECE_SLOTS[entry.toLowerCase()] === "outfit");
+    const word = at >= 0 ? words[at] : "";
     const slot = SET_PIECE_SLOTS[word.toLowerCase()];
     if (words.length < 2 || !slot) continue;
     // Het model op de grond (Kevin 16-12): Man_IJzer_Item_Borst, IJzer_Item_Borst of IJzer_Borst (zonder lichaam).
-    const ground = words.length >= 3 && SET_GROUND_WORDS.includes(words[words.length - 2].toLowerCase());
-    const name = words.slice(0, ground ? -2 : -1).join("_");
-    if (ground || !split) grounds.push({ asset, name, word, slot, split, ground });
+    const rest = words.filter((_, index) => index !== at);
+    const ground = rest.length >= 2 && rest.some((entry) => SET_GROUND_WORDS.includes(entry.toLowerCase()));
+    const name = rest.filter((entry) => !(ground && SET_GROUND_WORDS.includes(entry.toLowerCase()))).join("_");
+    if (!name) continue;
+    if (ground || !split) grounds.push({ asset, name, word, slot, split, ground, own: rest.join("_") });
     else addPiece(name, word, slot, split.body.modelAssetId, asset.id);
   }
   for (const entry of grounds) {
@@ -122,11 +129,13 @@ export function assetSets(assets, bodies) {
       set.assetIds.push(entry.asset.id);
     } else if (!piece && entry.split) {
       // Geen gewone set met die naam: dan is het zelf een set (zoals vroeger).
-      addPiece(setWords(entry.split.rest).slice(0, -1).join("_"), entry.word, entry.slot, entry.split.body.modelAssetId, entry.asset.id);
+      addPiece(entry.own, entry.word, entry.slot, entry.split.body.modelAssetId, entry.asset.id);
     }
   }
   const out = Array.from(sets.values()).filter((set) => set.assetIds.length >= 2);
   for (const set of out) {
+    // Een set met alleen een outfit = een heel outfit (Man + Vrouw + grondmodel): in Items samen in de map 🎭 Outfits.
+    set.outfit = set.pieces.every((piece) => piece.slot === "outfit");
     set.pieces.sort((a, b) => SET_SLOT_ORDER.indexOf(a.slot) - SET_SLOT_ORDER.indexOf(b.slot) || a.word.localeCompare(b.word));
     let best = null;
     for (const body of order) {
