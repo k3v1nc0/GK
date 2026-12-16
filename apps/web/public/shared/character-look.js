@@ -86,6 +86,8 @@ const SET_SLOT_ORDER = ["head", "chest", "hands", "legs", "feet", "outfit"];
 export const SET_SLOT_HIDES = Object.freeze({ head: ["haar"], chest: ["borst"], hands: ["handen"], legs: ["benen"], feet: ["voeten"], outfit: ["borst", "handen", "benen", "voeten"] });
 // Woorden voor "model op de grond" tussen set en stuk: Man_IJzer_Item_Borst = het grondmodel van de borst van set IJzer.
 const SET_GROUND_WORDS = Object.freeze(["item", "items", "grond", "wereld"]);
+// Woorden van gezichten, kapsels en baarden: zo'n model is nooit een outfit (Vrouw_Haar_Lang, Man_Baard).
+const LOOK_NAME_WORDS = Object.freeze(["hoofd", "gezicht", "haar", "kapsel", "baard", "snor", "wenkbrauw", "wenkbrauwen", "ogen"]);
 const setWords = (text) => String(text || "").split(/[_\-\s]+/).filter(Boolean);
 
 // Alle sets in een assetlijst: [{ key, name, pieces: [{ word, slot, byBody: { lijfmodel: assetId }, ground }], assetIds, cover }].
@@ -95,6 +97,10 @@ export function assetSets(assets, bodies) {
   const models = (Array.isArray(assets) ? assets : []).filter((asset) => asset?.assetType === "model" && asset.id && asset.name);
   let order = [];
   const grounds = [];
+  // Kevin 16-12: een heel outfit mag ook alleen een naam hebben: Man_Dark-elf + Vrouw_Dark-elf (geen stukwoord). Dat telt
+  // als outfit als 2+ lichamen dezelfde naam hebben en het geen gezicht, kapsel of baard van een lichaam is.
+  const looks = new Set((Array.isArray(bodies) ? bodies : []).flatMap((body) => [body?.faces, body?.hair, body?.beards].flatMap(assetList)));
+  const named = new Map();
   const addPiece = (name, word, slot, bodyModel, assetId) => {
     let set = sets.get(name.toLowerCase());
     if (!set) sets.set(name.toLowerCase(), set = { key: name.toLowerCase(), name, pieces: [], assetIds: [], cover: null });
@@ -112,6 +118,19 @@ export function assetSets(assets, bodies) {
     if (!SET_PIECE_SLOTS[String(words[at] || "").toLowerCase()]) at = words.findIndex((entry) => SET_PIECE_SLOTS[entry.toLowerCase()] === "outfit");
     const word = at >= 0 ? words[at] : "";
     const slot = SET_PIECE_SLOTS[word.toLowerCase()];
+    if (at < 0 && words.length && !looks.has(asset.id) && !words.some((entry) => LOOK_NAME_WORDS.includes(entry.toLowerCase()))) {
+      const own = words.filter((entry) => !SET_GROUND_WORDS.includes(entry.toLowerCase()));
+      const key = own.join("_").toLowerCase();
+      if (own.length) {
+        if (!named.has(key)) named.set(key, { name: "", byBody: new Map(), grounds: [] });
+        const entry = named.get(key);
+        if (split && own.length === words.length) {
+          if (!entry.byBody.has(split.body.modelAssetId)) entry.byBody.set(split.body.modelAssetId, asset.id);
+          if (!entry.name) entry.name = split.rest.replace(/^[_\-\s]+/, "");
+        } else if (own.length < words.length) entry.grounds.unshift(asset.id); // Man_Dark-elf_Item
+        else if (!split) entry.grounds.push(asset.id); // Dark-elf (zonder lichaam)
+      }
+    }
     if (words.length < 2 || !slot) continue;
     // Het model op de grond (Kevin 16-12): Man_IJzer_Item_Borst, IJzer_Item_Borst of IJzer_Borst (zonder lichaam).
     const rest = words.filter((_, index) => index !== at);
@@ -130,6 +149,15 @@ export function assetSets(assets, bodies) {
     } else if (!piece && entry.split) {
       // Geen gewone set met die naam: dan is het zelf een set (zoals vroeger).
       addPiece(entry.own, entry.word, entry.slot, entry.split.body.modelAssetId, entry.asset.id);
+    }
+  }
+  for (const entry of named.values()) {
+    if (entry.byBody.size < 2) continue;
+    for (const [bodyModel, assetId] of entry.byBody) addPiece(entry.name, "Outfit", "outfit", bodyModel, assetId);
+    const piece = sets.get(entry.name.toLowerCase()).pieces.find((item) => item.slot === "outfit");
+    if (entry.grounds.length && !piece.ground) {
+      piece.ground = entry.grounds[0];
+      sets.get(entry.name.toLowerCase()).assetIds.push(entry.grounds[0]);
     }
   }
   const out = Array.from(sets.values()).filter((set) => set.assetIds.length >= 2);

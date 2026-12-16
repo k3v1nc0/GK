@@ -11,7 +11,7 @@ import { areaCenterMm, areaCirclePointsMm, areaRectPointsMm, areaSoort, convertA
 import { QUEST_START_MODES, hasOwnSteps, objectiveText, questGraphIssues, questStartIssues, questStartMode, requirementText, stepsFromSimple } from "../shared/quest-graph.js?v=20261110-fase5";
 import { openQuestBuilder } from "./quest-builder.js?v=20261110-fase5";
 import { ATTACH_POINTS, WEAR_POINT, attachPointDef, attachPointForItem, normalizeBodyHides, tintOfItem } from "../shared/equipment-attach.js?v=20261215-m2";
-import { assetNameIndex, assetSets, bodyModelsFor, bodyNamePart, setOfItem, setVersions, splitBodyName } from "../shared/character-look.js?v=20261216-m6";
+import { assetNameIndex, assetSets, bodyModelsFor, bodyNamePart, setOfItem, setVersions, splitBodyName } from "../shared/character-look.js?v=20261216-m7";
 import { tintImage, tintedIconUrl } from "../shared/tint-icon.js?v=20261202-kleur";
 
 const DOC_MIME = "application/x-gk-doc";

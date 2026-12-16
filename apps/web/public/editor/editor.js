@@ -12,14 +12,14 @@ import {
   normalizeTagQuery
 } from "../shared/node-contract.js?v=20261106-perf1";
 import { referenceKindFromId, referenceMatchesKinds, referencePickerSort } from "../shared/reference-utils.js?v=20261106-perf1";
-import { createDocBench, PLACED_KINDS, SET_MIME } from "./werkbank-docs.js?v=20261216-m6";
+import { createDocBench, PLACED_KINDS, SET_MIME } from "./werkbank-docs.js?v=20261216-m7";
 import { createAssetPicker } from "./mini-asset-picker.js?v=20261106-thumbs150";
 import { csrfFetch, rememberCsrfToken, currentCsrfToken } from "./csrf-fetch.js";
 import { createDocDrop, docKeyFromRuntimeId, docSideFromRuntimeId, regionRefAt, runtimeIdForDocKey, DOC_MIME } from "./werkbank-world.js?v=20261122-doorgang1";
 import { createRoadEditor } from "./road-editor.js?v=20261123-muur14";
 import { createRouteEditor } from "./route-editor.js?v=20261116-herstel1";
 import { createBodyFitEditor } from "./body-fit-editor.js?v=20261215-m2";
-import { SET_RARITIES, SET_SLOT_HIDES, assetSets, setItemBody, setPieceOfItem, setVersionItemBody, setVersions, wearFromFields } from "../shared/character-look.js?v=20261216-m6";
+import { SET_RARITIES, SET_SLOT_HIDES, assetSets, setItemBody, setPieceOfItem, setVersionItemBody, setVersions, wearFromFields } from "../shared/character-look.js?v=20261216-m7";
 import { tintOfItem } from "../shared/equipment-attach.js?v=20261215-m2";
 import { createLampFitEditor } from "./lamp-fit-editor.js?v=20261126-l1c";
 import { AREA_EDITOR_PREFIX, AREA_SOORTEN, AREA_SOORT_ORDER, areaBodyFromNodePatch, areaCirclePointsMm, areaNodeValues, areaSoort } from "../shared/area-soorten.js?v=20261123-muur14";

@@ -310,6 +310,12 @@ test("M5 herstel 1: hele outfits (Man + Vrouw) zijn 1 set van 1 stuk en worden 1
   assert.deepEqual(bakker.pieces.map((piece) => [piece.word, piece.slot, piece.byBody, piece.ground]),
     [["Outfit", "outfit", { "asset.man": "a.man_bakker_outfit", "asset.vrouw": "a.vrouw_bakker_outfit" }, "a.man_bakker_item_outfit"]]);
   assert.deepEqual(sets[3].pieces[0].byBody, { "asset.man": "a.man_outfit_visser", "asset.vrouw": "a.vrouw_outfit_visser" }, "outfit-woord vooraan mag ook");
+  // Kevin 16-12: alleen een naam (Man_Dark-elf + Vrouw_Dark-elf) = ook een heel outfit; gezichten, kapsels en losse namen niet.
+  const loose = ["Man_Dark-elf", "Vrouw_Dark-elf", "Man_Dark-elf_Item", "Vrouw_Haar_Lang", "Man_Haar_Lang", "Man_Oud", "Vrouw_Krul", "Man_Krul"];
+  const lookBodies = bodies.map((body) => Object.assign({}, body, { hair: body.modelAssetId === "asset.man" ? ["a.man_krul"] : ["a.vrouw_krul"] }));
+  const named = assetSets(loose.map((name) => ({ id: "a." + name.toLowerCase(), name, assetType: "model" })), lookBodies);
+  assert.deepEqual(named.map((set) => [set.name, set.outfit, set.pieces[0].byBody, set.pieces[0].ground]),
+    [["Dark-elf", true, { "asset.man": "a.man_dark-elf", "asset.vrouw": "a.vrouw_dark-elf" }, "a.man_dark-elf_item"]]);
   const item = setItemBody(bakker, bakker.pieces[0], "Bakker", bodies, [], { label: "Bakker", armor: 100 });
   assert.deepEqual([item.itemId, item.displayName, item.equipSlot, item.bodyModelAssetId, item.worldModelAssetId, item.bodyHides, item.armorBonus],
     ["item.bakker_outfit", "Bakker outfit", "equipment_slot.outfit", "a.man_bakker_outfit", "a.man_bakker_item_outfit", ["borst", "handen", "benen", "voeten"], undefined]);
