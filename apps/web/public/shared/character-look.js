@@ -359,6 +359,37 @@ export function withLookGear(lookRows, gearRows) {
   return look.concat(gear);
 }
 
+// M4 (Kevin 16-12): het uiterlijk en de kleding van een NPC (later ook een vijand), uit de velden van zijn kaart:
+// 🙂 Gezicht, 💇 Kapsel, 🧔 Baard, 🎨 Huidkleur, 🖌️ Haarkleur, 📏 Lengte en 👕 Draagt (items). Geeft { look, itemIds } of
+// null als er niets is. De editor biedt bij Gezicht/Kapsel/Baard alleen de lijsten van zijn lichaam aan; hier alleen netjes maken.
+export const NPC_LOOK_FIELDS = Object.freeze({ face: "lookFace", hair: "lookHair", beard: "lookBeard", skin: "lookSkin", hairColor: "lookHairColor", height: "lookHeightPct" });
+// lists = { faces, hair, beards } van zijn lichaam (of Character maken): wat daar niet in staat valt weg (een vrouwengezicht
+// op een Man-model). Zonder lists: alles wat ingevuld is.
+export function wearFromFields(body, lists = null) {
+  const b = body && typeof body === "object" ? body : {};
+  const look = {};
+  for (const part of LOOK_PARTS) {
+    const value = typeof b[NPC_LOOK_FIELDS[part.key]] === "string" ? b[NPC_LOOK_FIELDS[part.key]].trim() : "";
+    if (value && (!lists || (Array.isArray(lists[part.list]) && lists[part.list].includes(value)))) look[part.key] = value;
+  }
+  for (const key of ["skin", "hairColor"]) {
+    const value = String(b[NPC_LOOK_FIELDS[key]] || "").toLowerCase();
+    if (COLOR.test(value)) look[key] = value;
+  }
+  const height = Math.round(Number(b[NPC_LOOK_FIELDS.height]));
+  if (Number.isFinite(height) && height !== 100 && b[NPC_LOOK_FIELDS.height] !== null && b[NPC_LOOK_FIELDS.height] !== "") look.height = pct(height, 100);
+  if (look.height === 100) delete look.height;
+  const itemIds = [];
+  for (const row of Array.isArray(b.wears) ? b.wears : []) {
+    const ref = String(row?.ref || "");
+    if (!ref.startsWith("item_definition:")) continue;
+    const id = ref.slice("item_definition:".length);
+    if (id && !itemIds.includes(id)) itemIds.push(id);
+  }
+  const hasLook = Object.keys(look).length > 0;
+  return hasLook || itemIds.length ? Object.assign({ itemIds }, hasLook ? { look } : {}) : null;
+}
+
 // Rijen zonder model (huid, lengte) tellen ook mee in de uitrustingslijst.
 export function isLookOnlyRow(row) {
   return row?.pointKey === "skin" || row?.pointKey === "size";

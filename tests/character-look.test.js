@@ -10,7 +10,7 @@ import { compileCanonical } from "../src/server/authoring/build-service.js";
 import { compileGameSection } from "../src/server/authoring/game-compiler.js";
 import { buildRuntimeWorld } from "../src/server/authoring/world-builder.js";
 import { characterLookFor, characterStageFor } from "../src/server/mmo-service.js";
-import { assetNameIndex, assetSets, bodyForModel, bodyModelsFor, lookGear, setItemBody, setOfItem, setVersionItemBody, setVersions, splitSetArmor, lookHasChoices, lookKey, lookOptions, normalizeLook, randomLook, withLookGear } from "../apps/web/public/shared/character-look.js";
+import { assetNameIndex, assetSets, bodyForModel, bodyModelsFor, lookGear, setItemBody, setOfItem, setVersionItemBody, setVersions, splitSetArmor, wearFromFields, lookHasChoices, lookKey, lookOptions, normalizeLook, randomLook, withLookGear } from "../apps/web/public/shared/character-look.js";
 import { gearFromItems, isSkinMaterial } from "../apps/web/public/shared/equipment-attach.js";
 
 const doc = (kind, key, body) => {
@@ -231,4 +231,33 @@ test("M3 sets: Man_/Vrouw_IJzer_* worden 1 set; items maken, verdelen en de hele
   const fixed = setVersionItemBody(again[0], oudVersie, oudVersie.items[0], oudVersie.values);
   assert.deepEqual([fixed.worldModelAssetId, fixed.bodyModelAssetId], ["a.man_ijzer_item_benen", "a.man_ijzer_benen"], "wereld = item-model, lijf = stuk van de Man");
   assert.equal(setItemBody(again[0], benen, "Nieuw", bodies, [], {}).worldModelAssetId, "a.man_ijzer_item_benen", "nieuwe items krijgen meteen het item-model");
+});
+
+test("M4 NPC: lichaam, uiterlijk en Draagt gaan mee naar de wereld en naar een NPC die rondloopt", () => {
+  assert.equal(wearFromFields({}), null, "niets ingevuld = zoals vroeger");
+  assert.deepEqual(wearFromFields({ wears: [{ ref: "item_definition:item.borst" }, { ref: "item_definition:item.borst" }, { ref: "npc:npc.x" }],
+    lookFace: "asset.vhoofd", lookSkin: "#7A4E30", lookHairColor: "rood", lookHeightPct: 100 }),
+  { itemIds: ["item.borst"], look: { face: "asset.vhoofd", skin: "#7a4e30" } });
+  assert.deepEqual(wearFromFields({ lookHeightPct: 300 }), { itemIds: [], look: { height: 150 } });
+  assert.equal(wearFromFields({ lookFace: "asset.mhoofd" }, { faces: ["asset.vhoofd"] }), null, "een gezicht dat niet bij dit lichaam hoort valt weg");
+  const docs = [
+    doc("project_settings", "project_settings", { gameName: "GK" }),
+    doc("body_type", "body_type:vrouw", { bodyTypeId: "vrouw", displayName: "Vrouw", modelAssetId: "asset.vrouw", faces: ["asset.vhoofd"] }),
+    doc("item_definition", "item_definition:item.borst", { itemId: "item.borst", displayName: "IJzeren borst", category: "equipment", rarity: "common", stackable: false, stackLimit: 1, equipSlot: "chest", bodyModelAssetId: "a.mb", bodyHides: ["borst"] }),
+    doc("npc", "npc:npc.bakker", { npcId: "npc.bakker", displayName: "Bakker", modelAssetId: "asset.vrouw", x: 1, z: 2, walkMode: "wander",
+      wears: [{ ref: "item_definition:item.borst" }], lookFace: "asset.vhoofd", lookSkin: "#7a4e30" })
+  ];
+  const compiled = compileCanonical(docs, {});
+  assert.deepEqual(compiled.errors, []);
+  const wear = { itemIds: ["item.borst"], look: { face: "asset.vhoofd", skin: "#7a4e30" } };
+  assert.deepEqual(JSON.parse(compiled.files["client.json"].text).actors.npcs["npc.bakker"].wear, wear, "ook als hij rondloopt");
+  const library = [{ id: "asset.vrouw", name: "Vrouw", assetType: "model" }, { id: "a.mb", name: "Man_IJzer_Borst", assetType: "model" }, { id: "asset.vhoofd", name: "Vrouw_Hoofd_2", assetType: "model" }];
+  const world = buildRuntimeWorld(JSON.parse(compiled.files["server.json"].text), { assetService: { list: () => library, manifestForIds: (ids) => library.filter((asset) => ids.includes(asset.id)) } });
+  const entity = world.entities.find((entry) => entry.id === "npc_entity.npc.bakker");
+  assert.deepEqual(entity.wear, wear);
+  assert.ok(["asset.vhoofd", "a.mb"].every((id) => (world.assets || []).some((asset) => asset.id === id)), "gezicht en kleding gaan mee als model");
+  // Zo rekent de runtime het uit: gezicht (verbergt het hoofd), huidkleur en het harnas.
+  const rows = withLookGear(lookGear(entity.wear.look), gearFromItems(entity.wear.itemIds, world.gameProject.catalogs.items, null, entity.modelAssetId));
+  assert.deepEqual(rows.map((row) => row.itemId), ["look.face", "look.skin", "item.borst"]);
+  assert.deepEqual(rows[2].hides, ["borst"]);
 });

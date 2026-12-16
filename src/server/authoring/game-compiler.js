@@ -15,6 +15,7 @@ import { lightOf } from "../../shared/authoring/kinds/light-fields.js";
 import { hasOwnSteps, questGraphIssues, questStartIssues, questRepeatOf, questStartMode, questSteps, worldEventEvery, worldEventLasts } from "../../../apps/web/public/shared/quest-graph.js";
 import { areaPointsMeters, areaSoort } from "../../shared/authoring/kinds/area.js";
 import { routePointsOf } from "../../shared/authoring/route-points.js";
+import { wearFromFields } from "../../../apps/web/public/shared/character-look.js";
 // Kevin 16-11: openingstijd van een winkel, markt of werkplek.
 const hoursOf = (value) => (value === "day" || value === "night" ? value : "always");
 
@@ -184,6 +185,10 @@ export function compileGameSection(documents, options = {}) {
     const offers = Array.isArray(doc.body.shopOffers) ? doc.body.shopOffers : [];
     if (offers.length && !doc.body.shopCurrencyRef) fail(doc, "SHOP_CURRENCY", label + " verkoopt iets maar heeft geen valuta: sleep er een op 'Betalen met'.");
     needRef(doc, doc.body.flagRef, label + " (alleen als vlag)");
+    // M4 (Kevin 16-12): uiterlijk en wat hij draagt.
+    needRows(doc, doc.body.wears, label + " (draagt)");
+    for (const key of ["lookFace", "lookHair", "lookBeard"]) if (doc.body[key]) needAsset(doc, doc.body[key], ["model"], label + " (uiterlijk)");
+    const wear = wearFromFields(doc.body, characterBodies.find((body) => body.modelAssetId === doc.body.modelAssetId) || characterLook || null);
     return Object.assign({
       npcId: doc.body.npcId, displayName: doc.body.displayName, modelAssetId: doc.body.modelAssetId || null,
       modelScaleBp: doc.body.modelScaleBp || 10000, idleClip: doc.body.idleClip || null, greeting: doc.body.greeting || "",
@@ -197,7 +202,7 @@ export function compileGameSection(documents, options = {}) {
       // Fase 9 herstel: een recept in de winkel (kopen = leren).
       shopOffers: offers.map((row) => (kindOfRef(row.ref) === "recipe" ? { recipeId: idFromRef(row.ref), price: row.price, buyBack: 0 }
         : { itemId: idFromRef(row.ref), price: row.price, buyBack: row.buyBack }))
-    }, flagGateOf(doc.body));
+    }, wear ? { wear } : {}, flagGateOf(doc.body));
   });
 
   const questDocs = of("quest");

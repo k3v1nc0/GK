@@ -620,7 +620,7 @@ const npcTargetId = (npcId) => "target.npc." + npcId;
 const npcDialogueId = (npcId) => "dialogue.npc." + npcId;
 const scaleFromBp = (bp) => Math.max(0.01, (Number(bp) || 10000) / 10000);
 
-function modelEntity({ id, label, modelAssetId, x, y, z, rotationX = 0, rotationY = 0, rotationZ = 0, scale = 1, solid = false, collisionRadius = 1, idleClip = null, flagId = null, flagOn = true, light = null }) {
+function modelEntity({ id, label, modelAssetId, x, y, z, rotationX = 0, rotationY = 0, rotationZ = 0, scale = 1, solid = false, collisionRadius = 1, idleClip = null, flagId = null, flagOn = true, light = null, wear = null }) {
   return Object.assign({
     id, nodeId: id, entityId: id, label, type: "model", modelAssetId: modelAssetId || null,
     animationClip: idleClip || null, idleAnimation: idleClip || null, walkAnimation: null, runAnimation: null,
@@ -628,7 +628,9 @@ function modelEntity({ id, label, modelAssetId, x, y, z, rotationX = 0, rotation
     transform: { position: { x: Number(x) || 0, y: Number(y) || 0, z: Number(z) || 0 }, rotation: { x: Number(rotationX) || 0, y: Number(rotationY) || 0, z: Number(rotationZ) || 0 }, scale: { x: scale, y: scale, z: scale } }
   // Stap 9: alleen als een vlag aan (of uit) staat; de server laat hem per speler weg (zien, botsen, praten).
   // L1 (26-11): light = 💡 Licht van het model (gloed + lichtplek, zie world-runtime addLamp).
-  }, flagId ? { flag: { id: flagId, on: flagOn !== false } } : {}, light ? { light: Object.assign({}, light) } : {});
+  }, flagId ? { flag: { id: flagId, on: flagOn !== false } } : {}, light ? { light: Object.assign({}, light) } : {},
+  // M4 (Kevin 16-12): wat een NPC draagt en zijn uiterlijk ({ itemIds, look }); de runtime hangt het aan het model.
+  wear ? { wear: clone(wear) } : {});
 }
 
 // Vaste HUD-modules (zelfde velden als de oude HUD-nodes), aan/uit via de kaart Game-scherm.
@@ -964,7 +966,7 @@ function withGame(world, source, options) {
     const id = npcEntityId(npc.npcId, editor);
     const scale = scaleFromBp(npc.modelScaleBp);
     entities.push(modelEntity({ id, label: npc.displayName, modelAssetId: npc.modelAssetId, x: npc.x, y: npc.y, z: npc.z, rotationY: npc.rotationY,
-      scale, solid: !(npc.walks && !editor), collisionRadius: 0.6, idleClip: npc.idleClip, flagId: editor ? null : npc.flagId, flagOn: npc.flagOn }));
+      scale, solid: !(npc.walks && !editor), collisionRadius: 0.6, idleClip: npc.idleClip, flagId: editor ? null : npc.flagId, flagOn: npc.flagOn, wear: npc.wear || null }));
     if (!editor && npc.flagId) flagGates.push({ entityId: id, npcId: npc.npcId, flagId: npc.flagId, on: npc.flagOn !== false });
     const components = [{ nodeType: "npc_component", componentId: "npc." + npc.npcId, npcRef: npc.npcId, linkedEntityId: id }];
     if (npc.shopOffers.length) components.push({ nodeType: "vendor_component", componentId: "vendor." + npc.npcId, linkedEntityId: id, vendorId: "vendor." + npc.npcId,
@@ -1257,7 +1259,9 @@ function withGame(world, source, options) {
     .concat((player.classes || []).flatMap((entry) => entry.models || []))
     // U2b: gezichten, kapsels en baarden van Character maken.
     .concat(["faces", "hair", "beards"].flatMap((list) => game?.characterLook?.[list] || []))
-    .concat((game?.characterBodies || []).flatMap((body) => [body.modelAssetId].concat(body.faces || [], body.hair || [], body.beards || []))).filter(Boolean)));
+    .concat((game?.characterBodies || []).flatMap((body) => [body.modelAssetId].concat(body.faces || [], body.hair || [], body.beards || [])))
+    // M4: het gezicht, kapsel en de baard van een NPC.
+    .concat(npcs.flatMap((npc) => ["face", "hair", "beard"].map((key) => npc.wear?.look?.[key]))).filter(Boolean)));
   const known = new Map((world.assets || []).map((asset) => [asset.id, asset]));
   // Paden van thumbnails kunnen na een import/migratie wijzigen zonder dat de
   // game opnieuw gepubliceerd hoeft te worden. Ververs daarom alle gebruikte

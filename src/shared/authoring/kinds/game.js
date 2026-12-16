@@ -90,6 +90,15 @@ const PLAYER_ANIMATION_STATES = Object.freeze([
 ]);
 // Werkbank Fase 10 (Kevin 16-11): een eigen route (tekenen in de 3D-view zoals de Weg), voor een NPC en voor vliegers.
 const WALK_GROUP = "🚶 Lopen";
+// M4 (Kevin 16-12): het lichaam (Model = Man.glb of Vrouw.glb), het uiterlijk en wat de NPC draagt, in 1 uitklapblok.
+const LOOK_GROUP = "🧍 Uiterlijk en kleding";
+const npcLookPart = (label, icon, list, wat) => ({ type: "text", required: false, maxLength: 160, audience: "client", label,
+  ui: ui(icon, "select", "werkbank", { optionsFrom: "look:" + list + ":modelAssetId", group: LOOK_GROUP }), default: null,
+  help: help("Welk " + wat + " de NPC heeft. De keuzes komen van zijn lichaam (Instellingen > 🧍 Lichaam, bij het Model) of anders van ✂️ Character maken.",
+    "Kies er een uit de lijst; (geen) = wat in het model zelf zit.", "De lijst is leeg of het past niet → kijk of het Model een 🧍 Lichaam-kaart heeft met " + wat + "en erin.") });
+const npcLookColor = (label, icon, list) => ({ type: "text", required: false, maxLength: 7, audience: "client", label,
+  ui: ui(icon, "select", "werkbank", { optionsFrom: "lookColors:" + list, swatches: true, group: LOOK_GROUP }), default: null,
+  help: help("De " + label.toLowerCase() + " van de NPC, uit de kleuren van ✂️ Character maken.", "Klik een kleur; (geen) = de kleur uit Blender.", "Je ziet geen kleuren → zet ze eerst in Instellingen > ✂️ Character maken.") });
 const WALKS = Object.freeze({ key: "walkMode", is: ["wander", "route"] });
 const NPC_ROUTE_ON = Object.freeze({ key: "walkMode", is: ["route"] });
 const FLY_ROUTE_ON = Object.freeze({ key: "flyMode", is: ["route"], also: FLY_ON });
@@ -190,6 +199,20 @@ export const GAME_KINDS = {
       displayName: nameField("deze NPC"),
       modelAssetId: { type: "asset", assetType: "model", required: false, maxLength: 160, audience: "client", label: "Model",
         ui: ui("🧊", "asset", "werkbank"), default: null, help: HELP_MODEL },
+      // M4 (Kevin 16-12): wat hij draagt (sleep items of een hele set-map) en zijn uiterlijk. De vrouwversie van elk stuk zoekt de game zelf (M2).
+      wears: refList("Draagt", "👕", ["item_definition"], [], "werkbank",
+        help("Wat de NPC aanheeft of in zijn hand heeft: harnas, outfit, muts, wapen. Puur uiterlijk; hij vecht er niet mee.",
+          "Sleep items uit de Bibliotheek, of een hele set-map 🗂️ (dan komen alle stukken erin). Bij een Vrouw-model pakt de game vanzelf de vrouwversie van elk stuk.",
+          "Een stuk is niet te zien → kijk bij het item of er een versie voor dit lichaam is (👕 Per lichaam), of dat een outfit het bedekt."),
+        { maxItems: 16, ui: ui("👕", "refList", "werkbank", { group: LOOK_GROUP, acceptsSets: true }) }),
+      lookFace: npcLookPart("Gezicht", "🙂", "faces", "gezicht"),
+      lookHair: npcLookPart("Kapsel", "💇", "hair", "kapsel"),
+      lookBeard: npcLookPart("Baard", "🧔", "beards", "baard"),
+      lookSkin: npcLookColor("Huidkleur", "🎨", "skinColors"),
+      lookHairColor: npcLookColor("Haarkleur", "🖌️", "hairColors"),
+      lookHeightPct: { type: "integer", required: false, min: 50, max: 150, audience: "client", label: "Lengte",
+        ui: ui("📏", "slider", "werkbank", { step: 1, unit: "%", group: LOOK_GROUP }), default: 100,
+        help: help("Hoe groot de NPC is ten opzichte van het model.", "90-110 % voor gewone mensen; een kind kleiner, een reus groter.", "Zweeft of zakt in de grond → zet terug op 100 % en gebruik Modelschaal.") },
       greeting: { type: "text", required: false, maxLength: 300, audience: "client", label: "Wat zegt hij",
         ui: ui("💬", "text", "werkbank"), default: null,
         help: help("Wat de NPC zegt als je met hem praat.", "Eén of twee korte zinnen, bijv. \"Hallo reiziger! Kan ik je helpen?\"", "Spelers lezen het niet → maak het korter.") },

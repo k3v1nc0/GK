@@ -39,8 +39,8 @@ import { createSkyLayer } from "./sky-render.js?v=20261120-sky2";
 import { wallDecos, wallJoins, wallPieces, wallWindows } from "./walls.js?v=20261123-muur14";
 import { INDOOR_ZONE } from "./indoor-zone.js?v=20261123-binnentab1";
 import { createSrgbTextureLoader } from "./srgb-texture-loader.js?v=20261123-muur7";
-import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261216-m3c";
-import { LOOK_PARTS, isLookOnlyRow } from "./character-look.js?v=20261215-m1";
+import { WEAR_POINT, attachToBone, bodyPartTags, boneNameMatches, boneNames, detachFromBone, findAttachBone, gearFromItems, hideBodyParts, setAttachOffsets, takeOffBody, tintObject, tintOfItem, wearOnBody } from "./equipment-attach.js?v=20261216-m3c";
+import { LOOK_PARTS, isLookOnlyRow, lookGear, withLookGear } from "./character-look.js?v=20261215-m1";
 import { mergeCharacter, releaseMergedMesh, unmergeCharacter } from "./character-merge.js?v=20261202-atlas";
 export {
   effectiveGroundBounds,
@@ -5691,7 +5691,7 @@ export function createGkWorldRuntime(canvas, options = {}) {
     const scatterBatchingAllowed = shouldBatchScatterProps();
     for (const entity of entityBlueprints) {
       const assetId = entity?.modelAssetId || "";
-      if (entityBatchingAllowed && !entity?.flag && canBatchStaticProp(world, assetId) && !runtimePhysicalEntityIds.has(String(entity?.id || entity?.nodeId || ""))) {
+      if (entityBatchingAllowed && !entity?.flag && !entity?.wear && canBatchStaticProp(world, assetId) && !runtimePhysicalEntityIds.has(String(entity?.id || entity?.nodeId || ""))) {
         let bucket = entityGroups.get(assetId);
         if (!bucket) {
           bucket = [];
@@ -5753,6 +5753,7 @@ export function createGkWorldRuntime(canvas, options = {}) {
     for (const entity of chunkEntities) {
       const assetId = entity?.modelAssetId || "";
       const batchable = shouldBatchStaticProps()
+        && !entity?.wear
         && canBatchStaticProp(world, assetId)
         && !runtimePhysicalEntityIds.has(String(entity?.id || entity?.nodeId || ""));
       if (batchable) {
@@ -11257,6 +11258,24 @@ function resolveChunkDebugCenter(policy) {
   function applyPlayerGear() {
     playerGearApplied = hangGear(playerGearApplied, player.root?.userData?.gkModelClone || null, playerGear.entries, playerGear.sig, true);
     schedulePlayerPortrait();
+  }
+
+  // M4 (Kevin 16-12): een NPC (later ook een vijand) met kleding en uiterlijk. wear = { itemIds, look } van de kaart;
+  // de items komen uit de build (met de versie per lichaam, M2), de handen-punten van een klasse met hetzelfde lijf.
+  function wearRowsFor(wear, modelAssetId) {
+    if (!wear || typeof wear !== "object") return null;
+    const catalogs = world?.gameProject?.catalogs || {};
+    const ids = Array.isArray(wear.itemIds) ? wear.itemIds : [];
+    const owner = modelAssetId ? Object.values(catalogs.playableCharacters || {}).find((entry) => entry?.attachPoints?.[modelAssetId]) : null;
+    const gear = ids.length ? gearFromItems(ids, catalogs.items || {}, owner ? owner.attachPoints[modelAssetId] : null, modelAssetId || null) : [];
+    const entries = withLookGear(lookGear(wear.look || null), gear);
+    return entries.length ? { entries, sig: JSON.stringify(entries) } : null;
+  }
+  function hangWear(holder, clone, wear, modelAssetId) {
+    const rows = wearRowsFor(wear, modelAssetId);
+    if (!holder || !clone || !rows) return;
+    holder.userData.gkModelClone = clone;
+    holder.userData.gkWearState = hangGear(holder.userData.gkWearState || null, clone, rows.entries, rows.sig, false);
   }
 
   // Kevin 1-12: het portret linksboven = jouw character zoals hij er nu uitziet (met uitrusting), in de rust-houding in
@@ -18097,7 +18116,11 @@ function resolveChunkDebugCenter(policy) {
     // draaiing). Het klikvak van de doorgang meet dit vlak: klikken of tikken daar is als op de deur klikken.
     if (mode === "game" && entity.doorwayArrow && !entity.modelAssetId) addDoorwayClickPlane(root);
     if (!useEditorModelPlaceholders(worldData, options) && entity.modelAssetId && assetById(worldData, entity.modelAssetId)?.sourcePath) {
-      loadModelInto(root, entity.modelAssetId, worldData, doorwayArrowMesh ? function (clone) { placeDoorwayArrowInFront(root, clone, doorwayArrowMesh); } : null, {
+      loadModelInto(root, entity.modelAssetId, worldData, doorwayArrowMesh || entity.wear ? function (clone) {
+        if (doorwayArrowMesh) placeDoorwayArrowInFront(root, clone, doorwayArrowMesh);
+        // M4: een NPC met kleding en uiterlijk.
+        if (entity.wear) hangWear(root, clone, entity.wear, entity.modelAssetId);
+      } : null, {
         castShadow: options.castShadow !== undefined ? options.castShadow : true,
         receiveShadow: options.receiveShadow !== undefined ? options.receiveShadow : true
       });
@@ -21521,6 +21544,8 @@ function resolveChunkDebugCenter(policy) {
       loadModelInto(group, assetId, world, function (clone) {
         // Kevin 2-12: een item op de grond in de kleur van het item (gedeelde kopie van het materiaal, het asset blijft gelijk).
         if (target?.modelTint && clone) tintGear(clone, target.modelTint);
+        // M4: een NPC die rondloopt of meeloopt, met zijn kleding en uiterlijk.
+        if (target?.wear && clone) hangWear(group, clone, target.wear, assetId);
         if (group.userData.actorAnimation) playAnimationState(group, group.userData.actorAnimation, 0);
         markRuntimeTargetTree(group, target);
         const targetRoot = group.parent;
@@ -23967,7 +23992,7 @@ function resolveChunkDebugCenter(policy) {
           scatterEntities.push(entity);
           continue;
         }
-        if (!entity?.flag && canBatchStaticProp(world, entity?.modelAssetId) && !runtimePhysicalEntityIds.has(String(entity?.id || entity?.nodeId || ""))) {
+        if (!entity?.flag && !entity?.wear && canBatchStaticProp(world, entity?.modelAssetId) && !runtimePhysicalEntityIds.has(String(entity?.id || entity?.nodeId || ""))) {
           addEntity(world, entity, { skipVisual: true });
           queueStaticPropGroup(entity.modelAssetId, {
             kind: "entity",

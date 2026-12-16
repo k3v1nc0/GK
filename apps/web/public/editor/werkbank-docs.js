@@ -11,10 +11,12 @@ import { areaCenterMm, areaCirclePointsMm, areaRectPointsMm, areaSoort, convertA
 import { QUEST_START_MODES, hasOwnSteps, objectiveText, questGraphIssues, questStartIssues, questStartMode, requirementText, stepsFromSimple } from "../shared/quest-graph.js?v=20261110-fase5";
 import { openQuestBuilder } from "./quest-builder.js?v=20261110-fase5";
 import { ATTACH_POINTS, WEAR_POINT, attachPointDef, attachPointForItem, normalizeBodyHides, tintOfItem } from "../shared/equipment-attach.js?v=20261215-m2";
-import { assetNameIndex, assetSets, bodyModelsFor, bodyNamePart, setOfItem, splitBodyName } from "../shared/character-look.js?v=20261216-m3d";
+import { assetNameIndex, assetSets, bodyModelsFor, bodyNamePart, setOfItem, setVersions, splitBodyName } from "../shared/character-look.js?v=20261216-m4";
 import { tintImage, tintedIconUrl } from "../shared/tint-icon.js?v=20261202-kleur";
 
 const DOC_MIME = "application/x-gk-doc";
+// M4 (Kevin 16-12): een hele set-map (Items of Assets) slepen = de items van de set (JSON-lijst met docKeys).
+export const SET_MIME = "application/x-gk-set";
 
 // Fase 8: waarom er geld bij kwam of wegging, in gewone woorden (grootboek-redenen).
 const REASON_TEXT = {
@@ -428,6 +430,19 @@ export function createDocBench(options = {}) {
     if (from === "zones") return (ws.zones || []).map((zone) => ({ value: zone.zoneId || zone.id, label: zone.label || zone.name || zone.zoneId || zone.id }));
     if (from === "respawnPolicies") return (ws.respawnPolicies || []).map((policy) => ({ value: policy.id, label: policy.label || policy.name || policy.id }));
     if (from === "equipmentSlots") return (ws.equipmentSlots || []).map((slot) => ({ value: slot.id, label: slot.label || slot.name || slot.id }));
+    // M4: gezichten, kapsels en baarden van het lichaam bij het model (🧍 Lichaam), anders van ✂️ Character maken.
+    if (from.startsWith("look:")) {
+      const [, list, modelField] = from.split(":");
+      const model = body[modelField || "modelAssetId"];
+      const lichaam = model ? bench.docs("body_type").map((doc) => doc.body || {}).find((entry) => entry.modelAssetId === model) : null;
+      const source = lichaam || bench.docs("character_look_settings")[0]?.body || {};
+      return (Array.isArray(source[list]) ? source[list] : []).filter(Boolean).map((id) => ({ value: id, label: assetById(id)?.name || id }));
+    }
+    if (from.startsWith("lookColors:")) {
+      const list = from.slice("lookColors:".length);
+      const colors = bench.docs("character_look_settings")[0]?.body?.[list];
+      return (Array.isArray(colors) ? colors : []).filter((color) => /^#[0-9a-f]{6}$/i.test(String(color))).map((color) => ({ value: String(color).toLowerCase(), label: String(color).toLowerCase() }));
+    }
     if (from.startsWith("clips:")) {
       const modelId = body[from.slice(6)];
       const asset = (ws.assets || []).find((entry) => entry.id === modelId);
@@ -441,6 +456,20 @@ export function createDocBench(options = {}) {
       ? field.options.map((option) => ({ value: option, label: field.optionLabels?.[option] || option, icon: field.optionIcons?.[option] || "" }))
       : dynamicOptions(field, body);
     const current = emptyValue(value) ? "" : value;
+    // M4: kleuren als vakjes (huid- en haarkleur van een NPC); (geen) = de kleur uit Blender.
+    if (field.ui?.swatches) {
+      const group = el("div", { class: "wbdSwatches", role: "radiogroup" });
+      const none = el("button", { type: "button", class: "wbdSwatch wbdSwatchNone" + (!current ? " active" : ""), title: "Geen (kleur uit Blender)", text: "∅" });
+      none.addEventListener("click", () => onChange(null));
+      group.append(none);
+      for (const option of options) {
+        const button = el("button", { type: "button", class: "wbdSwatch" + (option.value === current ? " active" : ""), title: option.label, "aria-pressed": String(option.value === current) });
+        button.style.background = option.value;
+        button.addEventListener("click", () => onChange(option.value));
+        group.append(button);
+      }
+      return group;
+    }
     // Kinderlijk simpel: weinig keuzes met icoon = grote knoppen; anders een keuzelijst.
     if (field.optionIcons && options.length <= 6) {
       const group = el("div", { class: "wbdChoices", role: "radiogroup" });
@@ -542,11 +571,24 @@ export function createDocBench(options = {}) {
       remove.addEventListener("click", () => { rows.splice(index, 1); commit(); });
       wrap.append(el("div", { class: "wbdLootRow" }, [slot].concat(numbers, [remove])));
     });
+    // M4: een hele set-map erop = alle items van de set erbij (wat er al staat blijft).
+    const addSet = (raw) => {
+      let keys = [];
+      try { keys = JSON.parse(raw || "[]"); } catch { keys = []; }
+      let added = 0;
+      for (const docKey of Array.isArray(keys) ? keys : []) {
+        if (rows.length >= (field.maxItems || 24)) break;
+        if (!kindOk(docKey) || taken(docKey)) continue;
+        rows.push(Object.assign({ ref: docKey }, Object.fromEntries(field.columns.map((column) => [column.key, column.default]))));
+        added += 1;
+      }
+      if (added) commit(); else setStatus("Die stukken staan er al in.", "");
+    };
     if (rows.length < (field.maxItems || 24)) {
       const add = dropSlot({
-        filled: false, icon: "➕", name: "", emptyText: "Sleep een " + kindNames + " hier (of kies)",
-        accepts: (transfer) => Array.from(transfer.types || []).includes(DOC_MIME),
-        onDrop: (transfer) => setRef(-1, transfer.getData(DOC_MIME)),
+        filled: false, icon: "➕", name: "", emptyText: "Sleep een " + kindNames + (field.ui?.acceptsSets ? " of een set-map 🗂️" : "") + " hier (of kies)",
+        accepts: (transfer) => Array.from(transfer.types || []).some((type) => type === DOC_MIME || (field.ui?.acceptsSets && type === SET_MIME)),
+        onDrop: (transfer) => (field.ui?.acceptsSets && Array.from(transfer.types || []).includes(SET_MIME) ? addSet(transfer.getData(SET_MIME)) : setRef(-1, transfer.getData(DOC_MIME))),
         pickerOptions: options(), onPick: (docKey) => setRef(-1, docKey)
       });
       add.classList.add("wbdSlotAdd");
@@ -1304,6 +1346,9 @@ export function createDocBench(options = {}) {
     const shownWhen = (field) => {
       // ui.hideWhen: weg zodra dat andere veld gevuld is (snelle questvelden zodra de quest eigen stappen heeft).
       if (field.ui?.hideWhen && !emptyValue(body[field.ui.hideWhen])) return false;
+      // M4: Gezicht, Kapsel, Baard en de kleuren alleen als er iets te kiezen is.
+      const from = String(field.ui?.optionsFrom || "");
+      if ((from.startsWith("look:") || from.startsWith("lookColors:")) && !dynamicOptions(field, body).length) return false;
       return whenHolds(field.ui?.when);
     };
     for (const [key, field] of Object.entries(spec.fields)) {
@@ -1877,7 +1922,14 @@ export function createDocBench(options = {}) {
       grid.append(back);
     } else {
       for (const { set, docs } of folders) {
-        const tile = el("button", { type: "button", class: "wbdTile wbdTileSet" + (bench.setPanelKey === set.key ? " active" : ""), title: "Set " + set.name + ": " + docs.length + " items · klik = set aanpassen, dubbelklik = map openen" });
+        const tile = el("button", { type: "button", class: "wbdTile wbdTileSet" + (bench.setPanelKey === set.key ? " active" : ""), draggable: "true", title: "Set " + set.name + ": " + docs.length + " items · klik = set aanpassen, dubbelklik = map openen, slepen = op Draagt van een NPC" });
+        // M4: slepen = de items van de eerste versie van de set (bijv. IJzeren) op 👕 Draagt.
+        tile.addEventListener("dragstart", (event) => {
+          const version = setVersions(set, docs)[0];
+          event.dataTransfer.setData(SET_MIME, JSON.stringify((version ? version.items.map((entry) => entry.doc) : docs).map((doc) => doc.docKey)));
+          event.dataTransfer.setData("text/plain", set.name);
+          event.dataTransfer.effectAllowed = "copyLink";
+        });
         // Kevin 16-12: het plaatje = de man met de hele set aan (getekend door de 3D-view); tot dan het eerste item.
         const image = typeof setImage === "function" ? setImage(set) : null;
         const cover = image ? el("div", { class: "wbdThumb" }, el("img", { src: image, alt: "", draggable: "false" })) : thumb(docs[0], "🗂️");

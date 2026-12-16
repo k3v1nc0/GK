@@ -195,6 +195,8 @@ export function createActorPresentation(options = {}) {
         available: true, alive: true, status, healthCurrent: record.hp, healthMax: record.hm,
         modelAssetId: npc.modelAssetId || "", modelScale: npc.modelScaleBp ? npc.modelScaleBp / 10000 : 1,
         actorClips: { idle: npc.idleClip || "", walk: npc.walkClip || "", attack: "", death: "" },
+        // M4: wat hij draagt en zijn uiterlijk (de runtime hangt het aan het model).
+        ...(npc.wear ? { wear: npc.wear } : {}),
         actorTarget: true
       };
     }
@@ -208,6 +210,8 @@ export function createActorPresentation(options = {}) {
         available: true, alive: true, status: "alive",
         modelAssetId: npc.modelAssetId || "", modelScale: npc.modelScaleBp ? npc.modelScaleBp / 10000 : 1,
         actorClips: { idle: npc.idleClip || "", walk: npc.walkClip || "", attack: "", death: "" },
+        // M4: wat hij draagt en zijn uiterlijk (de runtime hangt het aan het model).
+        ...(npc.wear ? { wear: npc.wear } : {}),
         actorTarget: true
       };
     }

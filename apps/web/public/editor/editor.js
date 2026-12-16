@@ -1,4 +1,4 @@
-import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261216-m3c";
+import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261216-m4";
 import { edgeBetweenPoints, editClosedEdges } from "./walkable-edge-tools.js?v=20261031-randen1";
 import { createTerrainEditor } from "./terrain-editor.js?v=20261209-grond1";
 import { createEditorSearch, TERRAIN_TOOL_FOR_KIND } from "./editor-search.js?v=20261130-u3h4";
@@ -12,14 +12,14 @@ import {
   normalizeTagQuery
 } from "../shared/node-contract.js?v=20261106-perf1";
 import { referenceKindFromId, referenceMatchesKinds, referencePickerSort } from "../shared/reference-utils.js?v=20261106-perf1";
-import { createDocBench, PLACED_KINDS } from "./werkbank-docs.js?v=20261216-m3d";
+import { createDocBench, PLACED_KINDS, SET_MIME } from "./werkbank-docs.js?v=20261216-m4";
 import { createAssetPicker } from "./mini-asset-picker.js?v=20261106-thumbs150";
 import { csrfFetch, rememberCsrfToken, currentCsrfToken } from "./csrf-fetch.js";
 import { createDocDrop, docKeyFromRuntimeId, docSideFromRuntimeId, regionRefAt, runtimeIdForDocKey, DOC_MIME } from "./werkbank-world.js?v=20261122-doorgang1";
 import { createRoadEditor } from "./road-editor.js?v=20261123-muur14";
 import { createRouteEditor } from "./route-editor.js?v=20261116-herstel1";
 import { createBodyFitEditor } from "./body-fit-editor.js?v=20261215-m2";
-import { SET_RARITIES, SET_SLOT_HIDES, assetSets, setItemBody, setPieceOfItem, setVersionItemBody, setVersions } from "../shared/character-look.js?v=20261216-m3d";
+import { SET_RARITIES, SET_SLOT_HIDES, assetSets, setItemBody, setPieceOfItem, setVersionItemBody, setVersions } from "../shared/character-look.js?v=20261216-m4";
 import { tintOfItem } from "../shared/equipment-attach.js?v=20261215-m2";
 import { createLampFitEditor } from "./lamp-fit-editor.js?v=20261126-l1c";
 import { AREA_EDITOR_PREFIX, AREA_SOORTEN, AREA_SOORT_ORDER, areaBodyFromNodePatch, areaCirclePointsMm, areaNodeValues, areaSoort } from "../shared/area-soorten.js?v=20261123-muur14";
@@ -31461,7 +31461,17 @@ function buildAssetSetCard(set) {
   card.className = "assetCard assetSetCard";
   card.dataset.assetSet = set.key;
   card.setAttribute("role", "button");
-  card.title = "Set " + set.name + " · " + set.assetIds.length + " assets · klik = set aanpassen, dubbelklik = map openen";
+  card.title = "Set " + set.name + " · " + set.assetIds.length + " assets · klik = set aanpassen, dubbelklik = map openen, slepen = op 👕 Draagt van een NPC";
+  // M4 (Kevin 16-12): de set op 👕 Draagt van een NPC slepen = de items van de eerste versie (bijv. IJzeren).
+  const versions = setVersions(set, editorItemDocs());
+  if (versions.length) {
+    card.draggable = true;
+    card.addEventListener("dragstart", function (event) {
+      event.dataTransfer.setData(SET_MIME, JSON.stringify(versions[0].items.map(function (entry) { return entry.doc.docKey; })));
+      event.dataTransfer.setData("text/plain", set.name);
+      event.dataTransfer.effectAllowed = "copyLink";
+    });
+  }
   const thumb = document.createElement("div");
   thumb.className = "assetThumb assetSetThumb";
   const image = setCoverImage(set);

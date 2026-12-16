@@ -5,6 +5,7 @@ import { cellKeyForPointMm, rectContains } from "../../../apps/web/public/shared
 import { LEGACY_PLAYER_ATTACK, MAX_LOOT_DEPTH } from "../../../apps/web/public/shared/combat-math.js";
 import { splitByAudience } from "../../shared/authoring/kinds.js";
 import { routePointsOf } from "../../shared/authoring/route-points.js";
+import { wearFromFields } from "../../../apps/web/public/shared/character-look.js";
 
 export const ACTOR_SECTION_VERSION = "gk-actors-1";
 export const ACTOR_DOC_KINDS = Object.freeze(["ability", "loot_table", "resource_definition", "resource_spawn", "actor_archetype", "actor_spawn"]);
@@ -198,6 +199,11 @@ export function compileActorSection(documents, options = {}) {
       modelScaleBp: doc.body.modelScaleBp || 10000, idleClip: doc.body.idleClip || null, walkClip: doc.body.walkClip || null };
     const chatter = npcChatterOf(doc.body);
     if (chatter.length) npcs[doc.body.npcId].chatter = chatter;
+    // M4 (Kevin 16-12): ook als hij rondloopt of meeloopt draagt hij zijn kleding en uiterlijk (fouten meldt de NPC-kaart zelf).
+    const lists = active.find((item) => item.kind === "body_type" && item.body?.modelAssetId && item.body.modelAssetId === doc.body.modelAssetId)?.body
+      || active.find((item) => item.kind === "character_look_settings")?.body || null;
+    const wear = wearFromFields(doc.body, lists);
+    if (wear) npcs[doc.body.npcId].wear = wear;
     // Alleen een lopende NPC heeft zijn praatafstand in de game nodig (zijn klikvak loopt met hem mee).
     const walker = npcWalkerOf(doc.body);
     if (walker) {
