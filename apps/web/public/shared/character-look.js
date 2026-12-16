@@ -177,8 +177,12 @@ export function setItemPatch(set, piece, values) {
   const level = Math.max(1, Math.min(500, Math.round(Number(v.level) || 1)));
   const value = Math.max(0, Math.round(Number(v.value) || 0));
   const tinted = (v.tintOn === "metal" || v.tintOn === "all") && /^#[0-9a-f]{6}$/i.test(String(v.tint || ""));
-  return { armorBonus: armor > 0 ? armor : null, requiredLevel: level > 1 ? level : null, rarity: typeof v.rarity === "string" && /^[a-z]+$/.test(v.rarity) ? v.rarity : "common",
+  const patch = { armorBonus: armor > 0 ? armor : null, requiredLevel: level > 1 ? level : null, rarity: typeof v.rarity === "string" && /^[a-z]+$/.test(v.rarity) ? v.rarity : "common",
     vendorValue: value > 0 ? value : null, bodyTintOn: tinted ? v.tintOn : null, bodyTint: tinted ? String(v.tint).toLowerCase() : null };
+  // Kevin 16-12: in de wereld (grond, tas, plaatje) ligt het item-model van de set (Man_<Set>_Item_<Stuk>), niet het
+  // stuk van het lijf. Ook voor items die eerder gemaakt zijn: Opslaan in het set-paneel zet het er alsnog op.
+  if (piece?.ground) patch.worldModelAssetId = piece.ground;
+  return patch;
 }
 export function withItemPatch(body, patch) {
   const out = Object.assign({}, body);
@@ -247,6 +251,9 @@ export function setVersions(set, itemDocs) {
 // (een los hernoemd item houdt zo zijn eigen naam). Geeft de nieuwe body.
 export function setVersionItemBody(set, version, entry, values) {
   const body = withItemPatch(entry.doc.body || {}, setItemPatch(set, entry.piece, values));
+  // Aan het lijf hoort het stuk van een lichaam, nooit het item-model.
+  const own = Object.values(entry.piece?.byBody || {}).find(Boolean);
+  if (own && (!body.bodyModelAssetId || body.bodyModelAssetId === entry.piece.ground)) body.bodyModelAssetId = own;
   const label = String(values?.label || "").trim();
   if (label && label !== version.label) body.displayName = (label + " " + entry.piece.word.toLowerCase()).slice(0, 80);
   return body;

@@ -3951,3 +3951,4 @@ body.terreinMode #viewportCanvas { cursor: crosshair; }
 .setPanelFitBody { margin: 0; display: grid; justify-items: center; gap: 2px; }
 .setPanelFitBody img, .setPanelFitWait { width: 150px; height: 150px; object-fit: contain; background: #0a1119; border-radius: 8px; }
 .setPanelFitWait { display: grid; place-items: center; color: #8899aa; }
+.setPanelProblem { color: #f0c674; }

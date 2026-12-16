@@ -224,4 +224,11 @@ test("M3 sets: Man_/Vrouw_IJzer_* worden 1 set; items maken, verdelen en de hele
   const updated = setVersionItemBody(set, versions[0], versions[0].items[1], next);
   assert.deepEqual([updated.armorBonus, updated.requiredLevel, updated.displayName], [18, undefined, "IJzeren borst"]);
   assert.equal(setVersionItemBody(set, versions[0], versions[0].items[1], Object.assign({}, next, { label: "Roestige" })).displayName, "Roestige borst");
+  // Kevin 16-12: een item dat eerder gemaakt is (Model = stuk van de Man) krijgt bij Opslaan het item-model van de set.
+  const benen = again[0].pieces.find((piece) => piece.word === "Benen");
+  const oud = { docKey: "item_definition:item.oud_benen", body: Object.assign({}, made[3], { worldModelAssetId: "a.man_ijzer_benen" }) };
+  const oudVersie = setVersions(again[0], [oud])[0];
+  const fixed = setVersionItemBody(again[0], oudVersie, oudVersie.items[0], oudVersie.values);
+  assert.deepEqual([fixed.worldModelAssetId, fixed.bodyModelAssetId], ["a.man_ijzer_item_benen", "a.man_ijzer_benen"], "wereld = item-model, lijf = stuk van de Man");
+  assert.equal(setItemBody(again[0], benen, "Nieuw", bodies, [], {}).worldModelAssetId, "a.man_ijzer_item_benen", "nieuwe items krijgen meteen het item-model");
 });
