@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261216-m7";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261218-tagcover1";
 import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261215-m2";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261215-m1";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
@@ -6,10 +6,10 @@ import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPres
 import { shouldApplyServerPosition as shouldApplyServerRevision } from "../shared/revision-guard.js?v=20260708-mmo02-fix3";
 import { JOIN_TICKET_PATH, PROTOCOL_NAME, PROTOCOL_VERSION, WS_PATH } from "../shared/protocol-v1.js?v=20261025-f2-client1";
 import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolationSamples, replayBufferedInputs } from "./netcode.js?v=20261119-movement2";
-import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261030-hud12";
-import { createWorldSounds } from "./world-sounds.js?v=20261116-herstel1";
+import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261219-volume2";
+import { createWorldSounds } from "./world-sounds.js?v=20261219-volume2";
 import { createActorPresentation } from "./actor-presentation.js?v=20261216-m5";
-import { createGkHud } from "./hud/gk-hud.js?v=20261215-m1";
+import { createGkHud } from "./hud/gk-hud.js?v=20261219-volume1";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -53,7 +53,7 @@ let gkHudTrees = 0; // Kevin 2-12: Instellingen > Bomen en objecten tot (meter, 
 let gkHudFull = 0; // Kevin 2-12: Instellingen > Spelers volledig (zoveel andere spelers helemaal, de rest een plaatje; 0 = zoals de editor)
 let gkHudView = 0; // Kevin 2-12: Instellingen > Mist en zicht tot (meter, gaat voor de editor; 0 = zoals de editor)
 let gkPlayerPortrait = null; // Kevin 1-12: plaatje van je character met uitrusting (portret linksboven)
-const gkHudDebug = { on: false, slot: null };
+const gkHudDebug = { on: false, slot: null, detail: false };
 const gkHudCache = { assets: null, assetMap: new Map(), modulesSource: null, modules: null, targetsAt: 0, targets: [] };
 
 // FIX-5 authoritative movement / rubberband prevention. See README/fases/MMO-01-FIX-5-*.md.
@@ -10140,8 +10140,25 @@ const npcChatterState = { checkAt: 0, next: new Map() };
 // Werkbank Fase 10 (Kevin 16-11): geluid van lopende NPC's en vliegers, 4× per seconde bijgewerkt. Uit met Muziek en geluid.
 var worldSoundsPlayer = null;
 var worldSoundsAt = 0;
+let assetAudioVolumes = {};
+let assetAudioVolumesSignature = "";
+function assetAudioGain(url) {
+  try {
+    const value = assetAudioVolumes[new URL(url, window.location.href).pathname];
+    return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1;
+  } catch { return 1; }
+}
+function applyAssetAudioVolumes(volumes) {
+  if (!volumes || typeof volumes !== "object" || Array.isArray(volumes)) return;
+  const signature = JSON.stringify(volumes);
+  if (signature === assetAudioVolumesSignature) return;
+  assetAudioVolumes = volumes;
+  assetAudioVolumesSignature = signature;
+  worldSpatial.music?.refreshVolume();
+  worldSoundsPlayer?.refreshVolume();
+}
 function worldSounds() {
-  if (!worldSoundsPlayer) worldSoundsPlayer = createWorldSounds({ maxPlaying: 4, range: 25, volume: 0.5, muted: worldSpatial.musicMuted === true });
+  if (!worldSoundsPlayer) worldSoundsPlayer = createWorldSounds({ getAssetGain: assetAudioGain, maxPlaying: 4, range: 25, volume: (worldSpatial.soundVolumePct ?? state.gameWorld?.audio?.soundVolumePct ?? 50) / 100, muted: worldSpatial.musicMuted === true });
   return worldSoundsPlayer;
 }
 function maybeWorldSounds(now = performance.now()) {
@@ -12549,7 +12566,7 @@ function ensureRuntime(world) {
     window.__GK_GAME_RUNTIME = state.runtime;
     // Nieuwe HUD: scherpe 2D-namen in plaats van de 3D-bordjes boven NPC's, vijanden en items.
     if (typeof state.runtime.setRuntimeTargetNameplatesVisible === "function") state.runtime.setRuntimeTargetNameplatesVisible(false);
-    if (gkHudDebug.on && typeof state.runtime.setPerformanceHud === "function") state.runtime.setPerformanceHud(gkHudDebug.slot);
+    if (gkHudDebug.on && typeof state.runtime.setPerformanceHud === "function") state.runtime.setPerformanceHud(gkHudDebug.slot, gkHudDebug.detail);
     if (typeof state.runtime.setPlayerPixelRatio === "function") state.runtime.setPlayerPixelRatio(gkHudPixels);
     if (typeof state.runtime.setLampLimit === "function") state.runtime.setLampLimit(gkHudLamps);
     if (typeof state.runtime.setRealLampCount === "function") state.runtime.setRealLampCount(gkHudRealLamps);
@@ -15394,6 +15411,7 @@ async function pollVersion() {
         reason: "published-world-refresh"
       });
     }
+    applyAssetAudioVolumes(data.audioVolumes);
   } catch {
     // Tijdelijke netwerkfouten worden genegeerd tijdens polling.
   }
@@ -15455,7 +15473,7 @@ function refreshWorldRegionLabel() {
   label.style.display = worldSpatial.label ? "block" : "none";
 }
 function ensureWorldMusic() {
-  if (!worldSpatial.music) worldSpatial.music = createWorldMusic({ onStateChange: refreshWorldRegionLabel, muted: worldSpatial.musicMuted === true });
+  if (!worldSpatial.music) worldSpatial.music = createWorldMusic({ getAssetGain: assetAudioGain, onStateChange: refreshWorldRegionLabel, volume: (worldSpatial.musicVolumePct ?? state.gameWorld?.audio?.musicVolumePct ?? 45) / 100, muted: worldSpatial.musicMuted === true });
   if (!worldSpatial.unlockBound) {
     worldSpatial.unlockBound = true;
     const unlock = function () { if (worldSpatial.music) worldSpatial.music.unlock(); };
@@ -15617,6 +15635,7 @@ function ensureGkHud() {
         isAdmin: state.node03.snapshot?.viewer?.isAdmin === true,
         // Camera-keuze: mag de speler zelf kiezen tussen van boven en achter je (kaart Project)?
         cameraChoice: gameCameraState()?.playerChoice === true,
+        audioDefaults: state.gameWorld?.audio || null,
         autoAttack: state.node03.autoAttack.targetId || null,
         // MMO (3-11): je groep en openstaande uitnodigingen.
         party: state.party.view,
@@ -15817,16 +15836,23 @@ function ensureGkHud() {
       gkHudRealLamps = Math.max(0, Math.min(4, Math.round(Number(value) || 0)));
       if (state.runtime && typeof state.runtime.setRealLampCount === "function") state.runtime.setRealLampCount(gkHudRealLamps);
     },
+    setAudioVolumes: function (music, sounds) {
+      worldSpatial.musicVolumePct = Math.max(0, Math.min(100, Number(music)));
+      worldSpatial.soundVolumePct = Math.max(0, Math.min(100, Number(sounds)));
+      if (worldSpatial.music) worldSpatial.music.setVolume(worldSpatial.musicVolumePct / 100);
+      if (worldSoundsPlayer) worldSoundsPlayer.setVolume(worldSpatial.soundVolumePct / 100);
+    },
     setMusic: function (on) {
       worldSpatial.musicMuted = on === false;
       if (worldSpatial.music && typeof worldSpatial.music.setMuted === "function") worldSpatial.music.setMuted(worldSpatial.musicMuted);
       worldSounds().setMuted(worldSpatial.musicMuted);
     },
-    setDebug: function (on, slot) {
-      if (gkHudDebug.on === on && gkHudDebug.slot === slot) return;
+    setDebug: function (on, slot, detail = false) {
+      if (gkHudDebug.on === on && gkHudDebug.slot === slot && gkHudDebug.detail === detail) return;
       gkHudDebug.on = on === true;
+      gkHudDebug.detail = detail === true;
       gkHudDebug.slot = slot || null;
-      if (state.runtime && typeof state.runtime.setPerformanceHud === "function") state.runtime.setPerformanceHud(gkHudDebug.on ? gkHudDebug.slot : null);
+      if (state.runtime && typeof state.runtime.setPerformanceHud === "function") state.runtime.setPerformanceHud(gkHudDebug.on ? gkHudDebug.slot : null, gkHudDebug.detail);
       refreshMmoDebugHud();
     },
     // Schermplekken voor de 2D-naamlabels boven NPC's, vijanden en items.
@@ -16131,6 +16157,10 @@ function bindGameInput() {
 
 async function start() {
   try {
+    // Basisvolumes laden voordat de eerste muziek of het eerste geluid kan starten.
+    const audioResponse = await gameFetch("/api/game/version", { headers: { Accept: "application/json" } });
+    if (!audioResponse.ok) throw new Error("Basisvolumes laden mislukt; ververs de game.");
+    applyAssetAudioVolumes((await audioResponse.json()).audioVolumes);
     // Een nieuw of volledig gereset account kiest eerst een character. Deze read-only controle
     // draait vóór /api/game/player, omdat die route anders alvast een leeg profiel zou aanmaken.
     const charactersResponse = await gameFetch("/api/game/characters", { headers: { Accept: "application/json" } });

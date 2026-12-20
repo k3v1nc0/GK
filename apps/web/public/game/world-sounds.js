@@ -3,8 +3,9 @@
 // Blokkeert de browser geluid tot de eerste klik, dan probeert de volgende ronde het gewoon opnieuw.
 export function createWorldSounds(options = {}) {
   const createAudio = options.createAudio || ((url) => new Audio(url));
+  const assetGain = options.getAssetGain || (() => 1);
   const maxPlaying = Math.max(1, Number(options.maxPlaying) || 4);
-  const baseVolume = Math.max(0, Math.min(1, Number(options.volume ?? 0.5)));
+  let baseVolume = Math.max(0, Math.min(1, Number(options.volume ?? 0.5)));
   const defaultRange = Math.max(1, Number(options.range) || 25);
   const playing = new Map(); // key -> { url, audio }
   let muted = options.muted === true;
@@ -41,7 +42,8 @@ export function createWorldSounds(options = {}) {
         playing.set(source.key, entry);
       }
       const closeness = 1 - distance / range;
-      entry.audio.volume = Math.max(0, Math.min(1, baseVolume * closeness * closeness));
+      entry.gain = closeness * closeness;
+      entry.audio.volume = Math.max(0, Math.min(1, baseVolume * entry.gain * assetGain(entry.url)));
       if (entry.audio.paused) {
         try { const result = entry.audio.play(); if (result && typeof result.catch === "function") result.catch(() => {}); } catch {}
       }
@@ -50,7 +52,7 @@ export function createWorldSounds(options = {}) {
   }
 
   // Kevin 16-11: één keer afspelen op een plek (een routepunt: de draak landt). Hooguit 4 tegelijk, verder = niet.
-  const shots = new Set();
+  const shots = new Map();
   function once(url, at, listener, range = 40) {
     if (muted || !url || !at || !listener || shots.size >= maxPlaying) return false;
     const reach = Math.max(1, Number(range) || 40);
@@ -59,8 +61,8 @@ export function createWorldSounds(options = {}) {
     let audio;
     try { audio = createAudio(url); } catch { return false; }
     const closeness = 1 - distance / reach;
-    audio.volume = Math.max(0, Math.min(1, baseVolume * 1.6 * closeness * closeness));
-    shots.add(audio);
+    audio.volume = Math.max(0, Math.min(1, baseVolume * 1.6 * closeness * closeness * assetGain(url)));
+    shots.set(audio, { url, gain: 1.6 * closeness * closeness });
     const done = () => shots.delete(audio);
     try { audio.onended = done; audio.onerror = done; } catch {}
     setTimeout(done, 15000);
@@ -72,10 +74,21 @@ export function createWorldSounds(options = {}) {
     muted = on === true;
     if (muted) {
       for (const key of Array.from(playing.keys())) stop(key);
-      for (const audio of shots) { try { audio.pause(); } catch {} }
+      for (const audio of shots.keys()) { try { audio.pause(); } catch {} }
       shots.clear();
     }
   }
 
-  return { update, once, setMuted, playingCount: () => playing.size };
+  function setVolume(value) {
+    if (!Number.isFinite(Number(value))) return;
+    baseVolume = Math.max(0, Math.min(1, Number(value)));
+    refreshVolume();
+  }
+
+  function refreshVolume() {
+    for (const entry of playing.values()) entry.audio.volume = Math.min(1, baseVolume * entry.gain * assetGain(entry.url));
+    for (const [audio, entry] of shots) audio.volume = Math.min(1, baseVolume * entry.gain * assetGain(entry.url));
+  }
+
+  return { update, once, setMuted, setVolume, refreshVolume, playingCount: () => playing.size };
 }

@@ -301,7 +301,7 @@
 .gkChoice .gkIco { width: 16px; height: 16px; flex: none; }
 .gkChoice.gkChoice--service { border-color: rgba(246, 197, 68, 0.55); }
 .gkChoice.gkOn { box-shadow: var(--gk-glow); background: #16304f; }
-.gkHud[data-mode="talk"] .gkActions, .gkHud[data-mode="dead"] .gkActions,
+.gkHud[data-mode="dead"] .gkActions,
 .gkHud[data-mode="trade"] .gkActions, .gkHud[data-mode="craft"] .gkActions { display: none; }
 
 /* dood */
@@ -346,7 +346,12 @@
 /* debug-info (alleen admin) */
 .gkDebugSlot { max-width: fit-content; left: var(--gk-edge); bottom: calc(var(--gk-edge) + 26px); pointer-events: auto; }
 .gkDebugSlot:empty { display: none; }
-.gkDebugSlot .perf-hud { position: relative; inset: auto; width: 210px; max-width: 100%; }
+.gkDebugSlot .perf-hud { position: relative; inset: auto; width: 108px; max-width: calc(100vw - 24px); padding: 4px 5px; border-radius: 6px; font-size: 9px; line-height: 1.25; box-shadow: none; }
+.gkDebugSlot .perf-hud[data-detail="1"] { width: 230px; max-height: 55vh; overflow-y: auto; pointer-events: auto; }
+.gkDebugSlot .perf-hud-rows { gap: 1px; }
+.gkDebugSlot .perf-hud-row { gap: 5px; }
+.gkDebugSlot .perf-hud-row:has(.perf-hud-value[style]) { margin-top: 3px; padding-top: 3px; border-top: 1px solid #ffffff18; }
+.gkDebugSlot .perf-hud-value { overflow-wrap: anywhere; min-width: 0; }
 
 /* ---- paneel ---- */
 .gkPanel { grid-area: panel; pointer-events: auto; display: flex; min-width: 0; min-height: 0; margin: var(--gk-edge) var(--gk-edge) var(--gk-edge) 0;
@@ -496,7 +501,7 @@
 /* uitrusting */
 .gkDoll { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(48px, 100%), 1fr)); gap: 5px; align-items: start; }
 .gkDoll > div { min-width: 0; display: grid; justify-items: center; }
-.gkDoll .gkSlot { width: 36px; max-width: 100%; height: auto; box-sizing: border-box; }
+.gkDoll .gkSlot { width: 100%; max-width: 100%; height: auto; box-sizing: border-box; }
 .gkDollMid { display: flex; align-items: center; gap: 6px; min-width: 0; margin-bottom: 6px; }
 .gkDollMid strong { min-width: 0; font-size: 11px; overflow-wrap: anywhere; }
 .gkDollMid .gkPortrait { width: 28px; height: 28px; flex: none; pointer-events: none; }
@@ -1204,7 +1209,7 @@
 .gkPanel {
   --gk-scale: 1;
   --gk-rail: 30px;
-  --gk-cellsize: 36px;
+  --gk-cellsize: 50px;
   zoom: var(--gk-interface-scale, 1);
   font-size: 12px;
   max-width: calc((100vw - 20px) / var(--gk-interface-scale, 1));
@@ -1297,8 +1302,8 @@
 .gkPanel .gkRow > .gkIco { width: 22.5px; height: 22.5px; }
 .gkPanel .gkRow > span { flex-basis: 100px; }
 .gkPanel .gkRow > .gkSeg { flex-wrap: wrap; overflow: visible; }
-.gkPanel .gkCell > img { width: 22.5px; height: 22.5px; justify-self: center; align-self: center; }
+.gkPanel .gkCell > img { width: 100%; height: 100%; justify-self: center; align-self: center; }
 .gkHud[data-orient="port"] .gkPanel { max-height: calc((100dvh - 64px) / var(--gk-interface-scale, 1)); }
-.gkPanel .gkCell { display: grid; place-items: center; padding: 3px; }
+.gkPanel .gkCell { display: grid; place-items: center; padding: 0px; }
 .gkPanel .gkDetailIcon .gkCell { padding: 2px; }
 .gkHud .gkPanel .gkSheet:has(> .gkFoot) { min-height: 82px; }

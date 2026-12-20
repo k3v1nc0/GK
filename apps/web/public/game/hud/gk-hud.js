@@ -6,7 +6,7 @@
 //   herlaad) sta je weer precies waar je was: zelfde paneel, tabblad, filter, item en scrollplek.
 // Dit bestand tekent alleen. Alle spelregels blijven op de server; game.js geeft de data en de acties (api).
 import { ICON_PATHS } from "./gk-icon-paths.js?v=20261110-fase5b";
-import { createHudMinimap } from "./gk-minimap.js?v=20261124-binnen2";
+import { createHudMinimap } from "./gk-minimap.js?v=20261218-mapscale2";
 import { formatDuration } from "../../shared/effect-math.js?v=20261102-heal2";
 import { labelOffset } from "./label-placement.js?v=20261118-label-lock1";
 import { tintImage } from "../../shared/tint-icon.js?v=20261202-kleur";
@@ -82,7 +82,8 @@ const TALK_LEAVE_M = 6;      // zo ver weglopen sluit een gesprek
 const COMBAT_MS = 6000;
 
 const DEFAULTS = { panel: null, tab: "bag", filter: "all", scroll: {}, item: null, quest: null, done: false,
-  minimap: true, zoom: 1, size: "m", music: true, combatFold: false, debug: false, icoSize: "m", panelScale: 1, icoAnim: true, icoColor: "color", map: null,
+  musicVolumePct: null, soundVolumePct: null,
+  minimap: true, zoom: 1, size: "m", music: true, combatFold: false, debug: false, debugDetail: false, tagScale: 100, icoSize: "m", panelScale: 1, icoAnim: true, icoColor: "color", map: null,
   // Een gesplitste gewone stapel blijft één serverstapel; alleen de twee tasvakjes worden lokaal onthouden.
   stackSplits: {},
   // Alleen waarden die de speler zelf in de game wijzigt mogen een gepubliceerde
@@ -237,6 +238,9 @@ function mapStore(raw, authored, overrides = {}) {
   map.miniIcon = custom("miniIcon") && saved && Number.isFinite(Number(saved.miniIcon)) ? Number(saved.miniIcon) : authored.miniIconScale;
   map.bigText = custom("bigText") && saved && Number.isFinite(Number(saved.bigText)) ? Number(saved.bigText) : authored.bigAreaTextScale;
   map.miniText = custom("miniText") && saved && Number.isFinite(Number(saved.miniText)) ? Number(saved.miniText) : authored.miniAreaTextScale;
+  for (const key of ["miniNames", "bigNames"]) {
+    map[key] = custom(key) && saved && Number.isFinite(Number(saved[key])) ? Math.max(0.5, Math.min(2, Number(saved[key]))) : 1;
+  }
   map.rotate = custom("rotate") && saved && typeof saved.rotate === "boolean" ? saved.rotate : authored.rotate;
   map.big = Object.assign({}, authored.big);
   map.mini = Object.assign({}, authored.mini);
@@ -2056,6 +2060,19 @@ export function createGkHud(api) {
       h("output", { text: Math.round(interfaceScale() * 100) + "%" })
     ]);
   }
+  function audioVolumeValue(key) {
+    return Math.max(0, Math.min(100, Math.round(num(store[key] ?? data().audioDefaults?.[key], key === "musicVolumePct" ? 45 : 50))));
+  }
+  function audioVolumeControl(key, label) {
+    const value = audioVolumeValue(key);
+    return h("label", { class: "gkScaleControl", title: label }, [
+      h("input", { type: "range", min: 0, max: 100, step: 1, value, "data-audio-volume": key, "aria-label": label }),
+      h("output", { text: value + "%" })
+    ]);
+  }
+  function syncAudioVolumes() {
+    if (typeof api.setAudioVolumes === "function") api.setAudioVolumes(audioVolumeValue("musicVolumePct"), audioVolumeValue("soundVolumePct"));
+  }
   // Kevin 26-11: Lampen tegelijk (0-32, 0 = alle).
   function lampLimitValue() {
     return Math.max(0, Math.min(32, Math.round(num(store.lamps, 0))));
@@ -2118,6 +2135,16 @@ export function createGkHud(api) {
     return h("label", { class: "gkScaleControl", title: "Spelers volledig" }, [
       h("input", { type: "range", min: 0, max: 30, step: 1, value, "data-full-players": "", "aria-label": "Spelers volledig" }),
       h("output", { text: value ? String(value) : "Editor" })
+    ]);
+  }
+  function tagScaleValue() {
+    return Math.max(25, Math.min(200, Math.round(num(store.tagScale, 100))));
+  }
+  function tagScaleControl() {
+    const value = tagScaleValue();
+    return h("label", { class: "gkScaleControl", title: "Taggrootte; 100% = editorstandaard" }, [
+      h("input", { type: "range", min: 25, max: 200, step: 5, value, "data-tag-scale": "", "aria-label": "Taggrootte" }),
+      h("output", { text: value + "%" })
     ]);
   }
   function shadowRangeValue() {
@@ -2983,7 +3010,7 @@ export function createGkHud(api) {
     if (view === "lore") parts.push(d.loreReads, Object.keys(d.lore || {}).length);
     // Kevin 2-12: merge/blobs/autoLoot erbij, anders schakelde het knopje pas om na verversen.
     if (view === "settings") parts.push(d.isAdmin, d.defeated, store.floatNums, store.nameWorld, store.namePlayers, store.nameSelf, store.pixels, store.camera, d.cameraChoice, store.merge, store.blobs, store.autoLoot, store.quality, ui.tipOpen,
-      store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthPacketLoss, store.healthBattery, store.healthClock, d.healthDefaults, ui.bots, ui.botsBusy);
+      store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthPacketLoss, store.healthBattery, store.healthClock, d.healthDefaults, d.audioDefaults, ui.bots, ui.botsBusy);
     const signature = JSON.stringify(parts);
     if (ui.sig.sheet === signature) return;
     const scrollKey = view === "bag" ? "bag:" + store.filter : view;
@@ -4269,11 +4296,15 @@ export function createGkHud(api) {
       toggle("minimap", "compass", "Minimap", "Rechtsboven. Klik op de kaart om te lopen; zoom alleen met de ronde knop rechtsonder. M of de kaartknop opent de grote kaart.", store.minimap),
       h("div", { class: "gkRow" }, [ico("treasure-map"), tipLabel("Kaarten", "Wat je op de grote en kleine kaart ziet, grootte van de kaarticonen, je pin."),
         h("button", { type: "button", class: "gkBtn", "data-act": "bigmap-open" }, ["Instellen"])]),
+      h("div", { class: "gkRow" }, [ico("resize"), tipLabel("Taggrootte", "Namen en levensbalkjes boven alle objecten en spelers. 100% volgt de standaard uit de editor. Dichtbij groter, veraf kleiner."), tagScaleControl()]),
       toggle("nameWorld", "talk", "Namen van NPC's en spullen", "Boven NPC's, vijanden, grondstoffen en items.", store.nameWorld),
       toggle("namePlayers", "person", "Namen van andere spelers", null, store.namePlayers),
       toggle("nameSelf", "person", "Mijn eigen naam", "Boven je eigen poppetje.", store.nameSelf),
       has("float_numbers_hud") ? toggle("floatNums", "heart-plus", "Zwevende getallen", "Klein boven spelers en vijanden: rood schade, groen genezen, blauw mana.", store.floatNums !== false) : null,
       toggle("music", store.music ? "musical-notes" : "speaker-off", "Muziek en geluid", null, store.music),
+      h("div", { class: "gkRow" }, [ico("musical-notes"), tipLabel("Achtergrondmuziek", "Jouw volume. 0% = stil. Muziek en geluid moet aan staan."), audioVolumeControl("musicVolumePct", "Achtergrondmuziek")]),
+      h("div", { class: "gkRow" }, [ico("speaker"), tipLabel("Gamegeluiden", "Jouw volume voor overige geluiden. 0% = stil. Muziek en geluid moet aan staan."), audioVolumeControl("soundVolumePct", "Gamegeluiden")]),
+      h("div", { class: "gkRow" }, [ico("speaker"), h("span", { text: "Standaardvolumes" }), h("button", { type: "button", class: "gkBtn", "data-act": "audio-reset" }, ["Herstellen"])]),
       toggle("combatFold", "crossed-swords", "Paneel klein tijdens gevecht", "Op een telefoon of smal venster: na het gevecht komt het terug.", store.combatFold),
       h("div", { class: "gkRow" }, [ico("resize"), tipLabel("Grootte van het scherm", "Knoppen, kaart en paneel."), sizes]),
       data().cameraChoice ? h("div", { class: "gkRow" }, [ico("compass"), tipLabel("Camera", "Van boven: klik of tik om te lopen. Achter je: draai met de rechtermuisknop of door te slepen, loop met WASD of de joystick."),
@@ -4286,7 +4317,8 @@ export function createGkHud(api) {
           return h("button", { type: "button", class: (store.icoColor === pair[0] ? "gkOn" : "") + " gkSwatch gkSwatch--" + pair[0], "data-act": "icocolor", "data-id": pair[0], title: pair[1] }, [pair[1]]);
         }))]),
       toggle("icoAnim", "sparkles", "Bewegende iconen", "Het actieve tabblad en de knoppen bewegen zachtjes.", store.icoAnim),
-      d.isAdmin ? toggle("debug", "crown", "Prestatie-info (admin)", "FPS, frame-tijd, GPU en netwerk linksonder.", store.debug) : null
+      d.isAdmin ? toggle("debug", "crown", "Prestatie-info (admin)", "Klein venster met FPS, frametijd, draws en tris.", store.debug) : null,
+      d.isAdmin ? toggle("debugDetail", "info", "Extra detail (prestatie-info)", "GPU/CPU en geschatte tris per soort en model, inclusief schaduw. Alleen gemeten als prestatie-info aan staat.", store.debugDetail) : null
     ]).filter(Boolean);
     const list = h("div", { class: "gkList" }, [
       h("div", { class: "gkRow" }, [ico("magic-portal"), tipLabel("Vastgelopen?", "Terug naar je laatste portal of respawnplek."),
@@ -4643,8 +4675,9 @@ export function createGkHud(api) {
   }
 
   function syncSettings() {
-    const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.blobs, store.gearRange, store.shadow, store.objects, store.download, store.view, store.fullPlayers, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
-      store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthPacketLoss, store.healthBattery, store.healthClock, data().healthDefaults]);
+    const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.blobs, store.gearRange, store.shadow, store.objects, store.download, store.view, store.fullPlayers, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, store.debugDetail, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
+      store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthPacketLoss, store.healthBattery, store.healthClock, data().healthDefaults,
+      store.musicVolumePct, store.soundVolumePct, data().audioDefaults]);
     if (ui.sig.settings === signature) return;
     ui.sig.settings = signature;
     root.dataset.ico = "m";
@@ -4666,8 +4699,9 @@ export function createGkHud(api) {
     if (typeof api.setViewRange === "function") api.setViewRange(viewRangeValue());
     if (typeof api.setFullPlayers === "function") api.setFullPlayers(fullPlayersValue());
     if (typeof api.setCameraMode === "function") api.setCameraMode(data().cameraChoice ? (store.camera || null) : null);
+    syncAudioVolumes();
     api.setMusic(store.music);
-    api.setDebug(Boolean(store.debug && data().isAdmin), debugSlot);
+    api.setDebug(Boolean(store.debug && data().isAdmin), debugSlot, store.debugDetail === true);
     syncConnectionMetricVisibility();
   }
 
@@ -4891,16 +4925,18 @@ export function createGkHud(api) {
     }
     for (const { el } of placements) {
       if (el.gkSizeKey) continue;
-      const rect = el.getBoundingClientRect();
-      el.gkWidth = rect.width;
-      el.gkHeight = rect.height;
+      // Meet de vaste layoutmaat, zonder de perspectiefschaal van het vorige frame.
+      el.gkWidth = el.offsetWidth;
+      el.gkHeight = el.offsetHeight;
       el.gkSizeKey = sizeKey;
       el.gkMeasuredAt = now;
     }
     const ratio = window.devicePixelRatio || 1;
     for (const { el, anchor } of placements) {
-      const at = labelOffset(anchor.x, anchor.y, el.gkWidth, el.gkHeight, labelRect.left, labelRect.top, ratio);
-      const transform = "translate3d(" + at.x + "px," + at.y + "px,0)";
+      const scale = (Number.isFinite(anchor.labelScale) ? Math.max(0, anchor.labelScale) : 1) * tagScaleValue() / 100;
+      const at = labelOffset(anchor.x, anchor.y, el.gkWidth * scale, el.gkHeight * scale, labelRect.left, labelRect.top, ratio);
+      const transform = "translate3d(" + at.x + "px," + at.y + "px,0) scale(" + scale + ")";
+      el.style.transformOrigin = "top left";
       if (el.gkTransform !== transform) {
         el.gkTransform = transform;
         el.style.transform = transform;
@@ -5036,7 +5072,7 @@ export function createGkHud(api) {
       radius: zoom, markers, quest: questTarget, questArea: mapQuestArea(), questMarks: mapQuestMarks(live, where), pin: sm.allowPin ? mapPin(where) : null,
       show: sm.mini, iconScale: sm.miniIcon, areas: areaLabels(live), textScale: sm.miniText, styles: sm.styles, shape: sm.shape,
       fixedIconSize: sm.miniFixedIconSize, iconReferenceSpan: sm.zoomLevels[Math.max(0, Math.min(sm.zoomLevels.length - 1, sm.defaultZoomIndex))],
-      areaColor: sm.area.color, showNames: sm.miniShowMarkerNames, nameFontPx: sm.miniMarkerNameSizePx,
+      areaColor: sm.area.color, showNames: sm.miniShowMarkerNames, nameFontPx: sm.miniMarkerNameSizePx * sm.miniNames,
       nameColor: sm.markerNameColor, backgroundColor: sm.backgroundColor });
     const rounded = Math.round(num(north));
     if (ui.sig.north !== rounded) {
@@ -5319,7 +5355,7 @@ export function createGkHud(api) {
     const result = minimap.drawFull(bigCanvas, { world: live.world, center: live.position, facingDeg: live.facingDeg, markers,
       quest: quest ? Object.assign({ name: trackedQuest()?.displayName || "" }, quest) : null, questArea: mapQuestArea(), questMarks: mapQuestMarks(live, where),
       pin: sm.allowPin ? mapPin(where) : null, span: sm.span, focus: ui.bigFocus, show: sm.big, iconScale: sm.bigIcon, areas: areaLabels(live), textScale: sm.bigText,
-      styles: sm.styles, areaColor: sm.area.color, showNames: sm.bigShowMarkerNames, nameFontPx: sm.bigMarkerNameSizePx,
+      styles: sm.styles, areaColor: sm.area.color, showNames: sm.bigShowMarkerNames, nameFontPx: sm.bigMarkerNameSizePx * sm.bigNames,
       fixedIconSize: sm.bigFixedIconSize, iconReferenceSpan: sm.bigSpanMeters,
       nameColor: sm.markerNameColor, backgroundColor: sm.backgroundColor, showScale: sm.bigShowScale, showCoordinates: sm.bigShowCoordinates });
     ui.bigView = result;
@@ -5388,6 +5424,7 @@ export function createGkHud(api) {
             h("button", { type: "button", class: "gkSwitch" + (sm.rotate !== false ? " gkOn" : ""), "data-act": "maprotate", role: "switch",
               "aria-checked": sm.rotate !== false ? "true" : "false", title: "Aan = jouw kijkrichting boven, uit = noorden boven" })])]),
         h("div", { class: "gkLegendBox" }, [h("div", { class: "gkLegendSub", text: "Grootte van de gebiedsnamen (zoomen mee)" }), slide("bigText", "Grote kaart"), slide("miniText", "Minimap")]),
+        h("div", { class: "gkLegendBox" }, [h("div", { class: "gkLegendSub", text: "Namen bij iconen (100% = editor)" }), slide("bigNames", "Grote kaart"), slide("miniNames", "Minimap")]),
         pinBox,
         h("p", { class: "gkLegendNote", text: "Slepen = schuiven. Scrollen, knijpen of + en − = zoomen."
           + (sm.allowPin ? " Tik op een lege plek voor een pin." : "")
@@ -6299,6 +6336,14 @@ export function createGkHud(api) {
         store[id] = id.startsWith("health") ? !healthSettingOn(id) : !store[id];
         if (id === "minimap") markMapOverride("minimap");
         save(); ui.effective = ""; render(); break;
+      case "audio-reset":
+        store.musicVolumePct = null;
+        store.soundVolumePct = null;
+        syncAudioVolumes();
+        save();
+        ui.sig.sheet = "";
+        renderSheet();
+        break;
       case "size": store.size = id; save(); ui.effective = ""; render(); break;
       case "play": playCharacter(el.dataset.class, el.dataset.model || null); break;
       // U2b: character maken.
@@ -6804,6 +6849,15 @@ export function createGkHud(api) {
 
   root.addEventListener("click", onClick);
   root.addEventListener("input", function (event) {
+    if (event.target.matches("[data-audio-volume]")) {
+      const key = event.target.dataset.audioVolume;
+      if (key !== "musicVolumePct" && key !== "soundVolumePct") return;
+      store[key] = Math.max(0, Math.min(100, Math.round(Number(event.target.value) || 0)));
+      event.target.nextElementSibling.textContent = store[key] + "%";
+      syncAudioVolumes();
+      save();
+      return;
+    }
     if (event.target.matches("[data-lamp-limit]")) {
       store.lamps = Math.max(0, Math.min(32, Math.round(Number(event.target.value) || 0)));
       event.target.nextElementSibling.textContent = store.lamps ? String(store.lamps) : "Alle";
@@ -6843,6 +6897,12 @@ export function createGkHud(api) {
       store.fullPlayers = Math.max(0, Math.min(30, Math.round(Number(event.target.value) || 0)));
       event.target.nextElementSibling.textContent = store.fullPlayers ? String(store.fullPlayers) : "Editor";
       if (typeof api.setFullPlayers === "function") api.setFullPlayers(store.fullPlayers);
+      save();
+      return;
+    }
+    if (event.target.matches("[data-tag-scale]")) {
+      store.tagScale = Math.max(25, Math.min(200, Math.round(Number(event.target.value) || 100)));
+      event.target.nextElementSibling.textContent = store.tagScale + "%";
       save();
       return;
     }

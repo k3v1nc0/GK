@@ -838,7 +838,7 @@ export function createHudMinimap(canvas, textureUrl, onUpdate) {
   }
 
   function drawAreaNames(g, areas, toScreen, fontPx, inside, color) {
-    if (!Array.isArray(areas) || !areas.length) return;
+    if (!Array.isArray(areas) || !areas.length || fontPx < 3) return;
     g.save();
     // Kevin 8-11: minder vet en een dunnere rand, anders loopt de tekst dicht en is hij niet te lezen.
     g.font = "italic 600 " + Math.round(fontPx) + "px Georgia, 'Times New Roman', serif";
@@ -861,9 +861,9 @@ export function createHudMinimap(canvas, textureUrl, onUpdate) {
 
   function drawMarkerName(g, name, x, y, fontPx, color, offset) {
     const text = String(name || "").trim().slice(0, 34);
-    if (!text) return;
+    if (!text || fontPx < 3) return;
     g.save();
-    g.font = "600 " + Math.max(6, Math.round(fontPx)) + "px system-ui, sans-serif";
+    g.font = "600 " + Math.round(fontPx) + "px system-ui, sans-serif";
     g.textAlign = "center";
     g.textBaseline = "bottom";
     g.lineJoin = "round";
@@ -915,23 +915,20 @@ export function createHudMinimap(canvas, textureUrl, onUpdate) {
       drawGround(ctx, { minX: cx - reach, maxX: cx + reach, minZ: cz - reach, maxZ: cz + reach }, k, view.world, bounds);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
-    // Deze ene zoomkeuze geldt voor iedere presentatielaag boven op de bake:
-    // iconen, namen bij iconen en gebiedsteksten. Aan = vaste CSS-pixels.
+    // Alle kaartlagen krimpen bij uitzoomen. De vaste-maatoptie begrenst alleen het vergroten.
     const fixedOverlaySize = view.fixedIconSize !== false;
-    const zoomOverlayScale = fixedOverlaySize ? 1
-      : Math.max(0.4, Math.min(2.5, num(view.iconReferenceSpan, view.radius) / Math.max(1, num(view.radius, 60))));
+    const zoomOverlayScale = Math.min(fixedOverlaySize ? 1 : 2.5,
+      Math.max(1, num(view.iconReferenceSpan, 60)) / Math.max(1, num(view.radius, 60)));
     const dot = Math.max(3, size * 0.028) * iconScale(view.iconScale) * zoomOverlayScale;
     const show = view.show || {};
     const nameRatio = size / Math.max(1, canvas.clientWidth || 120);
-    const markerNameFont = Math.max(6, num(view.nameFontPx, 10)) * nameRatio * zoomOverlayScale;
+    const markerNameFont = Math.max(1, num(view.nameFontPx, 10)) * nameRatio * zoomOverlayScale;
     const insideMap = function (p, pad = 0) {
       return roundMap
         ? Math.hypot(p.x - half, p.y - half) <= half - pad
         : p.x >= pad && p.y >= pad && p.x <= size - pad && p.y <= size - pad;
     };
-    const areaFont = (fixedOverlaySize
-      ? size * 0.075
-      : Math.max(size * 0.05, Math.min(size * 0.14, size * 0.075 * 60 / Math.max(5, num(view.radius, 60))))) * textScale(view.textScale);
+    const areaFont = size * 0.075 * zoomOverlayScale * textScale(view.textScale);
     const mapEdge = function (p, pad = dot * 2.2) {
       if (!roundMap) {
         if (insideMap(p, pad)) return null;
@@ -1029,14 +1026,14 @@ export function createHudMinimap(canvas, textureUrl, onUpdate) {
     drawGround(g, { minX: cx - halfSpan, maxX: cx + halfSpan, minZ: cz - halfSpan, maxZ: cz + halfSpan }, k, view.world, bounds);
     g.setTransform(1, 0, 0, 1, 0, 0);
     const fixedOverlaySize = view.fixedIconSize !== false;
-    const zoomOverlayScale = fixedOverlaySize ? 1
-      : Math.max(0.4, Math.min(2.5, num(view.iconReferenceSpan, span) / Math.max(MIN_SPAN_M, span)));
+    const zoomOverlayScale = Math.min(fixedOverlaySize ? 1 : 2.5,
+      Math.max(MIN_SPAN_M, num(view.iconReferenceSpan, 160)) / Math.max(MIN_SPAN_M, span));
     const dot = 4.5 * ratio * iconScale(view.iconScale) * zoomOverlayScale;
     const show = view.show || {};
     const hits = [];
     const margin = dot * 3;
-    const markerNameFont = Math.max(6, num(view.nameFontPx, 12)) * ratio * zoomOverlayScale;
-    const areaFont = (fixedOverlaySize ? 15 : Math.max(9, Math.min(40, 15 * 160 / span))) * ratio * textScale(view.textScale);
+    const markerNameFont = Math.max(1, num(view.nameFontPx, 12)) * ratio * zoomOverlayScale;
+    const areaFont = 15 * zoomOverlayScale * ratio * textScale(view.textScale);
     if (view.questArea && show.quest !== false) drawQuestArea(g, view.questArea, toScreen, Math.max(1.5, 2 * ratio));
     if (show.area !== false) drawAreaNames(g, view.areas, toScreen, areaFont, function (p) { return p.x > -size * 0.2 && p.y > 0 && p.x < size * 1.2 && p.y < size; }, view.areaColor);
     for (const marker of Array.isArray(view.markers) ? view.markers : []) {

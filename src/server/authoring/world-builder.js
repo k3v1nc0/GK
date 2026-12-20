@@ -351,6 +351,7 @@ export function baseRuntimeWorld(data = {}, options = {}) {
     dayNight: { dayMinutes: Number(settings.dayMinutes), nightMinutes: Number(settings.nightMinutes), nightLightPct: Number(settings.nightLightPct),
       daySkyColor: sky, nightSkyColor: nightSky },
     sky: skyConfig,
+    audio: { musicVolumePct: Number(settings.musicVolumePct), soundVolumePct: Number(settings.soundVolumePct) },
     render: { colorStyle: settings.colorStyle === "filmic" ? "filmic" : "neutral",
       metalLight: Number(settings.metalLight), metalShine: Number(settings.metalShine) },
     lights: [

@@ -153,6 +153,10 @@ export const WORLD_KINDS = {
         help("De kleur van de lucht 's nachts (boven). Overdag is het de Kleur van de lucht.", "Donkerblauw, bijv. #0e1a33.", "De nacht ziet er grijs uit → kies een donkerder blauw."), { group: DAY_GROUP }),
       nightHorizonColor: color("Kleur van de horizon 's nachts", "🌃", "#1a2747",
         help("De kleur onderaan de lucht 's nachts (alleen met Lucht met zon en wolken aan). Mist krijgt ook deze kleur.", "Iets lichter dan de nachtlucht, bijv. #1a2747.", "Harde rand tussen wereld en lucht 's nachts → kies een kleur die op je donkere bergen lijkt."), { group: DAY_GROUP, when: SKY_ON }),
+      musicVolumePct: num("Volume achtergrondmuziek", "🎵", 45, 0, 100, 1, "%",
+        help("Standaardvolume voor alle achtergrondmuziek, ook in gebieden.", "0% = stil, 100% = maximaal. Spelers kunnen zelf een ander volume kiezen.", "Muziek overheerst → zet dit lager.")),
+      soundVolumePct: num("Volume gamegeluiden", "🔊", 50, 0, 100, 1, "%",
+        help("Standaardvolume voor overige gamegeluiden, zoals NPC's en dieren.", "0% = stil, 100% = maximaal. De afstand tot het geluid blijft meetellen. Spelers kunnen zelf een ander volume kiezen.", "Geluiden overheersen → zet dit lager.")),
       // Terugbouw zonder nodes: muziek voor de hele wereld (een gebied of deelgebied met eigen muziek gaat voor).
       musicAssetId: { type: "asset", assetType: "audio", required: false, maxLength: 160, audience: "client", label: "Muziek",
         ui: ui("🎵", "asset", "instellingen", { more: true }), default: null,

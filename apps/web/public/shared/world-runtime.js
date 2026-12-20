@@ -6356,7 +6356,7 @@ export function createGkWorldRuntime(canvas, options = {}) {
         updateSelectionHelper();
       }
     }
-    syncWorldShadowCasterState(currentShadowPolicy().enabled === true);
+    syncWorldShadowCasterState((mode === "game" ? shadowPolicy : currentShadowPolicy()).enabled === true);
     if (hudRefreshNeeded) renderHud();
   }
 
@@ -7332,9 +7332,14 @@ function resolveChunkDebugCenter(policy) {
     if (shadowPolicyView.base !== shadowPolicy || shadowPolicyView.range !== shadowRangeOverride) {
       shadowPolicyView.base = shadowPolicy;
       shadowPolicyView.range = shadowRangeOverride;
+      const cameraSize = Math.min(Math.max(1, num(shadowPolicy.cameraSize, 70)), shadowRangeOverride);
       shadowPolicyView.value = shadowRangeOverride === 0
         ? Object.assign({}, shadowPolicy, { enabled: false })
-        : Object.assign({}, shadowPolicy, { cameraSize: Math.min(Math.max(1, num(shadowPolicy.cameraSize, 70)), shadowRangeOverride) });
+        : Object.assign({}, shadowPolicy, {
+          cameraSize,
+          // Het snapraster moet binnen het kleinere schaduwgebied blijven.
+          snapWorldUnits: Math.min(Math.max(1, num(shadowPolicy.snapWorldUnits, 10)), Math.max(1, cameraSize / 2))
+        });
     }
     return shadowPolicyView.value;
   }
@@ -7342,6 +7347,12 @@ function resolveChunkDebugCenter(policy) {
     const next = value === null || value === undefined ? null : clamp(Math.round(num(value, 20)), 0, 100);
     if (next === shadowRangeOverride) return;
     shadowRangeOverride = next;
+    const policy = currentShadowPolicy();
+    if (stableSunShadowController?.setPolicy) stableSunShadowController.setPolicy(policy);
+    applyRendererShadowPolicy(policy);
+    updateShadowAnchor(chunkRuntimeState, "shadow-range");
+    gearMerge.checkedAt = -Infinity;
+    if (!policy.enabled && blobShadows.mesh) blobShadows.mesh.count = 0;
     if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
     requestRender("shadow-range");
   }
@@ -8025,8 +8036,9 @@ function resolveChunkDebugCenter(policy) {
 
   stableSunShadowController = createStableSunShadowController({ mode: mode, scene: scene, renderer: renderer, camera: camera });
 
+  // Bewaar de wereldrechten op meshes; de speler schakelt de renderer, niet deze rechten.
   function staticPropShadowOptions() {
-    const policy = currentShadowPolicy();
+    const policy = mode === "game" ? shadowPolicy : currentShadowPolicy();
     const shadowEnabled = policy.enabled === true;
     const multiZoneWorld = Array.isArray(world?.zoneGrounds) && world.zoneGrounds.length > 1;
     return {
@@ -8036,7 +8048,7 @@ function resolveChunkDebugCenter(policy) {
   }
 
   function scatterShadowOptions() {
-    const policy = currentShadowPolicy();
+    const policy = mode === "game" ? shadowPolicy : currentShadowPolicy();
     const shadowsEnabled = policy.enabled === true;
     return {
       castShadow: shadowsEnabled && policy.scatterCast === true,
@@ -8047,19 +8059,19 @@ function resolveChunkDebugCenter(policy) {
   // Bewegende/klikbare wereldobjecten worden niet als static prop of scatter
   // gebouwd. Zij horen wel allemaal schaduw te geven zolang schaduw aan staat.
   function dynamicWorldShadowOptions() {
-    const enabled = currentShadowPolicy().enabled === true;
+    const enabled = (mode === "game" ? shadowPolicy : currentShadowPolicy()).enabled === true;
     return { castShadow: enabled, receiveShadow: enabled };
   }
 
   function groundShadowOptions() {
-    const policy = currentShadowPolicy();
+    const policy = mode === "game" ? shadowPolicy : currentShadowPolicy();
     return {
       receiveShadow: policy.enabled === true && policy.groundReceives !== false
     };
   }
 
   function terrainShadowOptions() {
-    const policy = currentShadowPolicy();
+    const policy = mode === "game" ? shadowPolicy : currentShadowPolicy();
     return {
       receiveShadow: policy.enabled === true && policy.terrainReceives !== false
     };
@@ -9027,6 +9039,15 @@ function resolveChunkDebugCenter(policy) {
         || buildChunkFrameSyncSignature(chunkPolicy) !== chunkFrameDebugSignature;
     }
     if (shouldSyncChunkState) syncChunkDebugState("frame");
+    else if (mode === "game" && currentShadowPolicy().enabled) {
+      // Binnen een chunk kan de speler het kleine schaduwgebied al verlaten.
+      const policy = currentShadowPolicy();
+      const focus = resolveStableShadowFocus({ mode, policy, player: player.pos, camTarget,
+        worldCenter: policy.focusMode === "world_center" ? resolveWorldContentCenter(world) : null, groundY: num(world?.ground?.y, 0) });
+      if (focus.snappedFocus.x !== shadowAnchorState.x || focus.snappedFocus.z !== shadowAnchorState.z) {
+        updateShadowAnchor(chunkRuntimeState, "shadow-follow");
+      }
+    }
     // Kevin 9-12: wat dit beeld net gebouwd is (vakken) meteen weg als het buiten de cirkel staat, nog voor het tekenen.
     if (mode === "game" && shouldSyncChunkState) updateFarCull(time);
     if (terrainLayer.active) {
@@ -13532,7 +13553,7 @@ function resolveChunkDebugCenter(policy) {
     addZoneGrounds(bakeWorld);
     addScatterGroundCovers(bakeWorld);
     addZoneEdgeFadeOverlays(bakeWorld);
-    syncWorldShadowCasterState(currentShadowPolicy().enabled === true);
+    syncWorldShadowCasterState((mode === "game" ? shadowPolicy : currentShadowPolicy()).enabled === true);
     for (const entry of chunkRuntimeEntries) {
       if (entry?.object && (entry.type === "entity" || entry.type === "scatter" || entry.type === "interactable" || entry.type === "staticProp")) {
         hideRoot(entry.object);
@@ -13724,7 +13745,7 @@ function resolveChunkDebugCenter(policy) {
       addZoneGrounds(world);
       addScatterGroundCovers(world);
       addZoneEdgeFadeOverlays(world);
-      syncWorldShadowCasterState(currentShadowPolicy().enabled === true);
+      syncWorldShadowCasterState((mode === "game" ? shadowPolicy : currentShadowPolicy()).enabled === true);
       syncChunkDebugState("minimap-bake-restore-chunks", { force: true });
       if (temporaryGround?.mesh) {
         temporaryGround.mesh.userData.terrainChunkDisposed = true;
@@ -20586,7 +20607,8 @@ function resolveChunkDebugCenter(policy) {
     return state;
   }
   function visionCapacity(state, floats) {
-    if (state.capacity >= floats) return;
+    // Ook bij nul punten moet de eerste buffer nog worden aangemaakt.
+    if (state.geometry && state.capacity >= floats) return;
     if (state.geometry) { state.group.remove(state.back, state.front); state.geometry.dispose(); }
     state.capacity = Math.max(4096, Math.ceil(floats * 1.5));
     state.geometry = new THREE.BufferGeometry();
@@ -20671,6 +20693,33 @@ function resolveChunkDebugCenter(policy) {
     state.back.visible = state.front.visible = out.length > 0;
   }
 
+  // Goedkope tag-afdekking: hergebruik botsvormen en modelhoogtes, geen raycast op alle driehoeken.
+  // Vanaf het doel kijken voorkomt dat zijn eigen botsvorm zijn naam verbergt.
+  function labelHiddenBySolid(target, cameraPosition) {
+    const dx = cameraPosition.x - target.x, dy = cameraPosition.y - target.y, dz = cameraPosition.z - target.z;
+    const distance = Math.hypot(dx, dy, dz);
+    if (distance <= 0.2) return false;
+    const ox = dx / distance, oy = dy / distance, oz = dz / distance;
+    const limit = distance - 0.1;
+    if (thirdPersonPolygonClear(target, ox, oy, oz, limit) < limit) return true;
+    const a = ox * ox + oz * oz;
+    if (a < 0.000001) return false;
+    for (const solid of predictionSolids) {
+      if (!solid || solid.enabled === false || solid.points?.length >= 3) continue;
+      const radius = num(solid.radius, 0);
+      if (radius <= 0) continue;
+      const x = target.x - solid.x, z = target.z - solid.z;
+      const c = x * x + z * z - radius * radius;
+      if (c <= 0 || x * x + z * z > (distance + radius) ** 2) continue;
+      const b = x * ox + z * oz;
+      const discriminant = b * b - a * c;
+      if (discriminant < 0) continue;
+      const t = (-b - Math.sqrt(discriminant)) / a;
+      if (t > 0.1 && t < limit && target.y + oy * t <= cameraSolidTop(solid)) return true;
+    }
+    return false;
+  }
+
   function hiddenBehindWall(from, to) {
     if (!wallSightPieces.length) return false;
     const dx = to.x - from.x, dz = to.z - from.z, dy = to.y - from.y;
@@ -20696,6 +20745,7 @@ function resolveChunkDebugCenter(policy) {
     if (!camera || !canvas) return list;
     const rect = canvas.getBoundingClientRect();
     const point = new THREE.Vector3();
+    const viewPoint = new THREE.Vector3();
     const sightPoint = new THREE.Vector3();
     const sightDirection = new THREE.Vector3();
     const now = performance.now();
@@ -20712,9 +20762,15 @@ function resolveChunkDebugCenter(policy) {
       if (indoorOutline && !pointInOutline(indoorOutline, point.x, point.z)) return;
       const distance = origin ? Math.hypot(point.x - origin.x, point.z - origin.z) : camera.position.distanceTo(point);
       if (!(distance <= maxDistance)) return;
+      // Een standaardletter (13 px) is 22 cm hoog in de wereld, als een billboard.
+      // Cameradiepte en projectie houden afstand, zoom en schermgrootte gelijk aan het 3D-beeld.
+      const depth = -viewPoint.copy(point).applyMatrix4(camera.matrixWorldInverse).z;
+      if (depth <= 0) return;
+      const labelScale = (0.22 * rect.height * camera.projectionMatrix.elements[5])
+        / (2 * 13 * (camera.isPerspectiveCamera ? depth : 1));
       point.project(camera);
       if (!(point.z >= -1 && point.z <= 1) || Math.abs(point.x) > 1.05 || Math.abs(point.y) > 1.05) return;
-      if (terrainLayer.active || wallSightPieces.length) {
+      if (terrainLayer.active || wallSightPieces.length || predictionSolids.length) {
         // Kijk naar het model zelf: de naam kan nog boven een berg uitsteken.
         // Maximaal tien keer per seconde per doel.
         // Verborgen labels bereiken de DOM-opbouw en plaatsing in de HUD niet.
@@ -20724,6 +20780,7 @@ function resolveChunkDebugCenter(policy) {
           const sightDistance = sightDirection.length();
           visible = sightDistance <= 1 || !terrainLayer.active || !terrainLayer.raycast(camera.position, sightDirection.normalize(), sightDistance - 0.1);
           if (visible && hiddenBehindWall(camera.position, sightPoint)) visible = false;
+          if (visible && labelHiddenBySolid(sightPoint, camera.position)) visible = false;
           terrainLabelVisibility.set(id, visible);
         }
         if (!visible) return;
@@ -20733,6 +20790,7 @@ function resolveChunkDebugCenter(policy) {
         x: rect.left + (point.x * 0.5 + 0.5) * rect.width,
         y: rect.top + (-point.y * 0.5 + 0.5) * rect.height,
         distance,
+        labelScale,
         fontSizePx: presentation.labelFontSizePx
       }, extra || null));
     };
@@ -22955,7 +23013,7 @@ function resolveChunkDebugCenter(policy) {
     if (metrics.showDrawCalls !== false) addRow("drawCalls", "Draw");
     // Kevin 2-12: waar de draws vandaan komen (per soort + de duurste modellen), om gericht onder de 60 te komen.
     // Kevin 2-12: tris hooguit 70.000, dus ook per soort en de zwaarste modellen.
-    if (metrics.showDrawCalls !== false) {
+    if (metrics.showDrawCalls !== false && metrics.showDrawBreakdown !== false) {
       for (const [key, labelText] of [["drawSplit", "Draw per soort"], ["drawTop", "Meeste draws"], ["trisSplit", "Tris per soort"], ["trisTop", "Meeste tris"]]) {
         addRow(key, labelText);
         // Lange lijst: onder elkaar, onder het label (het paneel is smal).
@@ -22983,6 +23041,18 @@ function resolveChunkDebugCenter(policy) {
     if (metrics.showChunkCulling === true) addRow("terrainHidden", "Terrain H");
     if (metrics.showChunkCulling === true) addRow("terrainResident", "Terrain R");
     if (metrics.showChunkCulling === true) addRow("terrainChunks", "T Chunks");
+    if (mod.id === "gk_perf") {
+      title.remove();
+      const labels = { fps: "fps", frameMs: "ms", drawCalls: "draw", triangles: "tris", gpuMs: "gpu", renderCpuMs: "cpu", remoteSyncMs: "sync", softwareRenderer: "gpu", drawSplit: "draw / soort ≈", drawTop: "top draw ≈", trisSplit: "tris / soort ≈", trisTop: "top tris ≈ · beeld + schaduw" };
+      for (const [key, row] of Object.entries(rowStates)) {
+        row.row.title = row.label.textContent;
+        row.label.textContent = labels[key] || row.label.textContent.toLowerCase();
+      }
+      for (const key of ["fps", "frameMs", "drawCalls", "triangles", "gpuMs", "renderCpuMs", "remoteSyncMs", "softwareRenderer", "trisSplit", "trisTop", "drawSplit", "drawTop"]) {
+        if (rowStates[key]) rows.appendChild(rowStates[key].row);
+      }
+      root.dataset.detail = metrics.showDrawBreakdown ? "1" : "0";
+    }
     let frame = null;
     let dispose = null;
     if (mod.mount) {
@@ -23021,7 +23091,7 @@ function resolveChunkDebugCenter(policy) {
   }
 
   // Game (stap 4): prestatie-info (FPS, frame, GPU) in een eigen hoekje van de nieuwe HUD; null = weg.
-  function setPerformanceHud(mount) {
+  function setPerformanceHud(mount, detail = false) {
     const existing = hudNodes.performance.get("gk_perf");
     if (existing) {
       if (typeof existing.dispose === "function") existing.dispose();
@@ -23036,7 +23106,8 @@ function resolveChunkDebugCenter(policy) {
       keep: true,
       updateIntervalMs: 500,
       metrics: {
-        showFps: true, showFrameMs: true, showGpuMs: true, showRenderCpuMs: true, showRemoteSyncMs: true, showRenderer: true,
+        showFps: true, showFrameMs: true, showGpuMs: detail, showRenderCpuMs: detail, showRemoteSyncMs: detail, showRenderer: false,
+        showDrawBreakdown: detail, shortValues: true,
         showDrawCalls: true, showTriangles: true, showMovementStepMs: false, showMinimapDrawMs: false, showGeometries: false,
         showTextures: false, showSceneObjects: false, showEntities: false, showScatterInstances: false, showTerrainVisuals: false,
         showCollisionShapes: false
@@ -23740,7 +23811,7 @@ function resolveChunkDebugCenter(policy) {
       if (node.parent === content || node.parent === scene) { fallback = node.name || node.type; break; }
       node = node.parent;
     }
-    return String(fallback || object.name || object.type).slice(0, 24);
+    return String(fallback || object.name || object.type);
   }
   function inChunk(object) {
     for (let node = object, depth = 0; node && depth < 10; node = node.parent, depth += 1) {
@@ -23767,13 +23838,23 @@ function resolveChunkDebugCenter(policy) {
     const tris = { bundel: 0, character: 0, plaatje: 0, wereld: 0, overig: 0, schaduw: 0 };
     const byName = new Map();
     const trisByName = new Map();
+    const shadowByName = new Map();
     const trianglesOf = (object) => {
       if (object.isSprite) return 2;
       const geometry = object.geometry;
       if (!geometry?.attributes?.position) return 0;
       const elements = geometry.index ? geometry.index.count : geometry.attributes.position.count;
-      const perDraw = object.isLine || object.isPoints ? 0 : Math.floor(Math.min(elements, geometry.drawRange?.count ?? Infinity) / 3);
-      return perDraw * (object.isInstancedMesh ? Math.max(0, object.count || 0) : 1);
+      if (object.isLine || object.isPoints) return 0;
+      const start = Math.max(0, geometry.drawRange?.start || 0);
+      const end = Math.min(elements, start + (geometry.drawRange?.count ?? Infinity));
+      let count = Math.max(0, end - start);
+      if (Array.isArray(object.material)) {
+        count = (geometry.groups || []).reduce((total, group) => {
+          const material = object.material[group.materialIndex];
+          return total + (material && material.visible !== false ? Math.max(0, Math.min(end, group.start + group.count) - Math.max(start, group.start)) : 0);
+        }, 0);
+      }
+      return Math.floor(count / 3) * (object.isInstancedMesh ? Math.max(0, object.count || 0) : 1);
     };
     const seen = (object, frustum) => {
       if (!object.frustumCulled) return true;
@@ -23785,7 +23866,12 @@ function resolveChunkDebugCenter(policy) {
       if (object.isInstancedMesh && object.count === 0) return;
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       if (!materials.some((material) => material && material.visible !== false)) return;
-      const draws = Array.isArray(object.material) ? Math.max(1, object.geometry?.groups?.length || 0) : 1;
+      const draws = Array.isArray(object.material) ? (object.geometry?.groups || []).filter((group) => {
+        const material = object.material[group.materialIndex];
+        const start = object.geometry.drawRange?.start || 0;
+        const end = start + (object.geometry.drawRange?.count ?? Infinity);
+        return material && material.visible !== false && group.start < end && group.start + group.count > start;
+      }).length : 1;
       if (seen(object, drawFrustum)) {
         const kind = object.isSprite ? "plaatje" : object.isInstancedMesh ? "bundel" : object.isSkinnedMesh ? "character" : inChunk(object) ? "wereld" : "overig";
         const count = trianglesOf(object);
@@ -23795,15 +23881,23 @@ function resolveChunkDebugCenter(policy) {
         byName.set(name, (byName.get(name) || 0) + draws);
         trisByName.set(name, (trisByName.get(name) || 0) + count);
       }
-      if (shadowOn && object.castShadow && object.isMesh && seen(object, shadowFrustum)) { counts.schaduw += draws; tris.schaduw += trianglesOf(object); }
+      if (shadowOn && object.castShadow && object.isMesh && seen(object, shadowFrustum)) {
+        const count = trianglesOf(object);
+        const name = drawSourceName(object);
+        counts.schaduw += draws;
+        tris.schaduw += count;
+        byName.set(name, (byName.get(name) || 0) + draws);
+        trisByName.set(name, (trisByName.get(name) || 0) + count);
+        shadowByName.set(name, (shadowByName.get(name) || 0) + count);
+      }
     });
-    drawSplitState.split = "bundel " + counts.bundel + " · char " + counts.character + " · plaatje " + counts.plaatje
-      + "\nwereld " + counts.wereld + " · overig " + counts.overig + " · schaduw " + counts.schaduw;
+    drawSplitState.split = "batch " + counts.bundel + " · char " + counts.character + " · ui " + counts.plaatje
+      + "\nwereld " + counts.wereld + " · overig " + counts.overig + " · sch " + counts.schaduw;
     drawSplitState.top = Array.from(byName.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5).map((entry) => entry[0] + " " + entry[1]).join("\n");
-    const k = (value) => (value >= 1000 ? Math.round(value / 1000) + "k" : String(value));
-    drawSplitState.trisSplit = "bundel " + k(tris.bundel) + " · char " + k(tris.character) + " · wereld " + k(tris.wereld)
-      + "\noverig " + k(tris.overig) + " · schaduw " + k(tris.schaduw);
-    drawSplitState.trisTop = Array.from(trisByName.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5).map((entry) => entry[0] + " " + k(entry[1])).join("\n");
+    const k = formatCompactCount;
+    drawSplitState.trisSplit = "batch " + k(tris.bundel) + " · char " + k(tris.character) + " · wereld " + k(tris.wereld)
+      + "\noverig " + k(tris.overig) + " · ui " + k(tris.plaatje) + " · sch " + k(tris.schaduw);
+    drawSplitState.trisTop = Array.from(trisByName.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5).filter((entry) => entry[1] > 0).map(([name, total]) => name + " " + k(total) + " (" + k(total - (shadowByName.get(name) || 0)) + "+" + k(shadowByName.get(name) || 0) + ")").join("\n");
     return drawSplitState;
   }
 
@@ -23827,7 +23921,7 @@ function resolveChunkDebugCenter(policy) {
     }
     const gameLoopTimings = snapshot.gameLoopTimings || {};
     if (metrics.showRemoteSyncMs !== false && entry.rows.remoteSyncMs) {
-      setPerformanceRowValue(entry.rows.remoteSyncMs, formatTimingComparison(gameLoopTimings.remoteSyncMs, gameLoopTimings.remoteSyncAvgMs), toneLowerIsBetter(gameLoopTimings.remoteSyncMs, 4, 10));
+      setPerformanceRowValue(entry.rows.remoteSyncMs, (metrics.shortValues ? formatFrameMs(gameLoopTimings.remoteSyncMs) : formatTimingComparison(gameLoopTimings.remoteSyncMs, gameLoopTimings.remoteSyncAvgMs)), toneLowerIsBetter(gameLoopTimings.remoteSyncMs, 4, 10));
     }
     if (metrics.showMovementStepMs !== false && entry.rows.movementStepMs) {
       setPerformanceRowValue(entry.rows.movementStepMs, formatTimingComparison(gameLoopTimings.movementStepMs, gameLoopTimings.movementStepAvgMs), toneLowerIsBetter(gameLoopTimings.movementStepMs, 4, 10));
@@ -23840,10 +23934,10 @@ function resolveChunkDebugCenter(policy) {
     }
     if (entry.rows.gpuMs) {
       const gpuText = snapshot.gpuMs === null ? "n.v.t." : snapshot.gpuMs.toFixed(1) + "ms";
-      setPerformanceRowValue(entry.rows.gpuMs, gpuText + " · x" + Number(snapshot.pixelRatio || 1).toFixed(2), snapshot.gpuMs === null ? "neutral" : toneLowerIsBetter(snapshot.gpuMs, 10, 16));
+      setPerformanceRowValue(entry.rows.gpuMs, (metrics.shortValues ? gpuText : gpuText + " · x" + Number(snapshot.pixelRatio || 1).toFixed(2)), snapshot.gpuMs === null ? "neutral" : toneLowerIsBetter(snapshot.gpuMs, 10, 16));
     }
     if (entry.rows.renderCpuMs) {
-      setPerformanceRowValue(entry.rows.renderCpuMs, Number(snapshot.renderCpuMs || 0).toFixed(1) + "ms · " + snapshot.drawCalls + " draws", toneLowerIsBetter(snapshot.renderCpuMs, 6, 12));
+      setPerformanceRowValue(entry.rows.renderCpuMs, (metrics.shortValues ? formatFrameMs(snapshot.renderCpuMs) : Number(snapshot.renderCpuMs || 0).toFixed(1) + "ms · " + snapshot.drawCalls + " draws"), toneLowerIsBetter(snapshot.renderCpuMs, 6, 12));
     }
     if (entry.rows.softwareRenderer) {
       setPerformanceRowValue(entry.rows.softwareRenderer, "geen GPU: zet hardwareversnelling aan", "danger");

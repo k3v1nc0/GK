@@ -50,7 +50,7 @@ const extensionsByType = {
   model: new Set([".glb"]),
   texture: new Set([".png", ".jpg", ".jpeg", ".webp"]),
   image: new Set([".png", ".jpg", ".jpeg", ".webp"]),
-  audio: new Set([".mp3", ".ogg", ".wav"]),
+  audio: new Set([".mp3", ".ogg", ".opus", ".wav"]),
   data: new Set([".json"])
 };
 
@@ -543,6 +543,16 @@ export class AssetService {
     }
     const name = normalizeAssetName(patch.name);
     const category = requiredText(patch.category, "Asset category", 64);
+    const metadata = parseJson(row.metadata_json, {});
+    if (Object.prototype.hasOwnProperty.call(patch, "audioVolumePct")) {
+      const value = patch.audioVolumePct;
+      if (row.asset_type !== "audio" || typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) {
+        const error = new Error("Basisvolume moet tussen 0 en 100% liggen en is alleen voor audio.");
+        error.status = 400;
+        throw error;
+      }
+      metadata.audioVolumePct = Math.round(value * 100) / 100;
+    }
     if (this.assetNameExists(name, id)) {
       const error = new Error("Assetnaam bestaat al.");
       error.status = 409;
@@ -589,8 +599,8 @@ export class AssetService {
       }
       this.db.exec("BEGIN");
       try {
-        this.db.prepare("UPDATE asset_library SET name = ?, category = ?, source_path = ?, thumbnail_path = ?, updated_at = ? WHERE id = ?")
-          .run(name, category, nextSourcePath, nextThumbnailPath, now(), id);
+        this.db.prepare("UPDATE asset_library SET name = ?, category = ?, source_path = ?, thumbnail_path = ?, metadata_json = ?, updated_at = ? WHERE id = ?")
+          .run(name, category, nextSourcePath, nextThumbnailPath, JSON.stringify(metadata), now(), id);
         this.updateStoredAssetPaths(id, nextSourcePath, nextThumbnailPath);
         this.db.exec("COMMIT");
       } catch (error) {
@@ -607,6 +617,15 @@ export class AssetService {
       throw error;
     }
     return this.get(id);
+  }
+
+  audioVolumes() {
+    const volumes = {};
+    for (const row of this.db.prepare("SELECT source_path, metadata_json FROM asset_library WHERE asset_type = 'audio'").all()) {
+      const value = parseJson(row.metadata_json, {}).audioVolumePct;
+      volumes[row.source_path] = typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(100, value)) / 100 : 1;
+    }
+    return volumes;
   }
 
   async importUpload(input) {
@@ -736,6 +755,7 @@ export class AssetService {
       thumbnailError: null
     };
     // Eerst controleren (een kapotte GLB vervangt niets), dan pas het bestand overschrijven.
+    if (assetType === "audio") metadata.audioVolumePct = parseJson(row.metadata_json, {}).audioVolumePct ?? 100;
     if (assetType === "model") Object.assign(metadata, metadataFromGlb(file.data), { thumbnailStatus: this.skipModelThumbnails ? "skipped" : "pending" });
     fs.mkdirSync(path.dirname(sourceFilePath), { recursive: true });
     const temporaryFilePath = sourceFilePath + ".vervang.tmp";

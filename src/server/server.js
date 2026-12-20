@@ -161,6 +161,7 @@ const mimeTypes = {
   ".glb": "model/gltf-binary",
   ".mp3": "audio/mpeg",
   ".ogg": "audio/ogg",
+  ".opus": "audio/ogg; codecs=opus",
   ".wav": "audio/wav"
 };
 
@@ -1259,7 +1260,7 @@ async function handleApi(req, res, url) {
       return sendJson(res, 200, { ok: true, tiles });
     }
     if (req.method === "GET" && url.pathname === "/api/game/version") {
-      return sendJson(res, 200, { ok: true, publishedAt: mmoService.getPublishedWorldContext().publishedAt });
+      return sendJson(res, 200, { ok: true, publishedAt: mmoService.getPublishedWorldContext().publishedAt, audioVolumes: assetService.audioVolumes() });
     }
     return sendJson(res, 404, { ok: false, message: "API route niet gevonden." });
   } catch (error) {

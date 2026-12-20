@@ -330,6 +330,7 @@ const state = {
     replacementAssetId: "",
     draftName: null,
     draftCategory: null,
+    draftAudioVolumePct: null,
     thumbnailRetryBusy: false,
     requestToken: 0
   },
@@ -1941,7 +1942,7 @@ function inferAssetTypeFromFile(file) {
   const ext = name.includes(".") ? name.split(".").pop() : "";
   if (ext === "glb") return "model";
   if (["png", "jpg", "jpeg", "webp"].includes(ext)) return "image";
-  if (["mp3", "ogg", "wav"].includes(ext)) return "audio";
+  if (["mp3", "ogg", "opus", "wav"].includes(ext)) return "audio";
   if (ext === "json") return "data";
   return "";
 }
@@ -2706,6 +2707,7 @@ function openAssetManageOverlay(assetId) {
   state.assetManager.replacementAssetId = "";
   state.assetManager.draftName = asset.name;
   state.assetManager.draftCategory = asset.category;
+  state.assetManager.draftAudioVolumePct = asset.metadata?.audioVolumePct ?? 100;
   state.assetManager.thumbnailRetryBusy = false;
   state.assetManager.requestToken += 1;
   const token = state.assetManager.requestToken;
@@ -2721,6 +2723,7 @@ function closeAssetManageOverlay() {
   state.assetManager.replacementAssetId = "";
   state.assetManager.draftName = null;
   state.assetManager.draftCategory = null;
+  state.assetManager.draftAudioVolumePct = null;
   state.assetManager.thumbnailRetryBusy = false;
   state.assetManager.requestToken += 1;
   renderAssetManageOverlay();
@@ -2768,6 +2771,7 @@ function renderAssetManageOverlay() {
   const overlay = el.assetManageOverlay;
   const panel = el.assetManagePanel;
   if (!overlay || !panel) return;
+  panel.querySelector("audio")?.pause();
   const asset = managedAsset();
   if (!state.assetManager.assetId || !asset) {
     overlay.hidden = true;
@@ -2807,6 +2811,61 @@ function renderAssetManageOverlay() {
   categoryInput.value = managedAssetDraftValue(asset.category, state.assetManager.draftCategory);
   categoryInput.addEventListener("input", function () { setManagedAssetDraft("category", categoryInput.value); });
   categoryField.append(categoryLabel, categoryInput);
+
+  let audioSection = null;
+  if (asset.assetType === "audio") {
+    audioSection = document.createElement("div");
+    audioSection.className = "assetManageField";
+    const audioLabel = document.createElement("label");
+    audioLabel.textContent = "Basisvolume audio (%)";
+    const volumeNumber = document.createElement("input");
+    volumeNumber.type = "number";
+    volumeNumber.min = "0";
+    volumeNumber.max = "100";
+    volumeNumber.step = "0.01";
+    volumeNumber.value = state.assetManager.draftAudioVolumePct ?? asset.metadata?.audioVolumePct ?? 100;
+    audioLabel.appendChild(volumeNumber);
+    const volumeSlider = document.createElement("input");
+    volumeSlider.type = "range";
+    volumeSlider.min = "0";
+    volumeSlider.max = "100";
+    volumeSlider.step = "0.01";
+    volumeSlider.value = volumeNumber.value;
+    volumeSlider.setAttribute("aria-label", "Basisvolume audio");
+    const preview = document.createElement("audio");
+    preview.src = asset.sourcePath;
+    preview.preload = "none";
+    preview.loop = true;
+    preview.volume = Number(volumeNumber.value) / 200;
+    const previewButton = document.createElement("button");
+    previewButton.type = "button";
+    previewButton.className = "assetManageButton";
+    previewButton.textContent = "Beluisteren op 50%";
+    const note = document.createElement("div");
+    note.className = "assetManageHint";
+    note.textContent = "Geldt overal waar deze audio gebruikt wordt. 100% = origineel, 0% = stil. Je kunt ook 0,1% invullen. De luisterknop laat het resultaat bij 50% gamevolume horen. Klik Opslaan om toe te passen.";
+    function changeVolume(input) {
+      if (input.value === "" || !input.validity.valid) {
+        state.assetManager.draftAudioVolumePct = null;
+        return;
+      }
+      const value = Number(input.value);
+      state.assetManager.draftAudioVolumePct = value;
+      if (input !== volumeNumber) volumeNumber.value = value;
+      if (input !== volumeSlider) volumeSlider.value = value;
+      preview.volume = value / 200;
+    }
+    volumeNumber.addEventListener("input", () => changeVolume(volumeNumber));
+    volumeSlider.addEventListener("input", () => changeVolume(volumeSlider));
+    previewButton.addEventListener("click", async function () {
+      if (!preview.paused) { preview.pause(); previewButton.textContent = "Beluisteren op 50%"; return; }
+      try {
+        await preview.play();
+        previewButton.textContent = "Stop beluisteren";
+      } catch { note.textContent = "Deze audio kon niet worden afgespeeld."; }
+    });
+    audioSection.append(audioLabel, volumeSlider, previewButton, preview, note);
+  }
 
   const usageHeading = document.createElement("div");
   usageHeading.className = "assetManageSectionTitle";
@@ -2960,6 +3019,7 @@ function renderAssetManageOverlay() {
   actions.appendChild(cancelButton);
 
   const panelParts = [title, subtitle, idLine, nameField, categoryField];
+  if (audioSection) panelParts.push(audioSection);
   if (thumbnailSection) panelParts.push(thumbnailSection);
   panelParts.push(usageHeading, usageList);
   panel.append(...panelParts);
@@ -2978,13 +3038,16 @@ async function saveManagedAsset() {
   const name = String(managedAssetDraftValue(asset.name, state.assetManager.draftName)).trim();
   const category = String(managedAssetDraftValue(asset.category, state.assetManager.draftCategory)).trim();
   try {
+    if (asset.assetType === "audio" && state.assetManager.draftAudioVolumePct == null) throw new Error("Vul een basisvolume tussen 0 en 100% in.");
     const data = await api("/api/assets/" + asset.id, {
       method: "PATCH",
-      body: JSON.stringify({ name: name, category: category })
+      body: JSON.stringify({ name: name, category: category,
+        ...(asset.assetType === "audio" ? { audioVolumePct: state.assetManager.draftAudioVolumePct } : {}) })
     });
     state.assets = data.assets || state.assets;
     state.assetManager.draftName = data.asset?.name || name;
     state.assetManager.draftCategory = data.asset?.category || category;
+    state.assetManager.draftAudioVolumePct = data.asset?.metadata?.audioVolumePct ?? 100;
     state.assetManager.error = "";
     renderAssets();
     renderInspector();
@@ -26306,7 +26369,8 @@ function currentEditorResumePayload() {
         assetId: state.assetManager.assetId,
         replacementAssetId: state.assetManager.replacementAssetId,
         draftName: state.assetManager.draftName,
-        draftCategory: state.assetManager.draftCategory
+        draftCategory: state.assetManager.draftCategory,
+        draftAudioVolumePct: state.assetManager.draftAudioVolumePct
       }
     },
     floatingPanels: readFloatingPanelStore()
@@ -26366,6 +26430,7 @@ function applyEditorResumeState(resume) {
     state.assetManager.replacementAssetId = typeof drafts.assetManager.replacementAssetId === "string" ? drafts.assetManager.replacementAssetId : "";
     state.assetManager.draftName = typeof drafts.assetManager.draftName === "string" ? drafts.assetManager.draftName : null;
     state.assetManager.draftCategory = typeof drafts.assetManager.draftCategory === "string" ? drafts.assetManager.draftCategory : null;
+    state.assetManager.draftAudioVolumePct = typeof drafts.assetManager.draftAudioVolumePct === "number" ? drafts.assetManager.draftAudioVolumePct : (managedAsset()?.metadata?.audioVolumePct ?? 100);
   }
   if (resume.floatingPanels && typeof resume.floatingPanels === "object") {
     const floatingPanels = editorResumeClone(resume.floatingPanels) || {};
@@ -32033,6 +32098,7 @@ async function uploadDroppedAssets(files) {
   const startedAt = performance.now();
   let successCount = 0;
   let failedCount = 0;
+  const uploadErrors = [];
   let pendingThumbnailCount = 0;
   let lastPendingAssetId = null;
   console.info("[timing] client drop upload start");
@@ -32059,6 +32125,7 @@ async function uploadDroppedAssets(files) {
       const assetType = inferAssetTypeFromFile(file);
       if (!assetType) {
         failedCount += 1;
+        uploadErrors.push(file.name + ": niet ondersteund bestandstype.");
         setAssetUploadState({
           progressText: progressText,
           message: file.name + ": niet ondersteund bestandstype."
@@ -32091,6 +32158,7 @@ async function uploadDroppedAssets(files) {
         });
       } catch (error) {
         failedCount += 1;
+        uploadErrors.push(file.name + ": " + error.message);
         setAssetUploadState({
           progressText: progressText,
           message: file.name + ": " + error.message
@@ -32112,7 +32180,8 @@ async function uploadDroppedAssets(files) {
     if (failedCount) summaryParts.push(failedCount + " mislukt");
     if (!summaryParts.length) summaryParts.push("Geen geldige bestanden");
     const summary = summaryParts.join(", ");
-    const finalMessage = pendingThumbnailCount ? summary + ". Thumbnails worden gemaakt..." : summary;
+    const finalMessage = (pendingThumbnailCount ? summary + ". Thumbnails worden gemaakt..." : summary)
+      + (uploadErrors.length ? ". " + uploadErrors.join("; ") : "");
     const tone = failedCount ? "error" : pendingThumbnailCount ? "pending" : "success";
     setAssetUploadState({
       busy: false,
