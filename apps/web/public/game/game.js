@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261218-tagcover1";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261220-audio1";
 import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261215-m2";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261215-m1";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
@@ -8,7 +8,8 @@ import { JOIN_TICKET_PATH, PROTOCOL_NAME, PROTOCOL_VERSION, WS_PATH } from "../s
 import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolationSamples, replayBufferedInputs } from "./netcode.js?v=20261119-movement2";
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261219-volume2";
 import { createWorldSounds } from "./world-sounds.js?v=20261219-volume2";
-import { createActorPresentation } from "./actor-presentation.js?v=20261216-m5";
+import { createGameSfx, sfxProfileFor, sfxUrls } from "./game-sfx.js?v=20261220-audio1";
+import { createActorPresentation } from "./actor-presentation.js?v=20261220-audio1";
 import { createGkHud } from "./hud/gk-hud.js?v=20261219-volume1";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
@@ -7951,6 +7952,8 @@ function playWhiff(style, abilityId = null) {
   // Kevin 30-11: ook zonder doel de ring, de animatie-namen en het moment van de klap van de vaardigheid (oefenen).
   const info = abilityId ? actorPresentation.ability(abilityId) : null;
   const clips = String(info?.animClips || "").split(",").map((name) => name.trim()).filter(Boolean);
+  // Audio ronde 1: ook zonder doel de zwaai (bij start en bij de klap), geen raak.
+  playAbilitySounds(abilityId, "self", null, { releaseMs: abilityReleaseMs(abilityId), hit: false });
   return state.runtime.playCombatFx({ from: "self", ahead: style === "slash" ? 2 : 7, style: style || "slash", tone: "damage",
     clips: clips.length ? clips : null, priority: 2, delayMs: abilityReleaseMs(abilityId), ringRadius: abilityRingRadius(abilityId) });
 }
@@ -8216,6 +8219,10 @@ function playCombatFxFor(byPlayerId, targetKey, abilityId, isSkill, shieldBroke,
   const clips = String(info?.animClips || "").split(",").map((name) => name.trim()).filter(Boolean);
   state.runtime.playCombatFx({ from: from || targetKey, to: targetKey, style: info?.animStyle || (tone === "heal" ? "cast" : "slash"), tone: tone === "heal" ? "heal" : "damage",
     clips: clips.length ? clips : null, priority: isSkill ? 2 : 1, delayMs: abilityReleaseMs(abilityId), ringRadius: abilityRingRadius(abilityId) });
+  // Audio ronde 1 (Kevin 20-12): geluid bij start, bij de klap en bij raak (de inslag na de vliegtijd of de ring).
+  const style = info?.animStyle || (tone === "heal" ? "cast" : "slash");
+  playAbilitySounds(abilityId, from || targetKey, targetKey, { releaseMs: abilityReleaseMs(abilityId),
+    impactMs: Number(state.runtime.combatImpactMs?.({ from: from || targetKey, to: targetKey, style, ringRadius: abilityRingRadius(abilityId) })) || 0 });
   if (!gkHud) return;
   if (isSkill && from && info?.displayName) gkHud.worldFloat(from, info.displayName + "!", "skill");
   if (shieldBroke) gkHud.worldFloat(targetKey, "Schild gebroken!", "skill");
@@ -10157,6 +10164,68 @@ function applyAssetAudioVolumes(volumes) {
   worldSpatial.music?.refreshVolume();
   worldSoundsPlayer?.refreshVolume();
 }
+// Audio ronde 1 (Kevin 20-12): korte geluiden (stappen, geraakt, sterven, aanval, vaardigheden) via WebAudio.
+// Uit met Muziek en geluid; hard/zacht met het schuifje Gamegeluiden. Profielen en geluiden komen uit world.sfx.
+let gameSfxPlayer = null;
+let gameSfxPreloaded = null;
+function gameSfx() {
+  if (!gameSfxPlayer) {
+    gameSfxPlayer = createGameSfx({ getAssetGain: assetAudioGain, maxVoices: 10,
+      volume: (worldSpatial.soundVolumePct ?? state.gameWorld?.audio?.soundVolumePct ?? 50) / 100, muted: worldSpatial.musicMuted === true });
+    const unlock = function () { gameSfxPlayer.unlock(); preloadGameSfx(); };
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("keydown", unlock, { passive: true });
+  }
+  return gameSfxPlayer;
+}
+function preloadGameSfx() {
+  const sfx = state.gameWorld?.sfx || null;
+  if (!sfx || sfx === gameSfxPreloaded) return sfx;
+  gameSfxPreloaded = sfx;
+  gameSfx().preload(sfxUrls(sfx));
+  return sfx;
+}
+function sfxListener(at) {
+  const here = state.predictedPosition;
+  if (!here) return null;
+  return { x: Number(here.x) || 0, y: Number.isFinite(Number(here.y)) ? Number(here.y) : Number(at?.y) || 0, z: Number(here.z) || 0 };
+}
+// De runtime meldt een stap of actie (stap, geraakt, sterven, aanval, spreuk, blokken, rollen, verdoofd).
+function onCharacterSound(event) {
+  const sfx = preloadGameSfx();
+  if (!sfx || !event) return;
+  const key = String(event.key || "");
+  const who = key === "self" ? { modelAssetId: event.modelAssetId, fallbackModelAssetId: state.gameWorld?.player?.modelAssetId || null }
+    : key.startsWith("player:") || !key ? { modelAssetId: event.modelAssetId }
+      : Object.assign({ modelAssetId: event.modelAssetId }, actorPresentation.soundIdentity(key));
+  const profile = sfxProfileFor(sfx, who);
+  const list = profile?.rows?.[event.state];
+  if (!list || !list.length) return;
+  gameSfx().play(list, profile, { at: event, listener: sfxListener(event) }, (profile.name || "") + ":" + event.state);
+}
+// Vaardigheid: geluid bij start (meteen), bij de klap (Moment van de klap) en bij raak (als het doel geraakt is).
+function playAbilitySounds(abilityId, fromKey, toKey, options = {}) {
+  const sfx = preloadGameSfx();
+  const entry = sfx && abilityId ? sfx.abilities?.[abilityId] : null;
+  if (!entry || !state.runtime || typeof state.runtime.characterPoint !== "function") return;
+  const play = function (moment, key) {
+    const sound = entry[moment] ? sfx.sounds?.[entry[moment]] : null;
+    const at = key ? state.runtime.characterPoint(key) : null;
+    if (sound && sound.files?.length && at) gameSfx().play(sound.files, sound, { at, listener: sfxListener(at) }, entry[moment]);
+  };
+  const releaseMs = Math.max(0, Number(options.releaseMs) || 0);
+  play("start", fromKey);
+  if (entry.release) {
+    if (releaseMs > 0) window.setTimeout(() => play("release", fromKey), releaseMs);
+    else play("release", fromKey);
+  }
+  if (entry.hit && toKey && options.hit !== false) {
+    const hitMs = releaseMs + Math.max(0, Number(options.impactMs) || 0);
+    if (hitMs > 0) window.setTimeout(() => play("hit", toKey), hitMs);
+    else play("hit", toKey);
+  }
+}
+
 function worldSounds() {
   if (!worldSoundsPlayer) worldSoundsPlayer = createWorldSounds({ getAssetGain: assetAudioGain, maxPlaying: 4, range: 25, volume: (worldSpatial.soundVolumePct ?? state.gameWorld?.audio?.soundVolumePct ?? 50) / 100, muted: worldSpatial.musicMuted === true });
   return worldSoundsPlayer;
@@ -12564,6 +12633,9 @@ function ensureRuntime(world) {
     });
     state.runtimeAntialias = desiredAntialias;
     window.__GK_GAME_RUNTIME = state.runtime;
+    // Audio ronde 1 (Kevin 20-12): stappen en acties van characters (vóór het laden van modellen, dan worden de staptijden gemeten).
+    if (typeof state.runtime.setCharacterSoundHook === "function") state.runtime.setCharacterSoundHook(onCharacterSound, 80);
+    gameSfx();
     // Nieuwe HUD: scherpe 2D-namen in plaats van de 3D-bordjes boven NPC's, vijanden en items.
     if (typeof state.runtime.setRuntimeTargetNameplatesVisible === "function") state.runtime.setRuntimeTargetNameplatesVisible(false);
     if (gkHudDebug.on && typeof state.runtime.setPerformanceHud === "function") state.runtime.setPerformanceHud(gkHudDebug.slot, gkHudDebug.detail);
@@ -15841,11 +15913,13 @@ function ensureGkHud() {
       worldSpatial.soundVolumePct = Math.max(0, Math.min(100, Number(sounds)));
       if (worldSpatial.music) worldSpatial.music.setVolume(worldSpatial.musicVolumePct / 100);
       if (worldSoundsPlayer) worldSoundsPlayer.setVolume(worldSpatial.soundVolumePct / 100);
+      if (gameSfxPlayer) gameSfxPlayer.setVolume(worldSpatial.soundVolumePct / 100);
     },
     setMusic: function (on) {
       worldSpatial.musicMuted = on === false;
       if (worldSpatial.music && typeof worldSpatial.music.setMuted === "function") worldSpatial.music.setMuted(worldSpatial.musicMuted);
       worldSounds().setMuted(worldSpatial.musicMuted);
+      if (gameSfxPlayer) gameSfxPlayer.setMuted(worldSpatial.musicMuted);
     },
     setDebug: function (on, slot, detail = false) {
       if (gkHudDebug.on === on && gkHudDebug.slot === slot && gkHudDebug.detail === detail) return;

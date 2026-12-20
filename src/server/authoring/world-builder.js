@@ -1264,7 +1264,9 @@ function withGame(world, source, options) {
     // M4: het gezicht, kapsel en de baard van een NPC.
     .concat(npcs.flatMap((npc) => ["face", "hair", "beard"].map((key) => npc.wear?.look?.[key])))
     // M5: en van een vijand.
-    .concat(Object.values(source.actors?.archetypes || {}).flatMap((def) => ["face", "hair", "beard"].map((key) => def?.wear?.look?.[key]))).filter(Boolean)));
+    .concat(Object.values(source.actors?.archetypes || {}).flatMap((def) => ["face", "hair", "beard"].map((key) => def?.wear?.look?.[key])))
+    // Audio ronde 1 (Kevin 20-12): de bestanden van geluidsprofielen en geluiden.
+    .concat(sfxAssetIds(game?.sfx)).filter(Boolean)));
   const known = new Map((world.assets || []).map((asset) => [asset.id, asset]));
   // Paden van thumbnails kunnen na een import/migratie wijzigen zonder dat de
   // game opnieuw gepubliceerd hoeft te worden. Ververs daarom alle gebruikte
@@ -1293,6 +1295,8 @@ function withGame(world, source, options) {
     // Doorgangen (22-11): kant A en kant B per doorgang (zie runtime/doorway-runtime.js).
     doorways,
     flyers,
+    // Audio ronde 1 (Kevin 20-12): geluidsprofielen en geluiden met paden (null = geen).
+    sfx: sfxWithUrls(game?.sfx, known),
     // Werkbank Fase 10 (10b): verhalen (titel, tekst, kopje) en de modellen waarop je ze leest.
     lore: Object.fromEntries((game?.lore || []).map((entry) => [entry.loreId, { title: entry.title, text: entry.text, category: entry.category }])),
     readables,
@@ -1316,4 +1320,27 @@ function withGame(world, source, options) {
         revealShape: "circle", saveIntervalMs: 1000, movementThreshold: 1 }
     }) })
   });
+}
+
+// Audio ronde 1 (Kevin 20-12): alle asset-ids in de geluidsprofielen en geluiden.
+function sfxAssetIds(sfx) {
+  if (!sfx) return [];
+  return Object.values(sfx.profiles || {}).flatMap((profile) => Object.values(profile.rows || {}).flat())
+    .concat(Object.values(sfx.sounds || {}).flatMap((sound) => sound.files || []));
+}
+
+// Zelfde vorm, maar de bestanden als pad (sourcePath) in plaats van asset-id; onbekende bestanden vallen weg.
+export function sfxWithUrls(sfx, known) {
+  if (!sfx) return null;
+  const urls = (list) => (Array.isArray(list) ? list : []).map((assetId) => known.get(assetId)?.sourcePath || null).filter(Boolean);
+  const profiles = {};
+  for (const [id, profile] of Object.entries(sfx.profiles || {})) {
+    const rows = {};
+    for (const [stateName, list] of Object.entries(profile.rows || {})) { const found = urls(list); if (found.length) rows[stateName] = found; }
+    profiles[id] = Object.assign({}, profile, { rows });
+  }
+  const sounds = {};
+  for (const [id, sound] of Object.entries(sfx.sounds || {})) sounds[id] = Object.assign({}, sound, { files: urls(sound.files) });
+  return { profiles, sounds, bodies: Object.assign({}, sfx.bodies), npcs: Object.assign({}, sfx.npcs), actors: Object.assign({}, sfx.actors),
+    abilities: Object.assign({}, sfx.abilities) };
 }

@@ -3,6 +3,7 @@
 // Werkbank Fase 1: per veld icoon, bediening, plek, standaard en Ⓘ-hulp (zie ./ui.js).
 import { HELP_ID, HELP_NAME, help, ui } from "./ui.js";
 import { effectFields } from "./effect-fields.js";
+import { abilitySoundFields } from "./audio.js";
 
 // Healing (2-11): een aanval kan ook genezen, mana kosten en een effect op het doel geven (gif, genezing over tijd).
 export const ABILITY_KINDS = Object.freeze(["damage", "heal"]);
@@ -97,7 +98,9 @@ export const COMBAT_KINDS = {
       icon: { type: "select", required: false, options: ABILITY_ICONS.slice(), optionIcons: ABILITY_ICON_EMOJI, optionLabels: ABILITY_ICON_LABELS, audience: "client", label: "Icoon",
         ui: ui("🖼️", "select", "werkbank", { group: PLAYER_GROUP }), default: null,
         help: help("Het plaatje op de knop in de game (vak 1, 2 of 3) en in het vaardighedenboek.", "Kies iets dat bij de vaardigheid past. Leeg = zwaarden bij Schade, hartje bij Genezen.", "Twee knoppen lijken op elkaar → kies een ander icoon.") },
-      ...effectFields(EFFECT_GROUP, { unit: "s", what: "de vaardigheid" })
+      ...effectFields(EFFECT_GROUP, { unit: "s", what: "de vaardigheid" }),
+      // Audio ronde 1 (Kevin 20-12): geluid bij start, bij de klap en bij raak.
+      ...abilitySoundFields("werkbank")
     }
   }
 };

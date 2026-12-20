@@ -16,11 +16,12 @@ import { hasOwnSteps, questGraphIssues, questStartIssues, questRepeatOf, questSt
 import { areaPointsMeters, areaSoort } from "../../shared/authoring/kinds/area.js";
 import { routePointsOf } from "../../shared/authoring/route-points.js";
 import { wearFromFields } from "../../../apps/web/public/shared/character-look.js";
+import { SOUND_PROFILE_ROWS } from "../../shared/authoring/kinds/audio.js";
 // Kevin 16-11: openingstijd van een winkel, markt of werkplek.
 const hoursOf = (value) => (value === "day" || value === "night" ? value : "always");
 
 export const GAME_SECTION_VERSION = "gk-game-1";
-export const GAME_DOC_KINDS = Object.freeze(["currency", "player_class", "hud_settings", "minimap_settings", "combat_settings", "network_settings", "water_walk_settings", "party_settings", "chat_settings", "balance_settings", "respawn_settings", "equipment_settings", "economy_settings", "trade_settings", "npc", "quest", "recipe", "profession", "placed_model", "world_flag", "portal", "doorway", "portal_settings", "lore_entry", "character_look_settings", "body_type"]);
+export const GAME_DOC_KINDS = Object.freeze(["currency", "player_class", "hud_settings", "minimap_settings", "combat_settings", "network_settings", "water_walk_settings", "party_settings", "chat_settings", "balance_settings", "respawn_settings", "equipment_settings", "economy_settings", "trade_settings", "npc", "sound_profile", "sound", "quest", "recipe", "profession", "placed_model", "world_flag", "portal", "doorway", "portal_settings", "lore_entry", "character_look_settings", "body_type"]);
 
 const idFromRef = (ref) => String(ref || "").replace(/^[a-z_]+:/, "");
 const kindOfRef = (ref) => String(ref || "").split(":")[0];
@@ -173,6 +174,9 @@ export function compileGameSection(documents, options = {}) {
       namePart: String(values.namePart || values.displayName || "").trim(),
       faces: parts(values.faces, "gezichten"), hair: parts(values.hair, "kapsels"), beards: parts(values.beards, "baarden") });
   }
+  // Audio ronde 1 (Kevin 20-12): geluidsprofielen (alles van een character onder 1 kap) en losse geluiden (vaardigheden).
+  // Alleen asset-ids; de world-builder maakt er paden van. Wie welk profiel heeft: lichaam (op model), NPC, vijand.
+  const sfx = compileSfx(active, { of, needRef, needAsset });
   // Fase 8: 💰 Geld (winkelprijzen, terugkopen, marktbelasting, craftkosten).
   const economyDoc = of("economy_settings")[0] || null;
   const tradeDoc = of("trade_settings")[0] || null;
@@ -465,7 +469,67 @@ export function compileGameSection(documents, options = {}) {
       economyDoc ? { economy: economyValues(economyDoc.body) } : {},
       tradeDoc ? { trade: tradeValues(tradeDoc.body) } : {},
       characterLook ? { characterLook } : {},
-      characterBodies.length ? { characterBodies } : {}),
+      characterBodies.length ? { characterBodies } : {},
+      sfx ? { sfx } : {}),
     errors
   };
+}
+
+// Audio ronde 1: { profiles, sounds, bodies: { model: profiel }, npcs, actors, abilities: { id: { start, release, hit } } }.
+// Leeg (geen profielen en geen geluiden) = null.
+function compileSfx(active, { of, needRef, needAsset }) {
+  const pct = (value, def) => (Number.isFinite(Number(value)) ? Number(value) : def);
+  const files = (doc, list, label) => (Array.isArray(list) ? list : []).filter((assetId) => {
+    needAsset(doc, assetId, ["audio"], label);
+    return typeof assetId === "string" && assetId;
+  });
+  const profiles = {};
+  for (const doc of of("sound_profile").slice().sort((a, b) => a.docKey.localeCompare(b.docKey))) {
+    const label = "Geluidsprofiel " + (doc.body.displayName || doc.docKey);
+    const rows = {};
+    for (const [field, stateName] of Object.entries(SOUND_PROFILE_ROWS)) {
+      const list = files(doc, doc.body[field], label);
+      if (list.length) rows[stateName] = list;
+    }
+    profiles[doc.docKey] = { name: doc.body.displayName || "", volumePct: pct(doc.body.volumePct, 100), rangeMeters: pct(doc.body.rangeMeters, 20),
+      variationPct: pct(doc.body.variationPct, 8), rows };
+  }
+  const sounds = {};
+  for (const doc of of("sound").slice().sort((a, b) => a.docKey.localeCompare(b.docKey))) {
+    sounds[doc.docKey] = { name: doc.body.displayName || "", files: files(doc, doc.body.files, "Geluid " + (doc.body.displayName || doc.docKey)),
+      volumePct: pct(doc.body.volumePct, 100), rangeMeters: pct(doc.body.rangeMeters, 30), variationPct: pct(doc.body.variationPct, 8) };
+  }
+  const profileOf = (doc, label) => {
+    const ref = doc.body?.soundProfileRef || null;
+    needRef(doc, ref, label + " (geluidsprofiel)");
+    return ref && profiles[ref] ? ref : null;
+  };
+  const bodies = {};
+  for (const doc of active.filter((item) => item.kind === "body_type")) {
+    const profile = profileOf(doc, "Lichaam " + (doc.body.displayName || doc.docKey));
+    if (profile && doc.body.modelAssetId && !bodies[doc.body.modelAssetId]) bodies[doc.body.modelAssetId] = profile;
+  }
+  const npcs = {};
+  for (const doc of active.filter((item) => item.kind === "npc")) {
+    const profile = profileOf(doc, "NPC " + (doc.body.displayName || doc.docKey));
+    if (profile && doc.body.npcId) npcs[doc.body.npcId] = profile;
+  }
+  const actors = {};
+  for (const doc of active.filter((item) => item.kind === "actor_archetype")) {
+    const profile = profileOf(doc, "Vijand " + (doc.body.displayName || doc.docKey));
+    if (profile && doc.body.actorId) actors[doc.body.actorId] = profile;
+  }
+  const abilities = {};
+  for (const doc of active.filter((item) => item.kind === "ability")) {
+    const label = "Vaardigheid " + (doc.body.displayName || doc.docKey);
+    const entry = {};
+    for (const [field, moment] of [["soundStartRef", "start"], ["soundReleaseRef", "release"], ["soundHitRef", "hit"]]) {
+      const ref = doc.body[field] || null;
+      needRef(doc, ref, label + " (geluid)");
+      if (ref && sounds[ref]) entry[moment] = ref;
+    }
+    if (Object.keys(entry).length && doc.body.abilityId) abilities[doc.body.abilityId] = entry;
+  }
+  if (!Object.keys(profiles).length && !Object.keys(sounds).length) return null;
+  return { profiles, sounds, bodies, npcs, actors, abilities };
 }

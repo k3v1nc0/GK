@@ -4794,6 +4794,11 @@ export function createGkWorldRuntime(canvas, options = {}) {
   const entityRoots = new Map();
   const solids = [];
   const animationMixers = new Map();
+  // Audio ronde 1 (Kevin 20-12): de game luistert naar stappen en acties van characters (stap, geraakt, sterven, aanval ...).
+  // null = niemand luistert (editor): dan wordt er ook niets uitgerekend.
+  let characterSoundHook = null;
+  let characterSoundRange = 40;
+  const characterSoundPoint = new THREE.Vector3();
   const modifierState = { ctrlKey: false, shiftKey: false };
 
   let world = null;
@@ -9011,6 +9016,7 @@ function resolveChunkDebugCenter(policy) {
         // U2c: eerst de benen terug zoals de animatie ze had (geen opstapelen bij botten zonder animatiespoor).
         if (record.legs?.saved) restoreLegs(record.legs);
         record.mixer.update(animationDelta);
+        if (characterSoundHook && record.stepTimes) stepSoundFor(record);
         if (record.feet) settleFeet(record, animationDelta);
         if (record.legs !== null && mode === "game") footIkFor(record, animationDelta);
       }
@@ -17088,6 +17094,103 @@ function resolveChunkDebugCenter(policy) {
   // per model (elke kloon heeft dezelfde getallen), dus bij 100 bots maar 1 keer rekenen. Rollen, dood en verdoofd niet
   // (dan ligt het lijf op de grond en zouden de voeten in de lucht het lijf de grond in trekken).
   const footSinkCache = new WeakMap();
+  // Audio ronde 1 (Kevin 20-12): wanneer in een loop- of ren-animatie een voet neerkomt (seconden), per model 1 keer gemeten.
+  const footStepCache = new WeakMap();
+  const STEP_CLIP_WORDS = /walk|run|jog|sprint|strafe|lopen|rennen|loop/i;
+  function footStepTimesFor(gltf, clone, mixer, clips, extraNames) {
+    if (!gltf || !clone || !mixer || !Array.isArray(clips) || !clips.length) return null;
+    if (footStepCache.has(gltf)) return footStepCache.get(gltf);
+    let steps = null;
+    try {
+      let feet = [];
+      for (const pair of [["LeftToeBase", "RightToeBase"], ["LeftFoot", "RightFoot"]]) {
+        const found = pair.map(function (wanted) {
+          let hit = null;
+          clone.traverse(function (child) { if (!hit && child.isBone && boneNameMatches(child.name, wanted)) hit = child; });
+          return hit;
+        });
+        if (found.every(Boolean)) { feet = found; break; }
+      }
+      if (feet.length === 2) {
+        const inverse = new THREE.Matrix4();
+        const point = new THREE.Vector3();
+        const wantedNames = new Set((extraNames || []).map((name) => String(name || "").trim()).filter(Boolean));
+        const SAMPLES = 32;
+        steps = new Map();
+        for (const clip of clips) {
+          const name = String(clip?.name || "").trim();
+          const duration = num(clip?.duration, 0);
+          if (!name || duration <= 0.05 || (!STEP_CLIP_WORDS.test(name) && !wantedNames.has(name))) continue;
+          const action = mixer.clipAction(clip);
+          action.reset();
+          action.play();
+          const heights = [[], []];
+          for (let step = 0; step < SAMPLES; step += 1) {
+            mixer.setTime(duration * step / SAMPLES);
+            clone.updateMatrixWorld(true);
+            inverse.copy(clone.matrixWorld).invert();
+            feet.forEach(function (bone, side) { heights[side].push(point.setFromMatrixPosition(bone.matrixWorld).applyMatrix4(inverse).y); });
+          }
+          action.stop();
+          const times = [];
+          for (const list of heights) {
+            const low = Math.min(...list);
+            const high = Math.max(...list);
+            if (!(high - low > 0.02)) continue;
+            // De voet komt neer: hij zakt onder 20 % van zijn hoogte (rondom gemeten, de animatie loopt in een rondje).
+            const line = low + (high - low) * 0.2;
+            for (let i = 0; i < SAMPLES; i += 1) {
+              const before = list[(i + SAMPLES - 1) % SAMPLES];
+              if (before > line && list[i] <= line) {
+                const at = duration * i / SAMPLES;
+                if (!times.some((t) => Math.abs(t - at) < duration * 0.2)) times.push(at);
+              }
+            }
+          }
+          if (times.length) steps.set(name, times.sort((a, b) => a - b));
+        }
+        mixer.setTime(0);
+      }
+    } catch {
+      steps = null;
+    }
+    footStepCache.set(gltf, steps);
+    return steps;
+  }
+
+  // Audio ronde 1: een character maakt geluid (stap of actie). Alleen binnen hoorafstand van de speler.
+  function emitCharacterSound(record, stateName) {
+    if (!characterSoundHook || !record?.owner) return;
+    const owner = record.owner;
+    owner.getWorldPosition(characterSoundPoint);
+    const here = player.root ? player.root.position : null;
+    if (here && Math.hypot(characterSoundPoint.x - here.x, characterSoundPoint.z - here.z) > characterSoundRange) return;
+    let key = null;
+    for (let node = owner, depth = 0; node && depth < 6; node = node.parent, depth += 1) {
+      if (node === player.root) { key = "self"; break; }
+      if (node.userData?.gkSoundKey) { key = node.userData.gkSoundKey; break; }
+    }
+    try {
+      characterSoundHook({ key, state: stateName, modelAssetId: record.modelAssetId || null,
+        x: characterSoundPoint.x, y: characterSoundPoint.y, z: characterSoundPoint.z });
+    } catch {}
+  }
+
+  // Elk frame na de animatie: is er net een voet neergekomen in de loop- of ren-animatie? Dan een stap.
+  function stepSoundFor(record) {
+    const stateName = record.currentState;
+    const action = record.currentAction;
+    const times = action && (stateName === "walk" || stateName === "run") ? record.stepTimes?.get(record.currentClipName) : null;
+    if (!times || !times.length || record.blockWalk) { record.stepClock = null; return; }
+    const t = Number(action.time) || 0;
+    const previous = record.stepClock && record.stepClock.clip === record.currentClipName ? record.stepClock.t : null;
+    record.stepClock = { clip: record.currentClipName, t };
+    if (previous === null || previous === t) return;
+    const crossed = previous < t
+      ? times.some((at) => at > previous && at <= t)
+      : times.some((at) => at > previous || at <= t);
+    if (crossed) emitCharacterSound(record, "step");
+  }
   const FOOT_SINK_SKIP = new Set(["roll", "death", "stunned"]);
   function footSinksFor(gltf, clone, mixer, clips) {
     if (!gltf || !clone || !mixer || !Array.isArray(clips) || !clips.length) return null;
@@ -17337,6 +17440,12 @@ function resolveChunkDebugCenter(policy) {
         const mixRecord = animationMixers.get(root);
         mixRecord.feet = footSinksFor(gltf, clone, mixer, clips);
         mixRecord.feetBaseY = clone.position.y;
+        // Audio ronde 1: welk model (voor het geluidsprofiel van het lichaam) en wanneer de voeten neerkomen.
+        mixRecord.modelAssetId = assetId;
+        if (characterSoundHook) {
+          const clipNames = [root.userData.walkAnimation, root.userData.runAnimation, root.userData.actorClips?.walk, root.userData.actorClips?.run];
+          mixRecord.stepTimes = footStepTimesFor(gltf, clone, mixer, clips, clipNames);
+        }
         const initialAnimationState = root.userData.deathAnimationHeld ? "death" : root === player.root ? player.animationState || "idle" : "idle";
         playAnimationState(root, initialAnimationState, 0);
       }
@@ -17828,6 +17937,7 @@ function resolveChunkDebugCenter(policy) {
       nextAction.reset();
       nextAction.setEffectiveWeight(1);
       nextAction.play();
+      emitCharacterSound(record, normalizedState);
       return clipName;
     }
     const previousAction = record.currentAction;
@@ -17848,6 +17958,7 @@ function resolveChunkDebugCenter(policy) {
     nextAction.play();
     record.currentAction = nextAction;
     record.currentClipName = clipName;
+    if (playOnce) emitCharacterSound(record, normalizedState);
     return clipName;
   }
 
@@ -17953,6 +18064,7 @@ function resolveChunkDebugCenter(policy) {
     action.setEffectiveWeight(0.45);
     action.play();
     action.fadeOut(0.5);
+    emitCharacterSound(record, "hit");
     requestRender("hit-flinch");
     return true;
   }
@@ -20098,6 +20210,7 @@ function resolveChunkDebugCenter(policy) {
     root.userData.playerId = remotePlayer?.playerId || null;
     root.userData.remotePlayerId = remotePlayer?.playerId || null;
     root.userData.remotePlayer = true;
+    root.userData.gkSoundKey = remotePlayer?.playerId ? "player:" + remotePlayer.playerId : null;
     root.userData.transformable = false;
     root.userData.snapToGround = false;
     root.userData.runtimeAlive = true;
@@ -22215,6 +22328,7 @@ function resolveChunkDebugCenter(policy) {
       let root = runtimeTargetRoots.get(id);
       if (!root) {
         root = createRuntimeTargetRoot(target);
+        root.userData.gkSoundKey = id;
         runtimeTargetRoots.set(id, root);
         content.add(root);
         const counts = countObjectTree(root);
@@ -24890,6 +25004,11 @@ function resolveChunkDebugCenter(policy) {
     setRuntimeTargetAnimation: setRuntimeTargetAnimation,
     playCombatFx: playCombatFx,
     combatImpactMs: combatImpactMs,
+    // Audio ronde 1: waar staat dit character ("self", "player:<id>" of vijand/NPC-id), voor geluid op die plek.
+    characterPoint: function (id) {
+      const point = combatFxPoint(id);
+      return point ? { x: point.x, y: point.y - 1.1, z: point.z } : null;
+    },
     playLevelUpFx: playLevelUpFx,
     showDangerZone: showDangerZone,
     hideDangerZone: hideDangerZone,
@@ -25105,6 +25224,12 @@ function resolveChunkDebugCenter(policy) {
     },
     // Ronde 2: verf (penseel in Terrein).
     terrainPaintfield: function () { return terrainLayer.paintfield; },
+    // Audio ronde 1 (Kevin 20-12): fn({ key, state, modelAssetId, x, y, z }) bij een stap of actie; range = hoe ver (m) we het melden.
+    setCharacterSoundHook: function (fn, rangeMeters) {
+      characterSoundHook = typeof fn === "function" ? fn : null;
+      characterSoundRange = Math.max(1, Number(rangeMeters) || 40);
+      return true;
+    },
     terrainPaintChanged: function (keys, options) {
       terrainLayer.markPaintChanged(Array.from(keys || []), options || {});
       requestRender("terrain-paint");

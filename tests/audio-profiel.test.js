@@ -1,0 +1,122 @@
+// Audio ronde 1 (Kevin 20-12): geluidsprofielen (alles van een character onder 1 kap) en geluiden voor vaardigheden.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { validateDocument } from "../src/shared/authoring/kinds.js";
+import { compileCanonical } from "../src/server/authoring/build-service.js";
+import { buildRuntimeWorld, sfxWithUrls } from "../src/server/authoring/world-builder.js";
+import { createGameSfx, distanceGain, pickVariant, sfxProfileFor, sfxUrls } from "../apps/web/public/game/game-sfx.js";
+
+const doc = (kind, key, body) => {
+  const check = validateDocument(kind, body);
+  assert.equal(check.ok, true, kind + " " + key + ": " + JSON.stringify(check.issues || check));
+  return { docKey: key, kind, body, archived: false, revision: 1 };
+};
+
+const ARCHETYPE = { healthMax: 50, attackPower: 5, armor: 0, level: 1, abilityRef: "ability:ability.slaan", xpReward: 10, respawnMs: 60000,
+  behavior: "aggressive", aggroRangeMm: 8000, leashRangeMm: 20000, moveSpeedMmPerS: 3000, radiusMm: 600 };
+
+test("profiel en geluid: lichaam, NPC, vijand en vaardigheid kiezen hun geluiden", () => {
+  const docs = [
+    doc("project_settings", "project_settings", { gameName: "GK" }),
+    doc("sound_profile", "sound_profile:man", { soundProfileId: "man", displayName: "Man", volumePct: 80, rangeMeters: 18, variationPct: 6,
+      stepSounds: ["a.stap1", "a.stap2", "a.stap3"], hitSounds: ["a.au1"], deathSounds: ["a.dood"], rollSounds: ["a.rol"] }),
+    doc("sound_profile", "sound_profile:wolf", { soundProfileId: "wolf", displayName: "Wolf", attackSounds: ["a.grom"] }),
+    doc("sound", "sound:zwaard_raak", { soundId: "zwaard_raak", displayName: "Zwaard raak", files: ["a.raak1", "a.raak2"], rangeMeters: 30 }),
+    doc("body_type", "body_type:man", { bodyTypeId: "man", displayName: "Man", modelAssetId: "asset.man", soundProfileRef: "sound_profile:man" }),
+    doc("npc", "npc:npc.bakker", { npcId: "npc.bakker", displayName: "Bakker", modelAssetId: "asset.man", x: 1, z: 1 }),
+    doc("npc", "npc:npc.hond", { npcId: "npc.hond", displayName: "Hond", modelAssetId: "asset.hond", x: 2, z: 2, soundProfileRef: "sound_profile:wolf" }),
+    doc("ability", "ability:ability.slaan", { abilityId: "ability.slaan", displayName: "Slaan", abilityKind: "damage", baseDamage: 10, powerScalingBp: 10000,
+      armorFactorBp: 10000, cooldownMs: 1000, rangeMm: 2500, unlockLevel: 1, releaseMs: 300, soundHitRef: "sound:zwaard_raak" }),
+    doc("actor_archetype", "actor_archetype:actor.wolf", Object.assign({ actorId: "actor.wolf", displayName: "Wolf", modelAssetId: "asset.wolf",
+      soundProfileRef: "sound_profile:wolf" }, ARCHETYPE))
+  ];
+  const compiled = compileCanonical(docs, {});
+  assert.deepEqual(compiled.errors, []);
+  const server = JSON.parse(compiled.files["server.json"].text);
+  const sfx = server.game.sfx;
+  assert.deepEqual(sfx.profiles["sound_profile:man"], { name: "Man", volumePct: 80, rangeMeters: 18, variationPct: 6,
+    rows: { step: ["a.stap1", "a.stap2", "a.stap3"], hit: ["a.au1"], death: ["a.dood"], roll: ["a.rol"] } });
+  assert.deepEqual(sfx.bodies, { "asset.man": "sound_profile:man" });
+  assert.deepEqual(sfx.npcs, { "npc.hond": "sound_profile:wolf" }, "de bakker volgt zijn lichaam (geen eigen profiel)");
+  assert.deepEqual(sfx.actors, { "actor.wolf": "sound_profile:wolf" });
+  assert.deepEqual(sfx.abilities, { "ability.slaan": { hit: "sound:zwaard_raak" } });
+  // De game krijgt paden; onbekende bestanden vallen weg.
+  const known = new Map([["a.stap1", { sourcePath: "/assets/stap1.ogg" }], ["a.raak1", { sourcePath: "/assets/raak1.ogg" }]]);
+  const withUrls = sfxWithUrls(sfx, known);
+  assert.deepEqual(withUrls.profiles["sound_profile:man"].rows, { step: ["/assets/stap1.ogg"] });
+  assert.deepEqual(withUrls.sounds["sound:zwaard_raak"].files, ["/assets/raak1.ogg"]);
+  assert.ok("sfx" in buildRuntimeWorld(server), "de wereld voor de game heeft sfx");
+  // Wie welk profiel: NPC/vijand eerst, dan het lichaam (model).
+  assert.equal(sfxProfileFor(withUrls, { npcId: "npc.bakker", modelAssetId: "asset.man" }).name, "Man");
+  assert.equal(sfxProfileFor(withUrls, { npcId: "npc.hond", modelAssetId: "asset.man" }).name, "Wolf");
+  assert.equal(sfxProfileFor(withUrls, { actorId: "actor.wolf", modelAssetId: "asset.wolf" }).name, "Wolf");
+  assert.equal(sfxProfileFor(withUrls, { modelAssetId: "asset.onbekend", fallbackModelAssetId: "asset.man" }).name, "Man");
+  assert.equal(sfxProfileFor(withUrls, { modelAssetId: "asset.onbekend" }), null);
+  assert.deepEqual(sfxUrls(withUrls).sort(), ["/assets/raak1.ogg", "/assets/stap1.ogg"]);
+});
+
+test("profiel wijst naar een niet-bestaand profiel: duidelijke fout", () => {
+  const docs = [
+    doc("project_settings", "project_settings", { gameName: "GK" }),
+    doc("sound_profile", "sound_profile:man", { soundProfileId: "man", displayName: "Man" }),
+    doc("body_type", "body_type:man", { bodyTypeId: "man", displayName: "Man", modelAssetId: "asset.man", soundProfileRef: "sound_profile:weg" })
+  ];
+  const compiled = compileCanonical(docs, {});
+  assert.ok(compiled.errors.some((error) => error.code === "REF_UNRESOLVED" && /geluidsprofiel/.test(error.message)), JSON.stringify(compiled.errors));
+});
+
+test("varianten: nooit twee keer dezelfde na elkaar; afstand maakt zachter", () => {
+  const list = ["a", "b", "c"];
+  let last = -1;
+  for (let i = 0; i < 200; i += 1) {
+    const next = pickVariant(list, last);
+    assert.notEqual(next, last);
+    assert.ok(next >= 0 && next < 3);
+    last = next;
+  }
+  assert.equal(pickVariant(["x"], 0), 0);
+  assert.equal(pickVariant([], -1), -1);
+  assert.equal(distanceGain({ x: 0, z: 0 }, { x: 0, z: 0 }, 20), 1);
+  assert.ok(distanceGain({ x: 5, z: 0 }, { x: 0, z: 0 }, 20) > distanceGain({ x: 15, z: 0 }, { x: 0, z: 0 }, 20));
+  assert.equal(distanceGain({ x: 25, z: 0 }, { x: 0, z: 0 }, 20), 0, "voorbij Hoorbaar tot = stil");
+});
+
+test("geluidsspeler: pas na klik, alleen geladen bestanden, binnen bereik, stil als uit", async () => {
+  const started = [];
+  const fakeContext = () => ({
+    state: "running",
+    destination: {},
+    createGain: () => ({ gain: { value: 1 }, connect() {}, disconnect() {} }),
+    createBufferSource: () => {
+      const source = { buffer: null, playbackRate: { value: 1 }, connect() {}, start() { started.push(source); }, onended: null };
+      return source;
+    },
+    decodeAudioData: (bytes, ok) => ok({ duration: 0.3 })
+  });
+  const sfx = createGameSfx({ createContext: fakeContext, fetchBytes: async () => new ArrayBuffer(8), volume: 0.5 });
+  const list = ["/s1.ogg", "/s2.ogg"];
+  const settings = { volumePct: 100, rangeMeters: 20, variationPct: 10 };
+  assert.equal(sfx.play(list, settings, null), false, "voor de eerste klik: niets");
+  sfx.preload(list);
+  sfx.unlock();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(sfx.play(list, settings, { at: { x: 30, z: 0 }, listener: { x: 0, z: 0 } }), false, "te ver weg");
+  assert.equal(sfx.play(list, settings, { at: { x: 2, z: 0 }, listener: { x: 0, z: 0 } }), true);
+  const rate = started[0].playbackRate.value;
+  assert.ok(rate >= 0.9 && rate <= 1.1, "variatie binnen 10 %");
+  sfx.setMuted(true);
+  assert.equal(sfx.play(list, settings, null), false, "uit = stil");
+});
+
+test("runtime meldt stappen en acties, de editor-kaart heeft ▶", () => {
+  const runtime = fs.readFileSync(new URL("../apps/web/public/shared/world-runtime.js", import.meta.url), "utf8");
+  assert.match(runtime, /setCharacterSoundHook: function/);
+  assert.match(runtime, /if \(playOnce\) emitCharacterSound\(record, normalizedState\)/);
+  assert.match(runtime, /emitCharacterSound\(record, "step"\)/);
+  const game = fs.readFileSync(new URL("../apps/web/public/game/game.js", import.meta.url), "utf8");
+  assert.match(game, /setCharacterSoundHook\(onCharacterSound, 80\)/);
+  assert.match(game, /playAbilitySounds\(abilityId, from \|\| targetKey, targetKey/);
+  const editor = fs.readFileSync(new URL("../apps/web/public/editor/werkbank-docs.js", import.meta.url), "utf8");
+  assert.match(editor, /field\.assetType === "audio"\) return soundListControl/);
+});

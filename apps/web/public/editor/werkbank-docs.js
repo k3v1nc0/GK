@@ -663,6 +663,79 @@ export function createDocBench(options = {}) {
     return wrap;
   }
 
+  // Audio ronde 1 (Kevin 20-12): een lijst geluiden (varianten) met ▶ per bestand en ▶ Luister (een paar varianten na elkaar,
+  // net als in de game: willekeurig, nooit twee keer dezelfde na elkaar, met de Variatie van de kaart).
+  let soundPreview = null;
+  function stopSoundPreview() {
+    if (!soundPreview) return;
+    for (const timer of soundPreview.timers) window.clearTimeout(timer);
+    for (const audio of soundPreview.audios) { try { audio.pause(); } catch {} }
+    soundPreview = null;
+  }
+  function playSoundAsset(assetId, body) {
+    const asset = getAssets().find((entry) => entry.id === assetId) || null;
+    if (!asset?.sourcePath) { setStatus("Dit geluid is (nog) niet te vinden in Assets.", "error"); return null; }
+    const audio = new Audio(asset.sourcePath);
+    const base = Number(asset.metadata?.audioVolumePct ?? 100) / 100;
+    const card = Number(body?.volumePct ?? 100) / 100;
+    audio.volume = Math.max(0, Math.min(1, base * card * 0.7));
+    const variation = Math.max(0, Math.min(0.5, (Number(body?.variationPct ?? 8) || 0) / 100));
+    audio.preservesPitch = false;
+    audio.playbackRate = 1 + (Math.random() * 2 - 1) * variation;
+    audio.play().catch(() => setStatus("Kon het geluid niet afspelen.", "error"));
+    return audio;
+  }
+  function soundListControl(field, value, body, onChange) {
+    const list = Array.isArray(value) ? value.slice() : [];
+    const wrap = el("div", { class: "wbdLoot" });
+    const commit = () => onChange(list.length ? list.slice() : null);
+    if (list.length) {
+      const steps = field.label === "Stappen";
+      const listen = el("button", { type: "button", class: "wbdChoice", text: "▶ Luister", title: steps ? "4 stappen op looptempo, zoals in de game" : "3 varianten na elkaar, zoals in de game" });
+      listen.addEventListener("click", () => {
+        stopSoundPreview();
+        soundPreview = { timers: [], audios: [] };
+        let last = -1;
+        const count = steps ? 4 : 3;
+        for (let i = 0; i < count; i += 1) {
+          soundPreview.timers.push(window.setTimeout(() => {
+            let index = list.length > 1 ? Math.floor(Math.random() * (list.length - 1)) : 0;
+            if (list.length > 1 && index >= last) index += 1;
+            last = index;
+            const audio = playSoundAsset(list[index], body);
+            if (audio && soundPreview) soundPreview.audios.push(audio);
+          }, i * (steps ? 450 : 900)));
+        }
+      });
+      wrap.append(el("div", { class: "wbdLootRow" }, [el("span", { class: "wbdMuted", text: "🔊" }), listen]));
+    }
+    list.forEach((assetId, index) => {
+      const picker = createAssetPicker({ getAssets, value: assetId, assetTypes: ["audio"], label: field.label + " " + (index + 1),
+        allowClear: true, onError: (message) => setStatus(message, "error"),
+        onChange: (next) => {
+          if (!next) list.splice(index, 1);
+          else if (list.includes(next) && next !== assetId) { setStatus("Dat geluid staat er al in.", "error"); return; }
+          else list[index] = next;
+          commit();
+        } });
+      const play = el("button", { type: "button", class: "wbdMoreToggle", text: "▶", title: "Dit bestand afspelen" });
+      play.addEventListener("click", () => { stopSoundPreview(); playSoundAsset(assetId, body); });
+      wrap.append(el("div", { class: "wbdLootRow" }, [el("span", { class: "wbdMuted", text: String(index + 1) }), picker, play]));
+    });
+    if (list.length < (field.maxItems || 12)) {
+      const add = createAssetPicker({ getAssets, value: null, assetTypes: ["audio"], label: "➕ " + field.label,
+        allowClear: false, onError: (message) => setStatus(message, "error"),
+        onChange: (next) => {
+          if (!next) return;
+          if (list.includes(next)) { setStatus("Dat geluid staat er al in.", "error"); return; }
+          list.push(next);
+          commit();
+        } });
+      wrap.append(el("div", { class: "wbdLootRow wbdSlotAdd" }, [el("span", { class: "wbdMuted", text: "➕" }), add]));
+    }
+    return wrap;
+  }
+
   const BODY_GROUP = "👕 Aan het lichaam";
   // Kevin 26-11: ✋ Vlam verplaatsen bovenaan het blok 💡 Licht van een model (zie lamp-fit-editor.js).
   const LIGHT_GROUP = "💡 Licht";
@@ -1176,6 +1249,7 @@ export function createDocBench(options = {}) {
     if (type === "ref") return refControl(field, value, onChange);
     if (type === "loot") return lootControl(field, value, onChange);
     if (type === "refList") return refListControl(field, value, onChange);
+    if (type === "assetList" && field.assetType === "audio") return soundListControl(field, value, body, onChange);
     if (type === "assetList") return modelListControl(field, value, onChange);
     if (type === "animationProfiles") return animationProfilesControl(field, value, body, onChange);
     if (type === "attachPoints") return attachPointsControl(field, value, body, onChange);

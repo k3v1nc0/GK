@@ -7,6 +7,7 @@ import { FLAG_SCOPES, QUEST_LIMITS, QUEST_SPAWN_LIMITS } from "../../../../apps/
 import { professionFields, recipeLearnFields, workstationProfessionField } from "./profession.js";
 import { lightFields } from "./light-fields.js";
 import { bodyModelField, lookFields } from "./look-fields.js";
+import { SOUND_GROUP, soundProfileField } from "./audio.js";
 
 const idField = (label, wat) => ({ type: "id", required: true, maxLength: 120, audience: "client", label,
   ui: ui("🔖", "id", "werkbank", { more: true }), default: null, help: HELP_ID(wat) });
@@ -192,6 +193,8 @@ export const GAME_KINDS = {
       // Kevin 16-12: knoppen 🧍 Man / Vrouw boven de lijst. M4: wat hij draagt (items of een hele set-map) en zijn uiterlijk.
       modelAssetId: bodyModelField(),
       ...lookFields("de NPC"),
+      // Audio ronde 1 (Kevin 20-12): eigen geluidsprofiel (leeg = van het lichaam).
+      soundProfileRef: soundProfileField("de NPC", "werkbank", { group: SOUND_GROUP }),
       greeting: { type: "text", required: false, maxLength: 300, audience: "client", label: "Wat zegt hij",
         ui: ui("💬", "text", "werkbank"), default: null,
         help: help("Wat de NPC zegt als je met hem praat.", "Eén of twee korte zinnen, bijv. \"Hallo reiziger! Kan ik je helpen?\"", "Spelers lezen het niet → maak het korter.") },
@@ -603,7 +606,12 @@ export const GAME_KINDS = {
       beards: lookParts("Baarden", "🧔",
         help("Baarden (en snorren) voor dit lichaam. De speler kan ook Geen kiezen.",
           "Een glb met de baard en het skelet van dit lichaam, 100 % aan het bot Head.",
-          "Leeg = dit lichaam heeft geen baard om te kiezen."))
+          "Leeg = dit lichaam heeft geen baard om te kiezen.")),
+      // Audio ronde 1 (Kevin 20-12): iedereen met dit lichaam (spelers, NPC's, vijanden) klinkt zo.
+      soundProfileRef: Object.assign(soundProfileField("iedereen met dit lichaam", "instellingen"), {
+        help: help("Welke geluiden iedereen met dit lichaam maakt: spelers, NPC's en vijanden (stappen, geraakt, sterven, aanval, blokken, rollen).",
+          "Man kiest profiel Man, Vrouw kiest profiel Vrouw (Instellingen > 🔊 Geluidsprofiel). Een NPC of vijand kan zelf een ander profiel kiezen.",
+          "Je hoort niets → kies hier een profiel en kijk of de rijen in dat profiel bestanden hebben.") })
     }
   },
   // U2b (Kevin 2-12): character maken. Eén kaart voor alle klassen: de keuzes die een speler heeft bij een nieuw character

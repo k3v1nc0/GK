@@ -5,6 +5,7 @@
 import { MAX_WORLD_MM } from "../../../../apps/web/public/shared/spatial.js";
 import { HELP_ID, HELP_MODEL, HELP_NAME, HELP_RESPAWN, HELP_SCALE, help, routeEndField, routeField, ui } from "./ui.js";
 import { LOOK_GROUP, bodyModelField, lookFields } from "./look-fields.js";
+import { SOUND_GROUP, soundProfileField } from "./audio.js";
 
 const M = { unit: "m", scale: 1000 };
 const POS_HELP = help(
@@ -57,6 +58,8 @@ export const ACTOR_KINDS = {
       // M5 (Kevin 16-12): knoppen 🧍 Man / Vrouw, uiterlijk en kleding zoals bij een NPC, en 🎲 elke keer anders.
       modelAssetId: bodyModelField(),
       ...lookFields("de vijand"),
+      // Audio ronde 1 (Kevin 20-12): eigen geluidsprofiel (leeg = van het lichaam).
+      soundProfileRef: soundProfileField("de vijand", "werkbank", { group: SOUND_GROUP }),
       randomLook: { type: "boolean", required: false, audience: "client", label: "Elke keer anders", ui: ui("🎲", "toggle", "werkbank", { group: LOOK_GROUP }), default: false,
         help: help("Ziet elke vijand er anders uit? Dan kiest de game bij elke keer verschijnen een gezicht, kapsel, baard, kleuren en lengte, en per vak 1 stuk uit 👕 Draagt.",
           "Aan voor bandieten of soldaten: zet bij Draagt een paar borststukken, broeken en mutsen; elke bandiet krijgt er per vak één van.",

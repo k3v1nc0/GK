@@ -332,6 +332,15 @@ export function createActorPresentation(options = {}) {
     return out;
   }
 
+  // Audio ronde 1 (Kevin 20-12): wie is dit (voor zijn eigen geluidsprofiel): { npcId } of { actorId }.
+  function soundIdentity(id) {
+    const record = records.get(String(id || ""));
+    if (!record) return {};
+    if (record.k === "n" || record.k === "e") return { npcId: String(record.d || "") || null };
+    if (record.k === "a") return { actorId: String(record.d || "") || null };
+    return {};
+  }
+
   function assetUrl(assetId) { return assetId && defs?.assets?.[assetId]?.url || null; }
 
   function nameOf(id) {
@@ -340,5 +349,5 @@ export function createActorPresentation(options = {}) {
     return (record.k === "e" || record.k === "n" ? defs.npcs?.[record.d] : record.k === "r" ? defs.resources?.[record.d] : defs.archetypes?.[record.d])?.displayName || "";
   }
 
-  return { applySnapshot, applyEvent, holdFor, targets, targetById, frame, clear, escortNpcIds, walkerNpcIds, walkerPose, npcChatter, walkerSounds, nameOf, assetUrl, ability, debug: () => ({ buildId, records: records.size, hasDefinitions: Boolean(defs) }) };
+  return { applySnapshot, applyEvent, holdFor, targets, targetById, frame, clear, escortNpcIds, walkerNpcIds, walkerPose, npcChatter, walkerSounds, soundIdentity, nameOf, assetUrl, ability, debug: () => ({ buildId, records: records.size, hasDefinitions: Boolean(defs) }) };
 }

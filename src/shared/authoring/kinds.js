@@ -23,6 +23,7 @@ import { BALANCE_KINDS } from "./kinds/balance.js";
 import { ECONOMY_KINDS } from "./kinds/economy.js";
 import { TRADE_KINDS } from "./kinds/trade.js";
 import { PORTAL_KINDS } from "./kinds/portal.js";
+import { AUDIO_KINDS } from "./kinds/audio.js";
 import { DOORWAY_KINDS } from "./kinds/doorway.js";
 import { PROFESSION_KINDS, itemProfessionFields } from "./kinds/profession.js";
 import { effectFields } from "./kinds/effect-fields.js";
@@ -444,6 +445,7 @@ export const CANONICAL_KINDS = {
   ...GAME_KINDS,
   ...PROFESSION_KINDS,
   ...PORTAL_KINDS,
+  ...AUDIO_KINDS,
   ...DOORWAY_KINDS,
   ...NETWORK_KINDS,
   ...WATER_WALK_KINDS,
