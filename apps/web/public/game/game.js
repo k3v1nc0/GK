@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261220-audio1";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-laad9";
 import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261215-m2";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261215-m1";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";

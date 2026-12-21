@@ -41,15 +41,19 @@ test("asset vervangen: zelfde id en pad, nieuw bestand en nieuwe animaties; zond
   }
 });
 
-test("asset vervangen: editor vraagt 1x voor alles, server stuurt replace door, browser vraagt modellen altijd na", () => {
+test("asset vervangen: editor vraagt 1x voor alles, server stuurt replace door, modellen met hun sha in het adres", () => {
   const editor = fs.readFileSync("apps/web/public/editor/editor.js", "utf8");
   assert.match(editor, /replaceExisting = window\.confirm\(/);
   assert.match(editor, /if \(replaceExisting && existing\.includes\(file\)\) formData\.append\("replace", "1"\);/);
   assert.match(editor, /if \(replacedCount\) refreshViewportForDocs\(\);/);
-  assert.equal((editor.match(/img\.src = assetThumbSrc\(asset\);/g) || []).length, 4);
+  assert.ok((editor.match(/img\.src = assetThumbSrc\(asset\);/g) || []).length >= 4, "thumbnails met hun versie (ook sets en 🎭 Outfits)");
   const server = fs.readFileSync("src/server/server.js", "utf8");
   assert.match(server, /replace: multipart\.fields\.replace === "1",/);
-  assert.match(server, /pathname\.startsWith\("\/assets\/uploads\/"\) \|\| pathname\.startsWith\("\/assets\/thumbnails\/"\)\) \{\n\s+return serveFile\(res, safePath\(assetsRoot, pathname\.slice\("\/assets\/"\.length\)\), "no-cache", req\);/);
+  // Kevin 21-12: zonder ?v= altijd navragen; met ?v=<sha> (zo vraagt de game modellen) voor altijd uit de cache.
+  assert.match(server, /pathname\.startsWith\("\/assets\/uploads\/"\) \|\| pathname\.startsWith\("\/assets\/thumbnails\/"\)\) \{/);
+  assert.match(server, /versioned \? "public, max-age=31536000, immutable" : "no-cache"/);
   const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
-  assert.match(runtime, /if \(record && \(!asset\.sha256 \|\| record\.sha === asset\.sha256\)\) return record;/);
+  assert.match(runtime, /if \(record && \(!asset\.sha256 \|\| record\.sha === asset\.sha256\)\) \{/);
+  assert.match(runtime, /loader\.load\(modelUrl\(asset\),/);
+  assert.match(runtime, /return sha && path\.startsWith\("\/assets\/uploads\/"\) && !path\.includes\("\?"\) \? path \+ "\?v=" \+ sha : path;/);
 });

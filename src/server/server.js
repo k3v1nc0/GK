@@ -449,7 +449,10 @@ function serveStatic(req, res, url) {
   // Kevin 1-12: een asset kan vervangen worden onder dezelfde naam, dus modellen, plaatjes en thumbnails altijd even
   // navragen ("nog hetzelfde?" = een lege 304, goedkoop); anders ziet de browser tot 5 minuten het oude bestand.
   if (pathname.startsWith("/assets/uploads/") || pathname.startsWith("/assets/thumbnails/")) {
-    return serveFile(res, safePath(assetsRoot, pathname.slice("/assets/".length)), "no-cache", req);
+    // Kevin 21-12: de game vraagt modellen met ?v=<sha> (de inhoud). Dat adres verandert nooit, dus voor altijd uit de
+    // browsercache, zonder eerst te vragen; een vervangen asset heeft een nieuwe sha en dus een nieuw adres.
+    const versioned = pathname.startsWith("/assets/uploads/") && /^[0-9a-f]{12,64}$/.test(url.searchParams.get("v") || "");
+    return serveFile(res, safePath(assetsRoot, pathname.slice("/assets/".length)), versioned ? "public, max-age=31536000, immutable" : "no-cache", req);
   }
   if (pathname.startsWith("/assets/")) return serveFile(res, safePath(assetsRoot, pathname.slice("/assets/".length)), "public, max-age=300", req);
   if (pathname.startsWith("/vendor/three/")) {

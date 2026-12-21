@@ -16879,6 +16879,12 @@ function resolveChunkDebugCenter(policy) {
     entry.done = true;
     if (entry.total > 0) entry.loaded = entry.total;
   }
+  // Kevin 21-12: een model dat toch niet komt (je liep weg, of het object is weg) telt niet meer mee in het balkje;
+  // anders bleef het op "42 van 43" staan.
+  function dropDownload(entry) {
+    const at = downloads.list.indexOf(entry);
+    if (at >= 0) downloads.list.splice(at, 1);
+  }
   function getDownloadProgress() {
     const list = downloads.list;
     let sizedTotal = 0;
@@ -16912,7 +16918,10 @@ function resolveChunkDebugCenter(policy) {
   // pas na een minuut, en de websocket krijgt geen ruimte: ping 30000, aanval doet niets). Nu een rij: eerst je eigen
   // character en wat hij draagt (alleen), dan wat het dichtst bij je staat, dan de rest (zonder plek, zoals buit).
   // Hooguit 2 tegelijk in de game. De volgorde wordt pas gekozen als er een plekje vrij is (je kunt intussen gelopen zijn).
-  const modelQueue = { waiting: [], running: 0, mineRunning: 0 };
+  const modelQueue = { waiting: [], running: 0, mineRunning: 0, active: new Set() };
+  // Kevin 21-12: komt er 30 s niets meer binnen van een model, dan geven we zijn plekje in de rij vrij (anders wacht alles
+  // erachter, ook op de laptop). Komt het later toch, dan gaat het gewoon de wereld in.
+  const MODEL_STALL_MS = 30000;
   const queuePoint = new THREE.Vector3();
   function modelQueueMax() {
     return mode === "game" ? 2 : 4;
@@ -16983,7 +16992,10 @@ function resolveChunkDebugCenter(policy) {
         const job = modelQueue.waiting[i];
         const priority = modelPriority(job.record);
         const eligible = priority < 0 || priority === NO_PLACE || !(range > 0) || priority <= range;
-        if (!eligible) continue;
+        if (!eligible) {
+          if (job.download) { dropDownload(job.download); job.download = null; }
+          continue;
+        }
         // Komt zo binnen: telt mee in het laadbalkje (wat ver weg wacht niet).
         if (!job.download) job.download = trackDownload();
         if (priority < best || pick < 0) { best = priority; pick = i; }
@@ -16999,17 +17011,33 @@ function resolveChunkDebugCenter(policy) {
     }
   }
   function pumpWaitingModels() {
+    const now = performance.now();
+    for (const job of modelQueue.active) {
+      if (now - job.lastProgressAt < MODEL_STALL_MS) continue;
+      if (job.download) endDownload(job.download);
+      if (debugWarningsVisibleInCurrentMode()) console.warn("[models] " + Math.round(MODEL_STALL_MS / 1000) + " s niets binnen, plek in de rij vrij: " + job.name);
+      finishModelJob(job);
+    }
     if (modelQueue.waiting.length) pumpModelQueue();
   }
   function finishModelJob(job) {
     if (job.finished) return;
     job.finished = true;
+    modelQueue.active.delete(job);
     modelQueue.running = Math.max(0, modelQueue.running - 1);
     if (job.mine) modelQueue.mineRunning = Math.max(0, modelQueue.mineRunning - 1);
     job.record.wanted = null;
     pumpModelQueue();
   }
 
+  // Kevin 21-12: het adres van een model met zijn versie erin (?v= = begin van de sha256). Dan mag de browser het voor
+  // altijd bewaren (de server zegt immutable): opnieuw starten haalt het uit de cache zonder te vragen. Een vervangen
+  // asset heeft een andere sha, dus een ander adres, en komt dus wel opnieuw binnen.
+  function modelUrl(asset) {
+    const path = String(asset?.sourcePath || "");
+    const sha = /^[0-9a-f]{12,}$/i.test(String(asset?.sha256 || "")) ? String(asset.sha256).slice(0, 16).toLowerCase() : "";
+    return sha && path.startsWith("/assets/uploads/") && !path.includes("?") ? path + "?v=" + sha : path;
+  }
   function ensureModelRecord(asset, worldData, where = null) {
     if (!asset?.sourcePath) return null;
     let record = modelCache.get(asset.id);
@@ -17021,7 +17049,7 @@ function resolveChunkDebugCenter(policy) {
     record = { status: "loading", gltf: null, waiters: [], sha: asset.sha256 || null, wanted: [] };
     modelCache.set(asset.id, record);
     noteModelWanted(record, where);
-    const job = { record: record, finished: false, mine: false, start: null, download: null };
+    const job = { record: record, finished: false, mine: false, start: null, download: null, name: asset.name, lastProgressAt: 0 };
     const failed = function (startedAt) {
       if (job.download) endDownload(job.download);
       record.status = "error";
@@ -17044,16 +17072,25 @@ function resolveChunkDebugCenter(policy) {
     job.start = function () {
       const startedAt = performance.now();
       const download = job.download || (job.download = trackDownload());
+      job.lastProgressAt = startedAt;
+      modelQueue.active.add(job);
       if (debugWarningsVisibleInCurrentMode()) {
         console.info("[timing] GLTFLoader load start asset=" + asset.id + " path=" + asset.sourcePath);
       }
       try {
-        loader.load(asset.sourcePath, function (gltf) {
+        loader.load(modelUrl(asset), function (gltf) {
           endDownload(download);
+          try {
+            gltf.animations = normalizeAnimations(gltf.animations);
+            tuneMetalIn(gltf.scene);
+          } catch (error) {
+            // Kevin 21-12: een fout hier hield vroeger het plekje in de rij (en het balkje) voor altijd vast.
+            console.warn("[models] klaarmaken mislukt: " + asset.id, error);
+            failed(startedAt);
+            return;
+          }
           record.status = "ready";
           record.gltf = gltf;
-          record.gltf.animations = normalizeAnimations(gltf.animations);
-          tuneMetalIn(gltf.scene);
           if (debugWarningsVisibleInCurrentMode()) {
             console.info("[timing] GLTFLoader load end asset=" + asset.id + " " + timingMs(startedAt) + "ms");
           }
@@ -17070,6 +17107,7 @@ function resolveChunkDebugCenter(policy) {
           finishModelJob(job);
           for (const waiter of record.waiters.splice(0)) waiter(gltf);
         }, function (event) {
+          job.lastProgressAt = performance.now();
           download.loaded = num(event?.loaded, 0);
           if (event?.lengthComputable && event.total > 0) download.total = event.total;
         }, function () {

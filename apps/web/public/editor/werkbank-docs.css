@@ -103,6 +103,10 @@
 
 .wbdLoot { display: grid; gap: 6px; }
 .wbdLootRow { display: grid; grid-template-columns: minmax(120px, 1.2fr) minmax(120px, 1.4fr) auto 24px; gap: 6px; align-items: center; }
+/* Kevin 21-12: in een lijst kiezers vult de kiezer de hele rij (zo breed als een gewone kiezer); links alleen ⭐/nummer/➕. */
+.wbdLootRow.wbdPickRow { grid-template-columns: 24px minmax(0, 1fr) auto; }
+.wbdLootRow.wbdPickRow > .wbdChoice { justify-self: start; }
+.wbdLootRow.wbdRefRow { grid-template-columns: minmax(0, 1fr) 24px; }
 .wbdLootChance, .wbdLootQty { display: flex; align-items: center; gap: 4px; }
 .wbdLootChance .wbdSliderRow { flex: 1; grid-template-columns: minmax(40px, 1fr) 76px; }
 .wbdQty { width: 52px; padding: 4px; }
@@ -163,6 +167,11 @@
 .wbdMenuItem.active { border-color: var(--wbd-accent); box-shadow: inset 0 0 0 1px var(--wbd-accent); background: #1d1810; }
 .wbdMenuIcon { font-size: 22px; width: 28px; text-align: center; }
 .settingsCardColumn .wbdField { grid-template-columns: minmax(110px, 36%) minmax(0, 1fr) 22px; }
+/* Kevin 21-12: een lijst (gezichten, kapsels, geluiden, vaardigheden, kleuren) in dezelfde kolom als de gewone kiezers,
+   naam links bovenaan, i-knop helemaal rechts. */
+.settingsCardColumn .wbdFieldList > .wbdLabel { grid-column: 1; align-self: start; min-height: 40px; }
+.settingsCardColumn .wbdFieldList > .wbdControl { grid-column: 2; }
+.settingsCardColumn .wbdFieldList > .wbdInfo { grid-column: 3; align-self: start; margin-top: 9px; }
 .wbdBuilds { display: grid; gap: 6px; }
 .wbdBuild { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--wbd-line); border-radius: 9px; background: var(--wbd-card); }
 .wbdBuild.active { border-color: #2f6b45; }
@@ -178,6 +187,8 @@
   .wbdField { grid-template-columns: 1fr 22px; }
   .wbdField .wbdLabel { grid-column: 1 / -1; }
   .wbdLootRow { grid-template-columns: 1fr 1fr; }
+  .wbdLootRow.wbdPickRow { grid-template-columns: 24px minmax(0, 1fr) auto; }
+  .wbdLootRow.wbdRefRow { grid-template-columns: minmax(0, 1fr) 24px; }
 }
 
 .wbdMoveBanner { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 8px; }

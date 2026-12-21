@@ -329,8 +329,12 @@ export function createDocBench(options = {}) {
     return button;
   }
 
+  // Kevin 21-12: een lijst kiezers (gezichten, kapsels, geluiden, vaardigheden, kleuren) staat in Instellingen in dezelfde
+  // kolom als de gewone kiezers (zo breed), met de i-knop helemaal rechts (wbdFieldList, zie werkbank-docs.css).
+  const LIST_CONTROLS = ["refList", "assetList", "colorList"];
   function fieldRow(key, field, control, wide = false) {
-    const row = el("div", { class: "wbdField" + (wide ? " wbdFieldWide" : ""), "data-field": key, title: helpText(field) });
+    const list = wide && LIST_CONTROLS.includes(field.ui?.control);
+    const row = el("div", { class: "wbdField" + (wide ? " wbdFieldWide" : "") + (list ? " wbdFieldList" : ""), "data-field": key, title: helpText(field) });
     const label = el("div", { class: "wbdLabel" }, [el("span", { class: "wbdIcon", text: field.ui?.icon || "•" }), el("span", { text: field.label })]);
     row.append(label, el("div", { class: "wbdControl" }, control), infoButton(field, row));
     return row;
@@ -588,7 +592,7 @@ export function createDocBench(options = {}) {
       });
       const remove = el("button", { type: "button", class: "wbdMini", title: "Regel weg", text: "✕" });
       remove.addEventListener("click", () => { rows.splice(index, 1); commit(); });
-      wrap.append(el("div", { class: "wbdLootRow" }, [slot].concat(numbers, [remove])));
+      wrap.append(el("div", { class: "wbdLootRow" + (numbers.length ? "" : " wbdRefRow") }, [slot].concat(numbers, [remove])));
     });
     // M4: een hele set-map erop = alle items van de set erbij (wat er al staat blijft).
     const addSet = (raw) => {
@@ -647,7 +651,7 @@ export function createDocBench(options = {}) {
           else list[index] = next;
           commit();
         } });
-      wrap.append(el("div", { class: "wbdLootRow" }, [el("span", { class: "wbdMuted", text: index === 0 ? "⭐" : String(index + 1) }), picker]));
+      wrap.append(el("div", { class: "wbdLootRow wbdPickRow" }, [el("span", { class: "wbdMuted", text: index === 0 ? "⭐" : String(index + 1) }), picker]));
     });
     if (list.length < (field.maxItems || 40)) {
       const add = createAssetPicker({ getAssets, value: null, assetTypes: [field.assetType], label: "➕ " + field.label,
@@ -658,7 +662,7 @@ export function createDocBench(options = {}) {
           list.push(next);
           commit();
         } });
-      wrap.append(el("div", { class: "wbdLootRow wbdSlotAdd" }, [el("span", { class: "wbdMuted", text: "➕" }), add]));
+      wrap.append(el("div", { class: "wbdLootRow wbdPickRow wbdSlotAdd" }, [el("span", { class: "wbdMuted", text: "➕" }), add]));
     }
     return wrap;
   }
@@ -707,7 +711,7 @@ export function createDocBench(options = {}) {
           }, i * (steps ? 450 : 900)));
         }
       });
-      wrap.append(el("div", { class: "wbdLootRow" }, [el("span", { class: "wbdMuted", text: "🔊" }), listen]));
+      wrap.append(el("div", { class: "wbdLootRow wbdPickRow" }, [el("span", { class: "wbdMuted", text: "🔊" }), listen]));
     }
     list.forEach((assetId, index) => {
       const picker = createAssetPicker({ getAssets, value: assetId, assetTypes: ["audio"], label: field.label + " " + (index + 1),
@@ -720,7 +724,7 @@ export function createDocBench(options = {}) {
         } });
       const play = el("button", { type: "button", class: "wbdMoreToggle", text: "▶", title: "Dit bestand afspelen" });
       play.addEventListener("click", () => { stopSoundPreview(); playSoundAsset(assetId, body); });
-      wrap.append(el("div", { class: "wbdLootRow" }, [el("span", { class: "wbdMuted", text: String(index + 1) }), picker, play]));
+      wrap.append(el("div", { class: "wbdLootRow wbdPickRow" }, [el("span", { class: "wbdMuted", text: String(index + 1) }), picker, play]));
     });
     if (list.length < (field.maxItems || 12)) {
       const add = createAssetPicker({ getAssets, value: null, assetTypes: ["audio"], label: "➕ " + field.label,
@@ -731,7 +735,7 @@ export function createDocBench(options = {}) {
           list.push(next);
           commit();
         } });
-      wrap.append(el("div", { class: "wbdLootRow wbdSlotAdd" }, [el("span", { class: "wbdMuted", text: "➕" }), add]));
+      wrap.append(el("div", { class: "wbdLootRow wbdPickRow wbdSlotAdd" }, [el("span", { class: "wbdMuted", text: "➕" }), add]));
     }
     return wrap;
   }
