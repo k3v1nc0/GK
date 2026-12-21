@@ -397,3 +397,30 @@
 .wbdFolderRow:hover { border-color: var(--wbd-line); }
 .wbdFolderRow.active { border-color: #2f6b45; background: rgba(47, 107, 69, 0.18); }
 .wbdFolderRow .wbdMuted { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Audio herstel 4 (21-12): 🎬 Tijdlijn van een vaardigheid (animatie + klap + geluiden onder elkaar). */
+.wbdTimelineWrap { display: flex; flex-direction: column; gap: 6px; }
+.wbdTimeline { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(255, 255, 255, 0.08); }
+.wbdTimelineBar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wbdTimelineBar .wbdSelect { width: auto; min-width: 0; max-width: 170px; }
+.wbdTimelineTime { margin-left: auto; font-variant-numeric: tabular-nums; }
+.wbdTimelineLanes { position: relative; display: flex; flex-direction: column; gap: 3px; user-select: none; }
+.wbdTimelineLane { display: grid; grid-template-columns: 90px 1fr; gap: 6px; align-items: center; }
+.wbdTimelineLabel { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.85; }
+.wbdTimelineTrack { position: relative; height: 24px; border-radius: 4px; background: rgba(255, 255, 255, 0.06); overflow: hidden; touch-action: none; }
+.wbdTimelineRuler { height: 18px; background: transparent; cursor: ew-resize; }
+.wbdTimelineTick { position: absolute; bottom: 0; width: 1px; height: 5px; background: rgba(255, 255, 255, 0.3); }
+.wbdTimelineTick.big { height: 10px; background: rgba(255, 255, 255, 0.6); }
+.wbdTimelineTick small { position: absolute; bottom: 9px; left: 2px; font-size: 9px; opacity: 0.7; }
+.wbdTimelineClip { position: absolute; top: 2px; bottom: 2px; border-radius: 3px; background: rgba(110, 160, 255, 0.45); font-size: 11px; line-height: 20px; padding: 0 6px; white-space: nowrap; overflow: hidden; cursor: ew-resize; }
+.wbdTimelineKlap { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ff7043; cursor: grab; }
+.wbdTimelineKlap span { position: absolute; left: 4px; top: 3px; font-size: 11px; white-space: nowrap; pointer-events: none; }
+.wbdTimelineKlap::before { content: ""; position: absolute; left: -6px; right: -6px; top: 0; bottom: 0; }
+.wbdTimelineSound { position: absolute; top: 2px; bottom: 2px; min-width: 6px; border-radius: 3px; font-size: 11px; line-height: 20px; padding: 0 5px; white-space: nowrap; overflow: hidden; cursor: grab; }
+.wbdTimelineSound:active, .wbdTimelineKlap:active { cursor: grabbing; }
+.wbdTl-start { background: rgba(102, 187, 106, 0.6); }
+.wbdTl-release { background: rgba(255, 202, 40, 0.55); }
+.wbdTl-hit { background: rgba(239, 83, 80, 0.6); }
+.wbdTimelineEmpty { font-size: 11px; line-height: 24px; padding-left: 6px; }
+.wbdTimelineHead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 3px rgba(0, 0, 0, 0.8); pointer-events: none;
+  left: calc(96px + (100% - 96px) * var(--t, 0)); }

@@ -110,6 +110,11 @@ export const soundProfileField = (wie, place, extra = {}) => ({ type: "ref", ref
     "Leeg = het profiel van zijn 🧍 Lichaam (Man, Vrouw). Kies alleen iets voor een dier of monster, of iemand die anders klinkt.",
     "Je hoort niets → kies een profiel, of zet er bij het Lichaam een, en kijk of de rijen in het profiel bestanden hebben.") });
 
+const timelineMs = (label, wat, leeg) => ({ type: "integer", required: false, min: 0, max: 3000, audience: "client", label,
+  ui: ui("🎬", "slider", "werkbank", { group: SOUND_GROUP, timeline: true, unit: "ms", step: 10, range: [0, 3000] }), default: null,
+  help: help("Wanneer " + wat + " begint, in ms vanaf het begin van de animatie. Zet je door de balk op de 🎬 Tijdlijn te schuiven.",
+    "Leeg = " + leeg + ".", "Klinkt te vroeg of te laat → schuif de balk op de tijdlijn.") });
+
 // Vaardigheid: geluid bij start, bij de zwaai (valt op Moment van de klap) en bij raak. Kevin 21-12: "klap" heet "zwaai".
 export const abilitySoundFields = (place) => ({
   soundStartRef: { type: "ref", refKind: "sound", required: false, audience: "client", label: "Geluid bij start",
@@ -119,6 +124,11 @@ export const abilitySoundFields = (place) => ({
     ui: ui("💨", "ref", place, { group: SOUND_GROUP }), default: null,
     help: help("Wat je hoort als het wapen zwaait, de pijl wegschiet of de spreuk loskomt. Klinkt op het Moment van de klap (bij Speler), dus gelijk met de animatie.",
       "Een 🔔 Geluid met 3-5 varianten.", "Niet gelijk met de animatie → schuif Moment van de klap (bij Speler) tot het klopt.") },
+  // Kevin 21-12: waar de geluiden op de 🎬 Tijdlijn staan (ms vanaf het begin van de animatie). Leeg = vanzelf:
+  // start op 0, zwaai en raak op het Moment van de klap. Je zet ze door de balken te schuiven (geen eigen vak).
+  soundStartAtMs: timelineMs("Start-geluid op", "het geluid bij start", "0"),
+  soundReleaseAtMs: timelineMs("Zwaai-geluid op", "het geluid bij de zwaai", "het Moment van de klap"),
+  soundHitAtMs: timelineMs("Raak-geluid op", "het geluid bij raak", "het Moment van de klap (bij een schot of spreuk komt de vlucht er nog bij)"),
   soundHitRef: { type: "ref", refKind: "sound", required: false, audience: "client", label: "Geluid bij raak",
     ui: ui("🎯", "ref", place, { group: SOUND_GROUP }), default: null,
     help: help("Wat je hoort als de klap of spreuk het doel raakt (de inslag bij de vijand).", "Een 🔔 Geluid met 3-5 varianten, bijv. Zwaard raak.", "Je hoort het ook bij missen → dat kan niet: het klinkt alleen bij een echte raak.") }

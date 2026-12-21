@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-audio4";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-audio5";
 import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261215-m2";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261215-m1";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
@@ -7305,9 +7305,12 @@ function node03TargetWithClientRange(target) {
   if (distance === null) return target;
   const range = Math.max(0, num(target.range, 0));
   const radius = Math.max(0, num(target.radius, 0));
+  // Kevin 21-12: de server meet bij een vijand van botsrand tot botsrand (jouw breedte telt mee, 0,5 m). Zonder dat dacht
+  // de game "te ver" terwijl de vijand je al raakte, en sloeg je niet terug.
+  const own = target.actorTarget === true && target.entityKind === "enemy" ? 0.5 : 0;
   return Object.assign({}, target, {
     distance: round(distance),
-    inRange: distance <= range + radius
+    inRange: distance <= range + radius + own
   });
 }
 
@@ -7949,15 +7952,19 @@ const NODE03_SNAPSHOT_ACTIONS = new Set(["attack", "skill", "loadout_set", "make
 // Kevin 10-11: terugslaan op wie jou aanvalt, als je nog geen doel hebt.
 // De aanvalsmelding komt van de server; clientposities lopen tijdens bewegen iets vooruit/achter.
 // Daarom beslist alleen de server of de tegenaanval werkelijk binnen bereik is.
-function retaliateAgainst(actorId) {
+function retaliateAgainst(actorId, retry = false) {
   if (!actorId || !actorId.startsWith("actor:") || isNode03Defeated()) return;
   // Kevin 21-12: een oud doel telt niet meer als het al verslagen is (bijv. dezelfde vijand die net weer opstond: die
   // heeft een nieuw nummer). Anders bleef je auto-aanval op de dode vijand staan en sloeg je niet terug.
   if (state.node03.autoAttack.targetId && autoAttackTarget()) return;
-  const target = node03TargetWithClientRange(node03TargetById(actorId));
+  const target = node03TargetWithClientRange(actorPresentation.targetById(actorId) || node03TargetById(actorId));
+  // Net opgestaan en nog niet bekend in de game: even later nog een keer.
+  if (!target && !retry) { window.setTimeout(() => retaliateAgainst(actorId, true), 300); return; }
   if (!target || target.available === false || target.action !== "attack") return;
   if (!state.node03.selectedTargetId) selectNode03Target(actorId);
   startAutoAttack(actorId);
+  // Slaat hij van net te ver (langere arm of een schutter), stap dan naar hem toe; WASD gaat altijd voor.
+  if (target.inRange === false) { state.node03.autoAttack.chase = true; updateAutoAttackFollow(performance.now()); }
   scheduleAutoAttack(0);
 }
 
@@ -10277,15 +10284,15 @@ function playAbilitySounds(abilityId, fromKey, toKey, options = {}) {
     if (sound && sound.files?.length && at) gameSfx().play(sound.files, sound, { at, listener: sfxListener(at) }, entry[moment]);
   };
   const releaseMs = Math.max(0, Number(options.releaseMs) || 0);
-  play("start", fromKey);
-  if (entry.release) {
-    if (releaseMs > 0) window.setTimeout(() => play("release", fromKey), releaseMs);
-    else play("release", fromKey);
-  }
+  // Kevin 21-12: 🎬 Tijdlijn: elk geluid op zijn eigen tijd (ms vanaf het begin van de animatie); leeg = start op 0,
+  // zwaai op het Moment van de klap, raak als het doel geraakt is (bij een schot of spreuk na de vlucht).
+  const at = entry.at || {};
+  const later = (ms, fn) => { if (ms > 0) window.setTimeout(fn, ms); else fn(); };
+  if (entry.start) later(Math.max(0, Number(at.start) || 0), () => play("start", fromKey));
+  if (entry.release) later(Number.isFinite(Number(at.release)) ? Math.max(0, Number(at.release)) : releaseMs, () => play("release", fromKey));
   if (entry.hit && toKey && options.hit !== false) {
-    const hitMs = releaseMs + Math.max(0, Number(options.impactMs) || 0);
-    if (hitMs > 0) window.setTimeout(() => play("hit", toKey), hitMs);
-    else play("hit", toKey);
+    const shift = Number.isFinite(Number(at.hit)) ? Number(at.hit) - releaseMs : 0;
+    later(Math.max(0, releaseMs + Math.max(0, Number(options.impactMs) || 0) + shift), () => play("hit", toKey));
   }
 }
 

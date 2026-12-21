@@ -1,4 +1,4 @@
-import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261221-audio4";
+import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261221-audio5";
 import { edgeBetweenPoints, editClosedEdges } from "./walkable-edge-tools.js?v=20261031-randen1";
 import { createTerrainEditor } from "./terrain-editor.js?v=20261209-grond1";
 import { createEditorSearch, TERRAIN_TOOL_FOR_KIND } from "./editor-search.js?v=20261130-u3h4";
@@ -12,7 +12,7 @@ import {
   normalizeTagQuery
 } from "../shared/node-contract.js?v=20261106-perf1";
 import { referenceKindFromId, referenceMatchesKinds, referencePickerSort } from "../shared/reference-utils.js?v=20261106-perf1";
-import { createDocBench, PLACED_KINDS, SET_MIME } from "./werkbank-docs.js?v=20261221-audio4";
+import { createDocBench, PLACED_KINDS, SET_MIME } from "./werkbank-docs.js?v=20261221-audio5";
 import { createAssetPicker } from "./mini-asset-picker.js?v=20261106-thumbs150";
 import { csrfFetch, rememberCsrfToken, currentCsrfToken } from "./csrf-fetch.js";
 import { createDocDrop, docKeyFromRuntimeId, docSideFromRuntimeId, regionRefAt, runtimeIdForDocKey, DOC_MIME } from "./werkbank-world.js?v=20261122-doorgang1";
@@ -1090,6 +1090,24 @@ docBench.onBodyFit = function (action, value) {
   else if (action === "hide") void bodyFitEditor.toggleHide(value);
 };
 docBench.bodyFitLooks = function () { return bodyFitEditor.looks(); };
+
+// Audio herstel 4 (21-12): 🎬 Tijdlijn op een vaardigheid: het uiterlijk speelt de animatie stap voor stap in de 3D-view.
+docBench.clipPreview = {
+  set(spec) {
+    const rt = runtime;
+    if (!rt || typeof rt.setClipPreview !== "function" || !spec?.lookAssetId) return false;
+    if (bodyFitEditor.active?.()) bodyFitEditor.stop();
+    rt.registerRuntimeAssets?.((state.assets || []).filter(function (asset) { return asset.id === spec.lookAssetId; }));
+    const target = rt.editorOrbitTarget?.() || { x: 0, y: 0, z: 0 };
+    const ground = typeof rt.terrainHeightAt === "function" ? Number(rt.terrainHeightAt(target.x, target.z)) : NaN;
+    const position = { x: target.x, y: Number.isFinite(ground) ? ground : target.y, z: target.z };
+    const started = rt.setClipPreview({ ...spec, position });
+    if (started) rt.frameWorldPoints?.([{ x: position.x, y: position.y, z: position.z }, { x: position.x, y: position.y + 2, z: position.z }]);
+    return started;
+  },
+  update(patch) { return runtime?.updateClipPreview?.(patch) || null; },
+  clear() { runtime?.clearClipPreview?.(); }
+};
 
 // Kevin 26-11: ✋ Vlam verplaatsen op een model met 💡 Licht (G, X/Y/Z, klik = vast), zie lamp-fit-editor.js.
 const lampFitEditor = createLampFitEditor({
@@ -17075,6 +17093,7 @@ function clearDocFocus() {
 function focusDoc(docKey, newKind = null) {
   state.workbenchSet = null;
   if (!(state.selectedDocKeys || []).includes(docKey)) state.selectedDocKeys = [];
+  docBench.closeTimeline?.(docKey);
   docBench.selectedDocKey = docKey;
   docBench.newKind = newKind;
   if (!newKind) docBench.draft = null;

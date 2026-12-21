@@ -911,6 +911,262 @@ export function createDocBench(options = {}) {
   }
 
   // Uitrusting U1a (25-11): in het blok 👕 Aan het lichaam van een item: uiterlijk kiezen en 🧍 Passen in de 3D-view.
+  // ---------- Kevin 21-12: 🎬 Tijdlijn van een vaardigheid ----------
+  // Zoals in Blender of Premiere: bovenaan de animatie, daaronder 💥 het Moment van de klap en de drie geluiden als balken.
+  // Schuif de afspeelkop (het lijf in de 3D-view staat op die tijd), sleep een balk of de klap naar de goede plek,
+  // en ▶ speelt het langzaam af met de geluiden erbij. Loslaten = bewaren.
+  const ABILITY_SOUND_GROUP = "🔊 Geluid";
+  const TIMELINE_SOUNDS = [["start", "soundStartRef", "soundStartAtMs", "▶️ Start"], ["release", "soundReleaseRef", "soundReleaseAtMs", "💨 Zwaai"], ["hit", "soundHitRef", "soundHitAtMs", "🎯 Raak"]];
+  const soundLengthMs = new Map();
+  function soundLength(assetId, done) {
+    if (soundLengthMs.has(assetId)) return soundLengthMs.get(assetId);
+    const asset = getAssets().find((entry) => entry.id === assetId);
+    if (!asset?.sourcePath) return 300;
+    soundLengthMs.set(assetId, 300);
+    const audio = new Audio();
+    audio.preload = "metadata";
+    audio.addEventListener("loadedmetadata", () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) { soundLengthMs.set(assetId, Math.round(audio.duration * 1000)); done(); }
+    }, { once: true });
+    audio.src = asset.sourcePath;
+    return 300;
+  }
+  function timelineModels() {
+    const seen = new Set();
+    const list = [];
+    const add = (assetId, label) => {
+      if (!assetId || seen.has(assetId)) return;
+      seen.add(assetId);
+      list.push({ value: assetId, label });
+    };
+    for (const docItem of bench.docs("body_type")) add(docItem.body?.modelAssetId, "🧍 " + docName(docItem));
+    for (const docItem of bench.docs("player_class")) {
+      for (const assetId of Array.isArray(docItem.body?.models) ? docItem.body.models : []) {
+        add(assetId, "🧙 " + (getAssets().find((asset) => asset.id === assetId)?.name || assetId));
+      }
+    }
+    return list;
+  }
+  function abilityClipNames(body) {
+    const names = String(body?.animClips || "").split(",").map((name) => name.trim()).filter(Boolean);
+    return names.length ? names : [body?.animStyle === "cast" ? "Cast" : body?.animStyle === "shot" ? "Shoot" : "Attack", "Attack"];
+  }
+  bench.closeTimeline = function closeTimeline(keepDocKey = null) {
+    const tl = bench.timeline;
+    if (!tl || (keepDocKey && tl.docKey === keepDocKey)) return;
+    if (tl.raf) window.cancelAnimationFrame(tl.raf);
+    if (tl.watch) window.clearInterval(tl.watch);
+    bench.timeline = null;
+    bench.clipPreview?.clear?.();
+  };
+  function timelineRow(doc, body) {
+    const wrap = el("div", { class: "wbdTimelineWrap" });
+    const open = bench.timeline?.docKey === doc.docKey;
+    const toggle = el("button", { type: "button", class: "wbdChoice" + (open ? " active" : ""), text: open ? "✓ Tijdlijn sluiten" : "🎬 Tijdlijn: animatie en geluid" });
+    toggle.addEventListener("click", () => {
+      if (bench.timeline?.docKey === doc.docKey) { bench.closeTimeline(); wrap.replaceWith(timelineRow(doc, body)); return; }
+      bench.closeTimeline();
+      const models = timelineModels();
+      bench.timeline = { docKey: doc.docKey, timeMs: 0, speed: 0.5, playing: false, raf: 0, model: models[0]?.value || null,
+        clipNames: abilityClipNames(body), clips: [], durationMs: 0, shown: null };
+      wrap.replaceWith(timelineRow(doc, body));
+    });
+    wrap.append(el("div", { class: "wbdInline" }, [toggle]));
+    if (!open) return wrap;
+    const tl = bench.timeline;
+    const panel = el("div", { class: "wbdTimeline" });
+    wrap.append(panel);
+    // Kaart dicht of andere kaart open = tijdlijn dicht en het lijf weg uit de 3D-view.
+    tl.wrap = wrap;
+    if (!tl.watch) tl.watch = window.setInterval(() => { if (bench.timeline === tl && !tl.wrap?.isConnected) bench.closeTimeline(); }, 1000);
+    // Wat er op de tijdlijn staat (de kaart zoals hij nu is).
+    const times = () => {
+      const now = bench.doc(doc.docKey)?.body || body;
+      const release = Math.max(0, Number(now.releaseMs) || 0);
+      const rows = TIMELINE_SOUNDS.map(([moment, refKey, atKey, label]) => {
+        const sound = now[refKey] ? bench.doc(now[refKey]) : null;
+        const files = Array.isArray(sound?.body?.files) ? sound.body.files : [];
+        const fallback = moment === "start" ? 0 : release;
+        const at = Number.isFinite(Number(now[atKey])) ? Number(now[atKey]) : fallback;
+        return { moment, refKey, atKey, label, sound, files, at, length: files[0] ? soundLength(files[0], draw) : 0 };
+      });
+      return { now, release, rows };
+    };
+    const showPreview = () => {
+      if (!tl.model) return;
+      if (tl.shown === tl.model) return;
+      tl.shown = tl.model;
+      const started = bench.clipPreview?.set?.({ lookAssetId: tl.model, clipNames: tl.clipNames, timeMs: tl.timeMs,
+        onReady: (info) => {
+          if (bench.timeline !== tl) return;
+          if (!info || info.failed) { setStatus("🎬 Dit lijf kon niet laden.", "error"); return; }
+          tl.clips = info.clips || [];
+          tl.durationMs = info.durationMs || 0;
+          tl.clipName = info.clipName || "";
+          drawHead(true);
+          draw();
+        } });
+      if (!started) setStatus("🎬 Geen lijf om te laten zien: zet een model bij 🧍 Lichaam of bij een klasse.", "error");
+    };
+    // Bovenbalk: lijf, animatie, snelheid, afspelen.
+    const modelSelect = el("select", { class: "wbdSelect", title: "Welk lijf je ziet in de 3D-view" },
+      timelineModels().map((option) => el("option", { value: option.value, text: option.label })));
+    modelSelect.value = tl.model || "";
+    modelSelect.addEventListener("change", () => { tl.model = modelSelect.value; tl.shown = null; showPreview(); });
+    const clipSelect = el("select", { class: "wbdSelect", title: "Welke animatie (Animatie-namen van deze vaardigheid gaan voor)" });
+    clipSelect.addEventListener("change", () => {
+      tl.clipNames = [clipSelect.value];
+      const info = bench.clipPreview?.update?.({ clipNames: tl.clipNames, timeMs: tl.timeMs });
+      if (info) { tl.durationMs = info.durationMs || tl.durationMs; tl.clipName = info.clipName || ""; }
+      draw();
+    });
+    const speedSelect = el("select", { class: "wbdSelect", title: "Afspeelsnelheid" },
+      [["0.25", "¼× langzaam"], ["0.5", "½×"], ["1", "1× echt"]].map(([value, text]) => el("option", { value, text })));
+    speedSelect.value = String(tl.speed);
+    speedSelect.addEventListener("change", () => { tl.speed = Number(speedSelect.value) || 0.5; });
+    const playButton = el("button", { type: "button", class: "wbdChoice", text: "▶ Afspelen" });
+    const timeLabel = el("span", { class: "wbdMuted wbdTimelineTime", text: "0 ms" });
+    panel.append(el("div", { class: "wbdTimelineBar" }, [modelSelect, clipSelect, speedSelect, playButton, timeLabel]));
+    // De sporen.
+    const lanes = el("div", { class: "wbdTimelineLanes" });
+    const head = el("div", { class: "wbdTimelineHead" });
+    panel.append(lanes, el("div", { class: "wbdMuted", text: "Klik of sleep op de bovenste balk = afspeelkop. Sleep 💥 of een geluidsbalk om hem te verplaatsen (loslaten = bewaard). ▶ speelt af met geluid." }));
+    const totalMs = (state) => Math.max(1000, tl.durationMs || 0, state.release + 200,
+      ...state.rows.map((row) => row.files.length ? row.at + row.length + 100 : 0));
+    let laneEls = null;
+    const pct = (ms, total) => (Math.max(0, ms) / total * 100) + "%";
+    const msAt = (clientX, track, total) => {
+      const rect = track.getBoundingClientRect();
+      return Math.max(0, Math.min(total, Math.round(((clientX - rect.left) / Math.max(1, rect.width)) * total / 10) * 10));
+    };
+    const drawHead = (pose) => {
+      if (!laneEls) return;
+      head.style.setProperty("--t", String(Math.max(0, Math.min(1, tl.timeMs / laneEls.total))));
+      timeLabel.textContent = Math.round(tl.timeMs) + " ms" + (tl.durationMs ? " / " + tl.durationMs : "");
+      if (pose) bench.clipPreview?.update?.({ timeMs: tl.timeMs });
+    };
+    const save = async (patch, label) => {
+      const current = bench.doc(doc.docKey);
+      if (!current) return;
+      const next = Object.assign(clone(current.body), patch);
+      for (const [key, value] of Object.entries(patch)) if (value === null) delete next[key];
+      try { await saveDoc("ability", current, next, "Tijdlijn · " + label); } catch {}
+    };
+    // Sleep iets over de tijdlijn; onMove(ms), onUp(ms).
+    const drag = (event, track, total, onMove, onUp) => {
+      event.preventDefault();
+      const move = (moveEvent) => onMove(msAt(moveEvent.clientX, track, total));
+      const up = (upEvent) => {
+        window.removeEventListener("pointermove", move, true);
+        window.removeEventListener("pointerup", up, true);
+        onUp(msAt(upEvent.clientX, track, total));
+      };
+      window.addEventListener("pointermove", move, true);
+      window.addEventListener("pointerup", up, true);
+      move(event);
+    };
+    function draw() {
+      if (bench.timeline !== tl) return;
+      const state = times();
+      const total = totalMs(state);
+      // Keuzelijst animaties (pas als het lijf geladen is).
+      if (tl.clips.length && clipSelect.options.length !== tl.clips.length) {
+        clipSelect.replaceChildren(...tl.clips.map((name) => el("option", { value: name, text: "🎞️ " + name })));
+      }
+      if (tl.clipName) clipSelect.value = tl.clipName;
+      lanes.replaceChildren();
+      const lane = (label, children, extraClass = "") => {
+        const track = el("div", { class: "wbdTimelineTrack " + extraClass }, children);
+        lanes.append(el("div", { class: "wbdTimelineLane" }, [el("span", { class: "wbdTimelineLabel", text: label }), track]));
+        return track;
+      };
+      // Liniaal met streepjes per 100 ms.
+      const ticks = [];
+      for (let ms = 0; ms <= total; ms += 100) {
+        ticks.push(el("span", { class: "wbdTimelineTick" + (ms % 500 === 0 ? " big" : ""), style: "left:" + pct(ms, total) }, ms % 500 === 0 ? [el("small", { text: String(ms) })] : []));
+      }
+      const ruler = lane("⏱️ ms", ticks, "wbdTimelineRuler");
+      const anim = lane("🎞️ Animatie", [el("div", { class: "wbdTimelineClip", style: "left:0;width:" + pct(tl.durationMs || total, total),
+        text: tl.clipName || (tl.model ? "laden..." : "geen lijf") })]);
+      for (const track of [ruler, anim]) {
+        track.addEventListener("pointerdown", (event) => {
+          stop();
+          drag(event, track, total, (ms) => { tl.timeMs = ms; drawHead(true); }, (ms) => { tl.timeMs = ms; drawHead(true); });
+        });
+      }
+      const klap = el("div", { class: "wbdTimelineKlap", style: "left:" + pct(state.release, total), title: "💥 Moment van de klap: " + state.release + " ms" }, [el("span", { text: "💥 " + state.release })]);
+      const klapTrack = lane("💥 Klap", [klap]);
+      klap.addEventListener("pointerdown", (event) => {
+        event.stopPropagation();
+        stop();
+        drag(event, klapTrack, total, (ms) => { klap.style.left = pct(ms, total); klap.firstChild.textContent = "💥 " + ms; tl.timeMs = ms; drawHead(true); },
+          (ms) => { void save({ releaseMs: ms }, "Moment van de klap " + ms + " ms"); });
+      });
+      for (const row of state.rows) {
+        const bar = row.files.length
+          ? el("div", { class: "wbdTimelineSound wbdTl-" + row.moment, style: "left:" + pct(row.at, total) + ";width:" + pct(Math.max(40, row.length), total),
+            title: docName(row.sound) + " · begint op " + row.at + " ms (" + row.files.length + " varianten)" }, [el("span", { text: docName(row.sound) })])
+          : el("div", { class: "wbdMuted wbdTimelineEmpty", text: row.sound ? "geen bestanden" : "geen geluid gekozen" });
+        const track = lane(row.label, [bar]);
+        if (!row.files.length) continue;
+        bar.addEventListener("pointerdown", (event) => {
+          event.stopPropagation();
+          stop();
+          const grab = msAt(event.clientX, track, total) - row.at;
+          const startAt = row.at;
+          drag(event, track, total, (ms) => { const at = Math.max(0, ms - grab); bar.style.left = pct(at, total); bar.title = at + " ms"; },
+            (ms) => {
+              const at = Math.max(0, ms - grab);
+              if (at !== startAt) void save({ [row.atKey]: at }, row.label + " op " + at + " ms");
+              else playSoundAsset(row.files[Math.floor(Math.random() * row.files.length)], row.sound?.body);
+            });
+        });
+      }
+      laneEls = { total };
+      head.remove();
+      lanes.append(head);
+      drawHead(false);
+    }
+    function stop() {
+      if (tl.raf) window.cancelAnimationFrame(tl.raf);
+      tl.raf = 0;
+      tl.playing = false;
+      playButton.textContent = "▶ Afspelen";
+    }
+    playButton.addEventListener("click", () => {
+      if (tl.playing) { stop(); return; }
+      const state = times();
+      const total = totalMs(state);
+      if (tl.timeMs >= total - 10) tl.timeMs = 0;
+      tl.playing = true;
+      playButton.textContent = "⏸ Pauze";
+      let last = performance.now();
+      const step = (now) => {
+        if (bench.timeline !== tl || !tl.playing) return;
+        const before = tl.timeMs;
+        tl.timeMs = Math.min(total, tl.timeMs + (now - last) * tl.speed);
+        last = now;
+        for (const row of state.rows) {
+          const starts = row.at === 0 ? before === 0 || (before < 0) : before < row.at && tl.timeMs >= row.at;
+          if (row.files.length && starts) {
+            const audio = playSoundAsset(row.files[Math.floor(Math.random() * row.files.length)], row.sound?.body);
+            // Langzaam afspelen = het geluid ook langzamer (zoals een tijdlijn in Blender); 1× = echt.
+            if (audio) audio.playbackRate = Math.max(0.25, tl.speed);
+          }
+        }
+        drawHead(true);
+        if (tl.timeMs >= total) { stop(); return; }
+        tl.raf = window.requestAnimationFrame(step);
+      };
+      // Een geluid op 0 ms klinkt meteen.
+      if (tl.timeMs === 0) step(last);
+      else tl.raf = window.requestAnimationFrame(step);
+    });
+    draw();
+    showPreview();
+    return wrap;
+  }
+
   function bodyFitRow(doc) {
     const fit = bench.bodyFit && bench.bodyFit.itemKey === doc.docKey ? bench.bodyFit : null;
     const looks = typeof bench.bodyFitLooks === "function" ? bench.bodyFitLooks() : [];
@@ -1478,6 +1734,7 @@ export function createDocBench(options = {}) {
       bench.draft = { kind, body: start, idTouched: false };
     }
     const body = isNew ? bench.draft.body : clone(doc.body);
+    if (kind === "ability" && bench.timeline && bench.timeline.docKey !== doc?.docKey) bench.closeTimeline();
     // Camera-keuze (19-11): camera-afstand en -hoek stonden vroeger op de kaart Wereld. Toon (en bewaar bij de
     // volgende wijziging) die oude waarde op Project, zodat de editor hetzelfde laat zien als de game.
     if (kind === "project_settings") {
@@ -1538,7 +1795,7 @@ export function createDocBench(options = {}) {
       if (field.ui?.place === "viewport") { viewportOnly.push([key, field]); continue; }
       if (field.ui?.place !== where) continue;
       // Kevin 30-11: oude velden die alleen nog bestaan zodat opgeslagen kaarten geldig blijven.
-      if (field.ui?.retired) continue;
+      if (field.ui?.retired || field.ui?.timeline) continue;
       if (skip.includes(key) || (only && !only.includes(key))) continue;
       if (kind === "area" && field.ui?.soorten && !field.ui.soorten.includes(areaSoort(body))) continue;
       if (!shownWhen(field)) continue;
@@ -1656,6 +1913,8 @@ export function createDocBench(options = {}) {
         el("div", { class: "wbdInline" }, [size, circle, rect])));
     }
     // Uitrusting U1a (25-11): 🧍 Passen bovenaan het blok 👕 Aan het lichaam.
+    // Kevin 21-12: 🎬 Tijdlijn bovenaan het blok 🔊 Geluid van een vaardigheid.
+    if (kind === "ability" && !isNew && doc && groups.has(ABILITY_SOUND_GROUP)) groups.get(ABILITY_SOUND_GROUP).fields.prepend(timelineRow(doc, body));
     if (kind === "item_definition" && !isNew && doc && groups.has(BODY_GROUP)) {
       const fields = groups.get(BODY_GROUP).fields;
       fields.prepend(bodyFitRow(doc));
@@ -1716,6 +1975,12 @@ export function createDocBench(options = {}) {
           onUndoable({ label: spec.label + (before ? " teruggezet" : " gearchiveerd"), docKey: doc.docKey, kind, archive: !before });
           await bench.load();
           onChanged();
+          // Kevin 21-12: in een lijst in Instellingen (Geluiden, Klassen...) is archiveren = weg uit de lijst (Ctrl+Z zet hem terug).
+          if (!before && where === "instellingen" && onDone) {
+            setStatus(spec.label + " " + docName(doc) + " weggehaald. Ctrl+Z zet hem terug.", "success");
+            onDone(null);
+            return;
+          }
           rerender();
         } catch (error) { setStatus(friendlyError(error), "error"); }
       });

@@ -10074,6 +10074,100 @@ function resolveChunkDebugCenter(policy) {
     requestRender("body-fit");
   }
 
+  // ---------- Kevin 21-12: 🎬 Tijdlijn van een vaardigheid (animatie + geluid) ----------
+  // Een lijf in de editor dat stilstaat op een tijd in een animatie; de tijdlijn in de kaart schuift die tijd.
+  let clipPreview = null;
+  function previewClipFor(clips, names) {
+    const list = Array.isArray(clips) ? clips : [];
+    const wanted = (Array.isArray(names) ? names : [names]).map((name) => String(name || "").trim().toLowerCase()).filter(Boolean);
+    for (const name of wanted) {
+      const found = list.find((clip) => String(clip.name || "").toLowerCase() === name)
+        || list.find((clip) => String(clip.name || "").toLowerCase().endsWith("_" + name))
+        || list.find((clip) => String(clip.name || "").toLowerCase().includes(name));
+      if (found) return found;
+    }
+    return list.find((clip) => /attack/i.test(clip.name || "")) || list[0] || null;
+  }
+  function clearClipPreview() {
+    if (!clipPreview) return;
+    clipPreview.alive = false;
+    try { clipPreview.mixer?.stopAllAction(); } catch {}
+    if (clipPreview.group?.parent) clipPreview.group.parent.remove(clipPreview.group);
+    clipPreview = null;
+    requestRender("clip-preview");
+  }
+  function clipPreviewInfo() {
+    const state = clipPreview;
+    if (!state) return null;
+    return { ready: Boolean(state.character), failed: state.failed === true, clips: state.clips.map((clip) => clip.name),
+      clipName: state.clip?.name || "", durationMs: state.clip ? Math.round(state.clip.duration * 1000) : 0 };
+  }
+  function poseClipPreview() {
+    const state = clipPreview;
+    if (!state?.mixer || !state.clip) return;
+    if (!state.action || state.action.getClip() !== state.clip) {
+      state.mixer.stopAllAction();
+      state.action = state.mixer.clipAction(state.clip);
+      state.action.play();
+      state.action.paused = true;
+    }
+    state.action.time = Math.max(0, Math.min(state.clip.duration, num(state.spec.timeMs, 0) / 1000));
+    state.mixer.update(0);
+    requestRender("clip-preview");
+  }
+  // spec: { lookAssetId, clipNames: [..], timeMs, position: {x,y,z}, facing, onReady(info) }.
+  function setClipPreview(spec) {
+    clearClipPreview();
+    clearBodyFitPreview();
+    if (!spec || mode !== "editor" || !scene) return false;
+    const look = assetById(world, spec.lookAssetId);
+    if (!look?.sourcePath) return false;
+    const group = new THREE.Group();
+    group.name = "GK editor clip preview";
+    group.userData.runtimeAlive = true;
+    group.userData.bodyFitPreview = true;
+    group.position.set(num(spec.position?.x, 0), num(spec.position?.y, 0), num(spec.position?.z, 0));
+    group.rotation.y = num(spec.facing, 0);
+    scene.add(group);
+    const state = { alive: true, group, spec: Object.assign({}, spec), character: null, mixer: null, action: null, clip: null, clips: [], failed: false };
+    clipPreview = state;
+    const record = ensureModelRecord(look, world);
+    const ready = function (gltf) {
+      if (!state.alive || clipPreview !== state) return;
+      if (!gltf?.scene) { state.failed = true; if (typeof spec.onReady === "function") spec.onReady(clipPreviewInfo()); return; }
+      const character = SkeletonUtils.clone(gltf.scene);
+      character.traverse(function (child) {
+        child.userData = child.userData || {};
+        child.userData.runtimeAlive = true;
+        child.userData.bodyFitPreview = true;
+        if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; child.frustumCulled = false; }
+      });
+      group.add(character);
+      state.character = character;
+      state.clips = Array.isArray(gltf.animations) ? gltf.animations.slice() : [];
+      state.mixer = new THREE.AnimationMixer(character);
+      state.clip = previewClipFor(state.clips, spec.clipNames);
+      poseClipPreview();
+      if (typeof spec.onReady === "function") spec.onReady(clipPreviewInfo());
+    };
+    if (!record || record.status === "error") ready(null);
+    else if (record.status === "ready") ready(record.gltf);
+    else record.waiters.push(ready);
+    return true;
+  }
+  // patch: { timeMs } = alleen de tijd; { clipNames } = een andere animatie.
+  function updateClipPreview(patch) {
+    const state = clipPreview;
+    if (!state || !patch) return null;
+    if (patch.clipNames !== undefined) {
+      state.spec.clipNames = patch.clipNames;
+      if (state.clips.length) state.clip = previewClipFor(state.clips, patch.clipNames);
+    }
+    if (patch.timeMs !== undefined) state.spec.timeMs = patch.timeMs;
+    poseClipPreview();
+    return clipPreviewInfo();
+  }
+
   function bodyFitIdleClip(clips, wanted) {
     const list = Array.isArray(clips) ? clips : [];
     return list.find((clip) => wanted && clip.name === wanted) || list.find((clip) => /idle/i.test(clip.name || "")) || list[0] || null;
@@ -10132,6 +10226,7 @@ function resolveChunkDebugCenter(policy) {
   // position: {x,y,z}, facing (radialen), onReady(info) }.
   function setBodyFitPreview(spec) {
     clearBodyFitPreview();
+    clearClipPreview();
     if (!spec || mode !== "editor" || !scene) return false;
     const look = assetById(world, spec.lookAssetId);
     if (!look?.sourcePath) return false;
@@ -25132,6 +25227,9 @@ function resolveChunkDebugCenter(policy) {
     pickWallDecoAt: pickWallDecoAt,
     setRouteEditorOverlay: setRouteEditorOverlay,
     setBodyFitPreview: setBodyFitPreview,
+    setClipPreview: setClipPreview,
+    updateClipPreview: updateClipPreview,
+    clearClipPreview: clearClipPreview,
     updateBodyFitPreview: updateBodyFitPreview,
     clearBodyFitPreview: clearBodyFitPreview,
     bodyFitDrag: bodyFitDrag,

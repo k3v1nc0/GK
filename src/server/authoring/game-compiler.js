@@ -528,6 +528,12 @@ function compileSfx(active, { of, needRef, needAsset }) {
       needRef(doc, ref, label + " (geluid)");
       if (ref && sounds[ref]) entry[moment] = ref;
     }
+    // Kevin 21-12: 🎬 Tijdlijn: wanneer elk geluid begint (ms vanaf het begin van de animatie); leeg = vanzelf.
+    const at = {};
+    for (const [field, moment] of [["soundStartAtMs", "start"], ["soundReleaseAtMs", "release"], ["soundHitAtMs", "hit"]]) {
+      if (entry[moment] && Number.isFinite(Number(doc.body[field]))) at[moment] = Math.max(0, Math.min(3000, Math.round(Number(doc.body[field]))));
+    }
+    if (Object.keys(at).length) entry.at = at;
     if (Object.keys(entry).length && doc.body.abilityId) abilities[doc.body.abilityId] = entry;
   }
   if (!Object.keys(profiles).length && !Object.keys(sounds).length) return null;

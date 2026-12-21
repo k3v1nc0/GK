@@ -167,3 +167,35 @@ test("audio herstel 2: een .wav vervangen door een .ogg met dezelfde naam (zelfd
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("audio herstel 4: tijdlijn (animatie + geluid), archiveren in Instellingen, terugslaan met marge", () => {
+  const docs = [
+    doc("project_settings", "project_settings", { gameName: "GK" }),
+    doc("sound", "sound:bijl_start", { soundId: "bijl_start", displayName: "Bijl start", files: ["a.start"] }),
+    doc("sound", "sound:bijl_raak", { soundId: "bijl_raak", displayName: "Bijl raak", files: ["a.raak"] }),
+    doc("ability", "ability:ability.bijl", { abilityId: "ability.bijl", displayName: "Bijl", abilityKind: "damage", baseDamage: 10, powerScalingBp: 10000,
+      armorFactorBp: 10000, cooldownMs: 1000, rangeMm: 2500, unlockLevel: 1, releaseMs: 300,
+      soundStartRef: "sound:bijl_start", soundStartAtMs: 120, soundHitRef: "sound:bijl_raak", soundHitAtMs: 340, soundReleaseAtMs: 250 })
+  ];
+  const compiled = compileCanonical(docs, {});
+  assert.deepEqual(compiled.errors, []);
+  const sfx = JSON.parse(compiled.files["server.json"].text).game.sfx;
+  // Alleen momenten met een geluid krijgen een tijd (zwaai heeft geen geluid).
+  assert.deepEqual(sfx.abilities["ability.bijl"], { start: "sound:bijl_start", hit: "sound:bijl_raak", at: { start: 120, hit: 340 } });
+  assert.deepEqual(sfxWithUrls(sfx, new Map()).abilities["ability.bijl"].at, { start: 120, hit: 340 });
+  const read = (path) => fs.readFileSync(new URL(path, import.meta.url), "utf8");
+  const docsJs = read("../apps/web/public/editor/werkbank-docs.js");
+  assert.match(docsJs, /function timelineRow\(doc, body\)/);
+  assert.match(docsJs, /bench\.clipPreview\?\.set\?\./);
+  assert.match(docsJs, /field\.ui\?\.retired \|\| field\.ui\?\.timeline/, "de tijd-velden staan alleen op de tijdlijn");
+  assert.match(docsJs, /weggehaald\. Ctrl\+Z zet hem terug\.[\s\S]{0,80}onDone\(null\)/, "archiveren in Instellingen haalt hem meteen uit de lijst");
+  const editorJs = read("../apps/web/public/editor/editor.js");
+  assert.match(editorJs, /docBench\.clipPreview = \{/);
+  const runtimeJs = read("../apps/web/public/shared/world-runtime.js");
+  assert.match(runtimeJs, /setClipPreview: setClipPreview/);
+  assert.match(runtimeJs, /clearClipPreview: clearClipPreview/);
+  const gameJs = read("../apps/web/public/game/game.js");
+  assert.match(gameJs, /const at = entry\.at \|\| \{\}/);
+  assert.match(gameJs, /target\.actorTarget === true && target\.entityKind === "enemy" \? 0\.5 : 0/, "client meet met dezelfde marge als de server");
+  assert.match(gameJs, /function retaliateAgainst\(actorId, retry = false\)/);
+});
