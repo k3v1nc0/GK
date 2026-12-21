@@ -4741,8 +4741,12 @@ export function createGkWorldRuntime(canvas, options = {}) {
   const gpuFrameTimer = mode === "game" ? createGpuFrameTimer(renderer.getContext()) : null;
   let renderCpuEmaMs = 0;
   let deviceCpuEmaMs = 0;
-  // Kevin 21-12: CPU mob ook op de laptop, en waar de tijd heen gaat. Per beeld: game, animaties, speler, vakken, tekenen.
-  const cpuSplitEma = { game: 0, animaties: 0, speler: 0, vakken: 0, tekenen: 0 };
+  // Kevin 21-12: CPU mob ook op de laptop, en waar de tijd heen gaat, in ms per beeld. lopen, wezens, hud en namen meldt de
+  // game zelf (note bij onBeforeRenderFrame en onRenderFrame).
+  const cpuSplitEma = { lopen: 0, wezens: 0, hud: 0, namen: 0, animaties: 0, speler: 0, vakken: 0, grond: 0, tekenen: 0 };
+  function noteCpuPart(name, ms) {
+    if (Object.hasOwn(cpuSplitEma, name)) cpuSplitEma[name] = cpuSplitEma[name] * 0.9 + (Number(ms) || 0) * 0.1;
+  }
   // Wat buiten het tekenen gebeurt (berichten van de server, timers, opmaak van de pagina) telt ook mee: lange beelden
   // (long-animation-frame, Chrome en Edge) geven die tijd en welke code het was.
   const CPU_BUSY_WINDOW_MS = 4000;
@@ -4759,7 +4763,12 @@ export function createGkWorldRuntime(canvas, options = {}) {
             const name = String(script.sourceFunctionName || "").trim() || String(script.invoker || "").trim() || "?";
             scripts.push({ who: file ? name + " (" + file + ")" : name, ms: Number(script.duration) || 0 });
           }
-          cpuBusyFrames.push({ end: entry.startTime + entry.duration, ms: Number(entry.duration) || 0, scripts: scripts });
+          // Opmaak = de browser deelt de pagina in en tekent hem (na de code), plus de keren dat de code daarop moest wachten.
+          const end = entry.startTime + entry.duration;
+          const layout = (entry.styleAndLayoutStart > 0 ? Math.max(0, end - entry.styleAndLayoutStart) : 0)
+            + (entry.scripts || []).reduce((total, script) => total + (Number(script.forcedStyleAndLayoutDuration) || 0), 0);
+          if (layout > 0) scripts.push({ who: "opmaak pagina", ms: layout });
+          cpuBusyFrames.push({ end: end, ms: Number(entry.duration) || 0, scripts: scripts });
         }
         if (cpuBusyFrames.length > 400) cpuBusyFrames.splice(0, cpuBusyFrames.length - 400);
       }).observe({ type: "long-animation-frame" });
@@ -4778,13 +4787,14 @@ export function createGkWorldRuntime(canvas, options = {}) {
       busyMs += frame.ms;
       for (const script of frame.scripts) byWho.set(script.who, (byWho.get(script.who) || 0) + script.ms);
     }
-    const top = [...byWho.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
+    const top = [...byWho.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
       .filter((entry) => entry[1] / windowMs >= 0.02)
       .map((entry) => entry[0] + " " + Math.round(entry[1] / windowMs * 100) + "%");
     return { percent: cpuBusyFrames.length ? Math.min(100, busyMs / windowMs * 100) : null, top: top };
   }
   function cpuSplitText() {
-    return Object.entries(cpuSplitEma).map((entry) => entry[0] + " " + entry[1].toFixed(1)).join(" · ") + " ms";
+    // Het zwaarste vooraan.
+    return Object.entries(cpuSplitEma).sort((a, b) => b[1] - a[1]).map((entry) => entry[0] + " " + entry[1].toFixed(1)).join(" · ") + " ms";
   }
   // Automatische resolutie (game): zakt de framerate omdat de videokaart het niet bijhoudt, dan rendert de game
   // tijdelijk met minder pixels (tot pixelRatioMin) en gaat weer omhoog zodra er ruimte is.
@@ -9018,8 +9028,7 @@ function resolveChunkDebugCenter(policy) {
     const animationDelta = rawDelta;
     lastTime = time;
     // Interpolatie en HUD-indeling moeten klaar zijn vóór animaties, camera en tekenen.
-    try { onBeforeRenderFrame({ now: time }); } catch {}
-    let gameWorkMs = performance.now() - frameWorkStart;
+    try { onBeforeRenderFrame({ now: time, note: noteCpuPart }); } catch {}
     if (editorIndoorView) clampEditorCameraToIndoorZone();
     waterLayer.update(time);
     skyLayer.update(time);
@@ -9102,10 +9111,12 @@ function resolveChunkDebugCenter(policy) {
     }
     // Kevin 9-12: wat dit beeld net gebouwd is (vakken) meteen weg als het buiten de cirkel staat, nog voor het tekenen.
     if (mode === "game" && shouldSyncChunkState) updateFarCull(time);
+    const groundStart = performance.now();
     if (terrainLayer.active) {
       const terrainCenter = mode === "game" && player.root ? player.pos : liveEditorCameraTarget();
       if (terrainLayer.update(num(terrainCenter?.x, 0), num(terrainCenter?.z, 0))) requestRender("terrain-pending");
     }
+    const groundMs = performance.now() - groundStart;
     if (residentContentState.pendingChunkKeys.length && residentContentState.pendingBuildBlockedByBudget !== true) {
       requestRender("resident-pending-drain");
     }
@@ -9123,15 +9134,14 @@ function resolveChunkDebugCenter(policy) {
     if (gpuFrameTimer) gpuFrameTimer.end();
     frameTiming.renderMs = round(performance.now() - sectionStart);
     renderCpuEmaMs = renderCpuEmaMs > 0 ? renderCpuEmaMs * 0.9 + frameTiming.renderMs * 0.1 : frameTiming.renderMs;
-    sectionStart = performance.now();
     try {
-      onRenderFrame({ now: time, timing: frameTiming });
+      onRenderFrame({ now: time, timing: frameTiming, note: noteCpuPart });
     } catch {}
-    gameWorkMs += performance.now() - sectionStart;
-    for (const [key, ms] of [["game", gameWorkMs], ["animaties", frameTiming.animationMs], ["speler", frameTiming.updatePlayerMs],
-      ["vakken", frameTiming.syncChunkMs], ["tekenen", frameTiming.renderMs]]) {
-      cpuSplitEma[key] = cpuSplitEma[key] * 0.9 + (Number(ms) || 0) * 0.1;
-    }
+    noteCpuPart("animaties", frameTiming.animationMs);
+    noteCpuPart("speler", frameTiming.updatePlayerMs);
+    noteCpuPart("vakken", frameTiming.syncChunkMs - groundMs);
+    noteCpuPart("grond", groundMs);
+    noteCpuPart("tekenen", frameTiming.renderMs);
     sectionStart = performance.now();
     if (mode === "game") updatePerformanceHud(time);
     frameTiming.hudMs = round(performance.now() - sectionStart);
@@ -11430,8 +11440,11 @@ function resolveChunkDebugCenter(policy) {
   }
 
   function applyPlayerGear() {
-    playerGearApplied = hangGear(playerGearApplied, player.root?.userData?.gkModelClone || null, playerGear.entries, playerGear.sig, true);
-    schedulePlayerPortrait();
+    const before = playerGearApplied;
+    playerGearApplied = hangGear(before, player.root?.userData?.gkModelClone || null, playerGear.entries, playerGear.sig, true);
+    // Kevin 21-12 (laptop): elk serverbericht komt hierlangs. Niets veranderd = ook geen nieuw portret; dat tekende hij
+    // eerst elke keer opnieuw (tot 68 % van de tijd van de processor).
+    if (playerGearApplied !== before) schedulePlayerPortrait();
   }
 
   // M4 (Kevin 16-12): een NPC (later ook een vijand) met kleding en uiterlijk. wear = { itemIds, look } van de kaart;
@@ -11485,12 +11498,14 @@ function resolveChunkDebugCenter(policy) {
   // plaats van de T-pose van de bibliotheek. We tekenen 1 klein plaatje als je model of je uitrusting verandert (los,
   // niet in de wereld, niet elk frame), dus het kost bijna niets.
   let portraitTimer = 0;
+  let portraitTries = 0;
   let portraitKit = null;
   const PORTRAIT_RENDER = 512;
   const PORTRAIT_SIZE = 256;
   function schedulePlayerPortrait() {
     if (mode !== "game" || !onPlayerPortrait) return;
     window.clearTimeout(portraitTimer);
+    portraitTries = 0;
     portraitTimer = window.setTimeout(capturePlayerPortrait, 400);
   }
   // Een eigen kloon uit de cache (lijf + uitrusting), los van het poppetje in de wereld. null = nog aan het laden.
@@ -11536,6 +11551,11 @@ function resolveChunkDebugCenter(policy) {
     if (mode !== "game" || !onPlayerPortrait || !renderer) return;
     const built = buildPortraitModel(player.root?.userData?.gkModelAssetId, playerGear.entries);
     if (built) renderPortrait(built, function (url) { if (onPlayerPortrait) onPlayerPortrait(url); });
+    else if (player.root?.userData?.gkModelAssetId && portraitTries < 20) {
+      // Lijf of uitrusting nog aan het laden: straks nog een keer.
+      portraitTries += 1;
+      portraitTimer = window.setTimeout(capturePlayerPortrait, 1000);
+    }
   }
 
   // Kevin 1-12: teamgenoten en bots linksboven ook zoals ze er nu uitzien (uiterlijk + uitrusting, Idle). Zelfde
@@ -23394,7 +23414,7 @@ function resolveChunkDebugCenter(policy) {
         row.row.title = row.label.textContent;
         row.label.textContent = labels[key] || row.label.textContent.toLowerCase();
       }
-      for (const key of ["fps", "frameMs", "drawCalls", "triangles", "gpuMs", "renderCpuMs", "remoteSyncMs", "softwareRenderer", "trisSplit", "trisTop", "drawSplit", "drawTop", "cpuWhere"]) {
+      for (const key of ["fps", "frameMs", "drawCalls", "triangles", "gpuMs", "renderCpuMs", "remoteSyncMs", "softwareRenderer", "cpuWhere", "trisSplit", "trisTop", "drawSplit", "drawTop"]) {
         if (rowStates[key]) rows.appendChild(rowStates[key].row);
       }
       root.dataset.detail = metrics.showDrawBreakdown ? "1" : "0";

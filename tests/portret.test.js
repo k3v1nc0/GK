@@ -5,7 +5,8 @@ import fs from "node:fs";
 
 test("portret: eigen kloon uit de cache met uitrusting, Idle, 1 plaatje per verandering", () => {
   const runtime = fs.readFileSync("apps/web/public/shared/world-runtime.js", "utf8");
-  assert.match(runtime, /function applyPlayerGear\(\) \{\n[^\n]*\n {4}schedulePlayerPortrait\(\);/);
+  assert.match(runtime, /if \(playerGearApplied !== before\) schedulePlayerPortrait\(\);/, "niets veranderd = geen nieuw portret (Kevin 21-12, laptop)");
+  assert.match(runtime, /if \(current && current\.clone === clone && current\.sig === sig\) return current;/);
   assert.match(runtime, /if \(clone === player\.root\?\.userData\?\.gkModelClone\) schedulePlayerPortrait\(\);/);
   assert.match(runtime, /portraitTimer = window\.setTimeout\(capturePlayerPortrait, 400\);/);
   assert.match(runtime, /resolveClipNameForState\(player\.root, clips, "idle", built\.metadata\)/);

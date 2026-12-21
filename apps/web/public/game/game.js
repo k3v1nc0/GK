@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-cpu1";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-cpu2";
 import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261215-m2";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261215-m1";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
@@ -12688,16 +12688,23 @@ function ensureRuntime(world) {
       // Kevin 1-12: een portret van een teamgenoot/bot is klaar: HUD 1x opnieuw (de rij leest het plaatje zelf).
       onLookPortrait: function () { if (gkHud) gkHud.render(); },
       // Eerst de vijanden/NPC's en HUD-indeling, dan de camera en het 3D-beeld.
-      onBeforeRenderFrame: function ({ now }) {
+      onBeforeRenderFrame: function ({ now, note }) {
+        // note = hoeveel ms elk deel kost, voor "cpu waar" in het meetpaneel (Kevin 21-12, laptop).
+        const start = performance.now();
         if (state.movementLoopActive) stepMovement(now);
+        const walked = performance.now();
         if (actorPresentation.frame(state.runtime, now)) syncRuntimeTargets();
         // Kevin 21-12: ook als je zelf stilstaat (eerst alleen tijdens jouw lopen: dan bleef een geluid doorlopen en even hard).
         maybeWorldSounds(now);
+        const actors = performance.now();
         if (gkHud) gkHud.prepareFrame(now);
+        if (note) { note("lopen", walked - start); note("wezens", actors - walked); note("hud", performance.now() - actors); }
       },
       // Alleen schermprojectie na het tekenen; hier geen camera of indeling meer wijzigen.
-      onRenderFrame: function ({ now }) {
+      onRenderFrame: function ({ now, note }) {
+        const start = performance.now();
         if (gkHud) gkHud.frame(now);
+        if (note) note("namen", performance.now() - start);
       },
       onLoadErrors: function (errors) {
         if (errors.length) showHudError("Asset kon niet laden: " + errors[0]);

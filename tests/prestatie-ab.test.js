@@ -67,7 +67,8 @@ test("E: rijtje rechtsboven: CPU mob op elk apparaat, de accu en de echte tijd b
   assert.match(game, /deviceCpuPercent: gpuLoad \? gpuLoad\.cpuPercent : null,/);
   assert.match(runtime, /const inFrame = cpuMs === null \|\| frameMs === null \? null : Math\.max\(0, Math\.min\(100, cpuMs \/ frameMs \* 100\)\);/);
   assert.match(runtime, /const cpuPercent = busy\.percent === null \? inFrame : Math\.max\(inFrame \|\| 0, busy\.percent\);/, "lange beelden buiten het tekenen tellen mee");
-  assert.match(runtime, /cpuSplitEma\[key\] = /);
+  for (const part of ["animaties", "speler", "vakken", "grond", "tekenen"]) assert.match(runtime, new RegExp('noteCpuPart\\("' + part + '", '));
+  for (const part of ["lopen", "wezens", "hud", "namen"]) assert.match(game, new RegExp('note\\("' + part + '", '));
 });
 
 test("F: Bomen en objecten tot (Spelbeeld) gaat voor de editor, ook verder: dan laadt de game meer vakken", () => {
