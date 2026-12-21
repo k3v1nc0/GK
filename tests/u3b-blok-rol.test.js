@@ -11,7 +11,7 @@ function movesAt(clock, combat = null) {
 }
 
 test("regels: standaard 60 % minder, halve snelheid, 3 m in 400 ms, 3 s wachttijd; editor-velden bestaan", () => {
-  assert.deepEqual(moveRulesOf(null), { blockPct: 60, blockSpeedPct: 50, rollDistanceM: 3, rollMs: 400, rollCooldownMs: 3000 });
+  assert.deepEqual(moveRulesOf(null), { blockPct: 60, blockSpeedPct: 50, lastBlockMs: 400, lastBlockPct: 100, rollDistanceM: 3, rollMs: 400, rollCooldownMs: 3000 });
   assert.equal(moveRulesOf({ rollCooldownS: 99 }).rollCooldownMs, 30000);
   const combat = CANONICAL_KINDS.combat_settings.fields;
   assert.deepEqual([combat.blockPct.default, combat.blockSpeedPct.default, combat.rollDistanceM.default, combat.rollMs.default, combat.rollCooldownS.default], [60, 50, 3, 400, 3]);
@@ -23,6 +23,7 @@ test("blokken: minder schade en langzamer; rollen: mis en snel, daarna wachttijd
   const clock = { t: 1000 };
   const moves = movesAt(clock);
   assert.deepEqual(moves.setBlock("p1", true), { on: true, speedPct: 50 });
+  clock.t += 500; // Kevin 21-12: langer dan 400 ms geleden gaan blokken = gewoon 60 % minder
   assert.equal(moves.guard("p1").damagePct, 40);
   assert.deepEqual(moves.movement("p1"), { speedFactor: 0.5 });
   assert.equal(moves.stun("p1", 1500), 0, "blokkend word je niet verdoofd");
@@ -58,6 +59,7 @@ test("vijand op speler: rollend mis, blokkend minder kracht, anders kans op verd
   assert.equal(seen.length, 0);
   clock.t += 5000;
   moves.setBlock("p1", true);
+  clock.t += 500;
   const blocked = ActorRuntime.prototype.hitPlayer.call(self, actor, "p1", {}, 100);
   assert.equal(seen.pop(), 40);
   assert.equal(blocked.blocked, true);
@@ -104,4 +106,58 @@ test("U3b herstel (Kevin 2-12): altijd rollen (stil = naar voren) en blokken + l
   assert.match(runtime, /if \(lockedUntil === Infinity\) \{ updateBlockWalk\(root, record\); return record\.currentClipName; \}/);
   assert.match(runtime, /if \(stateKey === "block"\) updateBlockWalk\(root, record\);/);
   assert.match(runtime, /endBlockWalk\(record, fadeSeconds, false\);/);
+});
+
+// Kevin 21-12: een vijand haalt eerst uit (Moment van de klap); de klap, het blok en het blokgeluid vallen pas dan.
+// Wie pas vlak voor de klap gaat blokken, houdt meer tegen.
+test("blokken op het laatste moment: hoe later, hoe minder schade; editor-velden", () => {
+  const clock = { t: 1000 };
+  const moves = movesAt(clock);
+  moves.setBlock("p1", true);
+  clock.t += 100; // 100 van 400 ms: 60 + 40 * 0,75 = 90 % tegengehouden
+  const guard = moves.guard("p1");
+  assert.equal(guard.damagePct, 10);
+  assert.equal(guard.lastMoment, 90);
+  clock.t += 400;
+  assert.equal(moves.guard("p1").damagePct, 40);
+  assert.equal(moves.guard("p1").lastMoment, 0);
+  assert.equal(movesAt(clock, { lastBlockMs: 0 }).guard("p1").damagePct, 100, "niet blokkend");
+  const combat = CANONICAL_KINDS.combat_settings.fields;
+  assert.deepEqual([combat.lastBlockMs.default, combat.lastBlockPct.default], [400, 100]);
+});
+
+test("vijand haalt uit: eerst swing, de klap pas na Moment van de klap (met sw), weg = mis", () => {
+  const clock = { t: 1000 };
+  const moves = movesAt(clock);
+  const events = [];
+  const hits = [];
+  const self = Object.create(ActorRuntime.prototype);
+  Object.assign(self, { worldId: "w", host: { moves: () => moves }, levelOf: () => 1, emitEvent: (event) => events.push(event),
+    eligibleTarget: () => true, retarget: () => true,
+    bridge: { applyActorHit: (input) => { hits.push(input.attackPower); return { damage: input.attackPower, remainingHealth: 50, defeated: false }; } } });
+  const actor = { id: "actor:a:1", x: 0, z: 0, rev: 0, contributors: new Set(), def: { displayName: "Bijl", attackPower: 100, radiusMm: 500 }, strength: 1 };
+  const ability = { abilityId: "bijl", rangeMm: 2000, cooldownMs: 1500, releaseMs: 300 };
+  const player = { id: "p1", x: 1, z: 0 };
+  self.attackPlayer(actor, player, ability, 5000, [player]);
+  assert.deepEqual(events.shift(), { e: "swing", id: "actor:a:1", target: "p1", ms: 300, ab: "bijl" });
+  assert.equal(hits.length, 0, "nog geen schade tijdens het uithalen");
+  assert.equal(actor.pendingHit.atMs, 5300);
+  moves.setBlock("p1", true); // net op tijd
+  self.landPendingHit(actor, ability, new Map([["p1", player]]), [player]);
+  const hit = events.shift();
+  assert.equal(hit.e, "attack");
+  assert.equal(hit.sw, 1);
+  assert.equal(hit.bl, 1);
+  assert.equal(hit.pb, 100);
+  assert.equal(hits.pop(), 0);
+  // Uit bereik gestapt tijdens het uithalen = mis.
+  self.attackPlayer(actor, player, ability, 9000, [player]);
+  events.length = 0;
+  self.landPendingHit(actor, ability, new Map([["p1", { id: "p1", x: 9, z: 0 }]]), []);
+  assert.equal(events.length, 0);
+  const game = fs.readFileSync("apps/web/public/game/game.js", "utf8");
+  assert.match(game, /if \(message\.e === "swing"\) \{/);
+  assert.match(game, /animateFrom: message\.sw === 1 \? false : undefined/);
+  // Kevin 21-12: na een ander tabblad geeft een klik in de wereld het toetsenbord terug aan de game.
+  assert.match(game, /if \(active && active !== document\.body && isEditableTarget\(active\)\) active\.blur\(\);/);
 });

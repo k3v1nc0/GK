@@ -116,7 +116,12 @@ export function createActorPresentation(options = {}) {
       return true;
     }
     if (message.e === "attack") {
-      record.attackUntil = now + 600;
+      record.attackUntil = Math.max(record.attackUntil || 0, now + 600);
+      return false;
+    }
+    // Kevin 21-12: uithalen (de klap valt na ms): zo lang plus de klap zelf in de aanval-houding.
+    if (message.e === "swing") {
+      record.attackUntil = now + 600 + Math.max(0, Number(message.ms) || 0);
       return false;
     }
     return false;

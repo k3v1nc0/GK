@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-audio3";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-audio4";
 import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261215-m2";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261215-m1";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
@@ -9,7 +9,7 @@ import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolatio
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261219-volume2";
 import { createWorldSounds } from "./world-sounds.js?v=20261219-volume2";
 import { createGameSfx, sfxProfileFor, sfxUrls } from "./game-sfx.js?v=20261220-audio1";
-import { createActorPresentation } from "./actor-presentation.js?v=20261220-audio1";
+import { createActorPresentation } from "./actor-presentation.js?v=20261221-audio4";
 import { createGkHud } from "./hud/gk-hud.js?v=20261219-volume1";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
@@ -383,8 +383,15 @@ function handleActorMessage(message) {
   // U3b: een andere speler blokt of rolt.
   if (message.e === "pmove") { handlePlayerMoveFx(message); return true; }
   // U3b: ontweken (rollend): geen schade, geen schrik; alleen een woordje boven je hoofd.
-  if (message.e === "attack" && message.dg === 1 && message.target) {
+  // Kevin 21-12: een vijand haalt uit. De klap (met blok of rol) komt pas na ms; nu de animatie en zijn zwaai-geluid.
+  if (message.e === "swing") {
+    actorPresentation.applyEvent(message);
     state.runtime?.playActionAnimation?.(String(message.id), "attack", {});
+    playAbilitySounds(message.ab || null, String(message.id), null, { releaseMs: Number(message.ms) || 0, hit: false });
+    return true;
+  }
+  if (message.e === "attack" && message.dg === 1 && message.target) {
+    if (message.sw !== 1) state.runtime?.playActionAnimation?.(String(message.id), "attack", {});
     if (gkHud) gkHud.worldFloat(String(message.target) === String(state.player?.id || "") ? "self" : "player:" + message.target, "Ontweken", "skill");
     return true;
   }
@@ -422,10 +429,12 @@ function handleActorMessage(message) {
   } else if (message.e === "attack" && message.target && state.runtime && typeof state.runtime.playCombatFx === "function") {
     const target = String(message.target);
     state.runtime.playCombatFx({ from: String(message.id), to: target === state.player?.id ? "self" : target.startsWith("actor:") ? target : "player:" + target,
-      style: "slash", tone: "damage", targetAnimation: message.defeated ? "death" : message.bl === 1 || Number(message.st) > 0 ? "none" : "hit" });
-    if (message.bl === 1 && typeof state.runtime.characterSound === "function") {
-      state.runtime.characterSound(target === state.player?.id ? "self" : target.startsWith("actor:") ? target : "player:" + target, "block");
-    }
+      style: "slash", tone: "damage", targetAnimation: message.defeated ? "death" : message.bl === 1 || Number(message.st) > 0 ? "none" : "hit",
+      animateFrom: message.sw === 1 ? false : undefined });
+    const targetKey = target === state.player?.id ? "self" : target.startsWith("actor:") ? target : "player:" + target;
+    if (message.bl === 1 && typeof state.runtime.characterSound === "function") state.runtime.characterSound(targetKey, "block");
+    // Kevin 21-12: pas vlak voor de klap geblokt = meer tegengehouden; dat zie je even boven je hoofd.
+    if (message.bl === 1 && Number(message.pb) > 0 && gkHud && targetKey === "self") gkHud.worldFloat("self", "🛡️ " + Math.round(Number(message.pb)) + "%", "skill");
   }
   // Kevin 10-11: word je aangevallen en sla je zelf nog niemand, dan sla je vanzelf terug.
   if (message.e === "attack" && message.target && String(message.target) === String(state.player?.id || "") && !message.defeated) retaliateAgainst(String(message.id));
@@ -7941,7 +7950,10 @@ const NODE03_SNAPSHOT_ACTIONS = new Set(["attack", "skill", "loadout_set", "make
 // De aanvalsmelding komt van de server; clientposities lopen tijdens bewegen iets vooruit/achter.
 // Daarom beslist alleen de server of de tegenaanval werkelijk binnen bereik is.
 function retaliateAgainst(actorId) {
-  if (!actorId || !actorId.startsWith("actor:") || state.node03.autoAttack.targetId || isNode03Defeated()) return;
+  if (!actorId || !actorId.startsWith("actor:") || isNode03Defeated()) return;
+  // Kevin 21-12: een oud doel telt niet meer als het al verslagen is (bijv. dezelfde vijand die net weer opstond: die
+  // heeft een nieuw nummer). Anders bleef je auto-aanval op de dode vijand staan en sloeg je niet terug.
+  if (state.node03.autoAttack.targetId && autoAttackTarget()) return;
   const target = node03TargetWithClientRange(node03TargetById(actorId));
   if (!target || target.available === false || target.action !== "attack") return;
   if (!state.node03.selectedTargetId) selectNode03Target(actorId);
@@ -7964,6 +7976,11 @@ function playWhiff(style, abilityId = null) {
 function autoAttackTarget() {
   const id = String(state.node03.autoAttack.targetId || "");
   if (!id) return null;
+  // De vijand zelf (live) weet het best of hij nog leeft; de oude lijst kan een verslagen vijand nog even als levend tonen.
+  if (id.startsWith("actor:")) {
+    const live = actorPresentation.targetById(id);
+    if (!live || live.available === false) return null;
+  }
   const target = node03TargetWithClientRange(node03TargetById(id));
   return target && target.available !== false && target.action === "attack" ? target : null;
 }
@@ -7989,6 +8006,7 @@ function stopAutoAttack(message) {
   auto.timer = 0;
   if (auto.following) clearMovementInput("attack-follow-stopped", { finalPointerTarget: localStopPointForServer() });
   auto.following = false;
+  auto.pendingSkill = null;
   if (!auto.targetId) return;
   auto.targetId = "";
   if (message) showGameHudDialogueNotice(message, { title: "Melding" });
@@ -8163,6 +8181,13 @@ function autoAttackSwing() {
   if (!target) { stopAutoAttack(); return; }
   // U3b: blokken, rollen of verdoofd = even niet slaan (het doel blijft).
   if (target.inRange === false || state.node03.actionInFlight || playerMoveState.blocking || rollActive() || stunActive()) { scheduleAutoAttack(150); return; }
+  // Kevin 21-12: vak 2/3 gedrukt terwijl je nog naar de vijand liep: eerst die vaardigheid, daarna gewoon doorslaan.
+  const pendingSkill = auto.pendingSkill;
+  auto.pendingSkill = null;
+  if (pendingSkill && performance.now() - pendingSkill.at < 8000) {
+    runNode03Action("skill", auto.targetId, { slot: pendingSkill.slot, skipMoveToTarget: true }).finally(() => { if (auto.targetId) scheduleAutoAttack(300); });
+    return;
+  }
   runNode03Action("attack", auto.targetId, { skipMoveToTarget: true, autoSwing: true });
 }
 
@@ -8173,9 +8198,29 @@ function useSkillSlot(slot, targetId, kind, info = {}) {
   if (playerMoveState.blocking) setBlocking(false);
   let target = targetId || null;
   if (kind !== "heal" && !target) {
+    // Kevin 21-12: alleen een doel dat nog leeft (geen vijand die al verslagen is of net opnieuw opstond).
     const selected = String(state.node03.selectedTargetId || "");
-    target = state.node03.autoAttack.targetId || (selected.startsWith("actor:") ? selected : null);
-    // Geen doel en niemand binnen bereik: alleen de animatie (de server hoeft niets te doen).
+    const alive = (id) => { const live = id ? actorPresentation.targetById(id) : null; return Boolean(live && live.available !== false && live.action === "attack"); };
+    target = alive(state.node03.autoAttack.targetId) ? state.node03.autoAttack.targetId : selected.startsWith("actor:") && alive(selected) ? selected : null;
+    // Kevin 21-12: geen doel = de dichtstbijzijnde vijand. Binnen bereik: meteen; iets verder (tot 12 m): erheen lopen en dan.
+    if (!target) {
+      const rangeM = num(info.rangeM, 2);
+      const nearest = nearestEnemyTarget(Math.max(rangeM + 1, SKILL_SEEK_M));
+      if (nearest && nearest.distance <= rangeM + 1) {
+        target = nearest.instanceId;
+        selectNode03Target(target);
+        if (!state.node03.autoAttack.targetId || !alive(state.node03.autoAttack.targetId)) { startAutoAttack(target); scheduleAutoAttack(num(state.node03.snapshot?.skills?.auto?.cooldownMs, 1500)); }
+      } else if (nearest) {
+        selectNode03Target(nearest.instanceId);
+        startAutoAttack(nearest.instanceId);
+        state.node03.autoAttack.chase = true;
+        state.node03.autoAttack.pendingSkill = { slot: Number(slot), at: performance.now() };
+        updateAutoAttackFollow(performance.now());
+        scheduleAutoAttack(120);
+        return "chase";
+      }
+    }
+    // Geen doel en niemand in de buurt: alleen de animatie (de server hoeft niets te doen).
     if (!target && !enemyWithin(num(info.rangeM, 2) + 1)) { playWhiff(info.animStyle || "slash", info.abilityId || null); return "whiff"; }
   }
   if (state.node03.actionInFlight) {
@@ -8183,6 +8228,20 @@ function useSkillSlot(slot, targetId, kind, info = {}) {
     return;
   }
   runNode03Action("skill", target, { slot: Number(slot), skipMoveToTarget: true });
+}
+
+// Kevin 21-12: vak 2/3 zonder doel zoekt zelf de dichtstbijzijnde levende vijand (tot zoveel meter, van rand tot rand).
+const SKILL_SEEK_M = 12;
+function nearestEnemyTarget(maxM) {
+  const position = state.predictedPosition || state.position;
+  if (!position) return null;
+  let best = null;
+  for (const target of actorPresentation.targets(state.runtime)) {
+    if (target.entityKind !== "enemy" || target.available === false || target.action !== "attack") continue;
+    const distance = Math.max(0, Math.hypot(num(position.x, 0) - num(target.x, 0), num(position.z, 0) - num(target.z, 0)) - num(target.radius, 0));
+    if (distance <= maxM && (!best || distance < best.distance)) best = { instanceId: target.instanceId, distance };
+  }
+  return best;
 }
 
 function enemyWithin(rangeM) {
@@ -14621,6 +14680,15 @@ function setInput(action, pressed) {
 }
 
 function bindKeyboardControls() {
+  // Kevin 21-12: terug van een ander tabblad of programma deed het toetsenbord niets tot je een knop aanklikte. Een klik in
+  // de wereld haalde de focus niet weg uit een tekstvak (chat) en gaf hem niet terug aan de game (ook in het 🎮-paneel van de
+  // editor). Nu: elke klik buiten een tekstvak geeft het toetsenbord weer aan de game.
+  window.addEventListener("pointerdown", function (event) {
+    if (isEditableTarget(event.target)) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && isEditableTarget(active)) active.blur();
+    if (!document.hasFocus()) { try { window.focus(); } catch {} }
+  }, true);
   window.addEventListener("keydown", function (event) {
     if (isEditableTarget(event.target)) return;
     if (gkHud && gkHud.handleKey(event)) {

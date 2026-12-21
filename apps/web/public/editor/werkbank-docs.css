@@ -388,7 +388,8 @@
 /* Kevin 21-12: Geluiden en Geluidsprofielen in mappen, met zoeken en waar ze gebruikt worden. */
 .wbdFolderInput { display: contents; }
 .wbdFolderList { display: grid; gap: 6px; }
-.wbdFolderTop { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; }
+.wbdFolderTop { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; }
+.wbdFolder.over { outline: 2px dashed #f0b43c; outline-offset: 1px; }
 .wbdFolderRows { display: grid; gap: 4px; max-height: 42vh; overflow-y: auto; }
 .wbdFolder { border: 1px solid var(--wbd-line); border-radius: 8px; padding: 2px 6px; }
 .wbdFolder > summary { cursor: pointer; padding: 5px 2px; font-weight: 700; }

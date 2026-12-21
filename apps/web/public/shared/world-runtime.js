@@ -22112,7 +22112,8 @@ function resolveChunkDebugCenter(policy) {
   function playCombatFx(options = {}) {
     if (mode !== "game" || !scene) return false;
     const style = ["slash", "cast", "shot"].includes(options.style) ? options.style : "slash";
-    if (options.animate !== false && options.from) {
+    // Kevin 21-12: animateFrom false = de aanvaller haalde al uit (vijand met Moment van de klap); alleen de klap zelf.
+    if (options.animate !== false && options.animateFrom !== false && options.from) {
       playActionAnimation(options.from, style === "cast" ? "cast" : "attack", { clips: Array.isArray(options.clips) ? options.clips : null, priority: options.priority });
     }
     // Kevin 30-11: Moment van de klap (vaardigheid): de animatie begint meteen, het schot, de flits en de schrik bij het

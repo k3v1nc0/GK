@@ -559,8 +559,30 @@ export function createDocBench(options = {}) {
   // Kevin 21-12: soorten met een 📁 Map (Geluiden, Geluidsprofielen): in de keuzelijst "Map › Naam", op map gesorteerd.
   function hasFolders(kind) { return Boolean(bench.spec(kind)?.fields?.folder?.ui?.folderOf); }
   function docFolder(doc) { return String(doc?.body?.folder || "").trim(); }
+  // Kevin 21-12: een lege map (＋ Map) bestaat alleen in deze editor tot er iets in staat.
+  const EMPTY_FOLDERS_KEY = "gk.wbdEmptyFolders.v1";
+  function emptyFolders(kind) {
+    try { const all = JSON.parse(window.localStorage.getItem(EMPTY_FOLDERS_KEY) || "{}"); return Array.isArray(all[kind]) ? all[kind] : []; } catch { return []; }
+  }
+  function setEmptyFolders(kind, list) {
+    try {
+      const all = JSON.parse(window.localStorage.getItem(EMPTY_FOLDERS_KEY) || "{}");
+      all[kind] = Array.from(new Set(list.filter(Boolean)));
+      window.localStorage.setItem(EMPTY_FOLDERS_KEY, JSON.stringify(all));
+    } catch {}
+  }
   function docFolders(kind) {
-    return Array.from(new Set(bench.docs(kind).map(docFolder).filter(Boolean))).sort((a, b) => a.localeCompare(b, "nl", { sensitivity: "base" }));
+    return Array.from(new Set(bench.docs(kind).map(docFolder).filter(Boolean).concat(emptyFolders(kind))))
+      .sort((a, b) => a.localeCompare(b, "nl", { sensitivity: "base" }));
+  }
+  async function moveDocToFolder(kind, docKey, folder) {
+    const doc = bench.doc(docKey);
+    if (!doc || !docKey.startsWith(kind + ":") || docFolder(doc) === folder) return false;
+    const body = clone(doc.body);
+    if (folder) body.folder = folder; else delete body.folder;
+    try { await saveDoc(kind, doc, body, docName(doc) + " → 📁 " + (folder || "Zonder map")); } catch { return false; }
+    if (folder) setEmptyFolders(kind, emptyFolders(kind).filter((name) => name !== folder));
+    return true;
   }
   function pickLabels(kind) {
     const options = bench.docs(kind).map((doc) => ({ value: doc.docKey, label: (hasFolders(kind) && docFolder(doc) ? docFolder(doc) + " › " : "") + docName(doc) }));
@@ -2222,7 +2244,9 @@ export function createDocBench(options = {}) {
     const form = el("div", { class: "wbdChildForm" });
     host.append(form);
     bench.renderForm(form, { kind, docKey: selected === "new" ? null : selected, place: "instellingen",
-      onDone: (docKey) => { bench.childDocKey[kind] = docKey || null; renderChildKind(host, kind); } });
+      onDone: (docKey) => { bench.childDocKey[kind] = docKey || null; renderChildKind(host, kind); },
+      // Kevin 21-12: na bewaren ook de lijst erboven bijwerken (bijv. een andere 📁 Map).
+      onSaved: hasFolders(kind) ? () => renderChildKind(host, kind) : null });
   }
 
   // Kevin 21-12: veel Geluiden = een lange rij knoppen. Nu: zoeken, per 📁 Map een uitklapblok en per regel waar hij
@@ -2241,6 +2265,7 @@ export function createDocBench(options = {}) {
       const q = search.value.trim().toLowerCase();
       bench.childSearch[kind] = search.value;
       const groups = new Map();
+      if (!q) for (const folder of emptyFolders(kind)) groups.set(folder, []);
       for (const doc of docs) {
         const folder = docFolder(doc);
         if (q && !(docName(doc) + " " + folder).toLowerCase().includes(q)) continue;
@@ -2257,12 +2282,36 @@ export function createDocBench(options = {}) {
         details.open = Boolean(q) || hasSelected || bench.folderOpen[openKey] === true || (names.length === 1);
         details.addEventListener("toggle", () => { bench.folderOpen[openKey] = details.open; });
         details.append(el("summary", { text: "📁 " + (folder || "Zonder map") + "  (" + inFolder.length + ")" }));
+        if (!inFolder.length) details.append(el("div", { class: "wbdMuted", text: "Leeg: sleep hier " + spec.plural.toLowerCase() + " in." }));
+        // Een regel op een map slepen = in die map (op Zonder map = uit de map).
+        details.addEventListener("dragover", (event) => {
+          if (!Array.from(event.dataTransfer?.types || []).includes(DOC_MIME)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          details.classList.add("over");
+        });
+        details.addEventListener("dragleave", (event) => { if (!details.contains(event.relatedTarget)) details.classList.remove("over"); });
+        details.addEventListener("drop", async (event) => {
+          details.classList.remove("over");
+          const docKey = event.dataTransfer?.getData(DOC_MIME) || "";
+          if (!docKey) return;
+          event.preventDefault();
+          if (!docKey.startsWith(kind + ":")) { setStatus("Hier passen alleen " + spec.plural.toLowerCase() + ".", "error"); return; }
+          bench.folderOpen[kind + ":" + folder] = true;
+          if (await moveDocToFolder(kind, docKey, folder)) renderChildKind(host, kind);
+        });
         for (const doc of inFolder) {
           const users = docUsers(doc.docKey, kind);
           const files = fileCount(doc);
           const info = [files + (files === 1 ? " bestand" : " bestanden"), users.length ? "bij " + users.slice(0, 3).join(", ") + (users.length > 3 ? " +" + (users.length - 3) : "") : "nog nergens gekozen"].join(" · ");
-          const button = el("button", { type: "button", class: "wbdFolderRow" + (selected === doc.docKey ? " active" : ""), title: users.join("\n") || "Nog nergens gekozen" },
+          const button = el("button", { type: "button", class: "wbdFolderRow" + (selected === doc.docKey ? " active" : ""), draggable: "true",
+            title: (users.join("\n") || "Nog nergens gekozen") + "\nSleep naar een map, of op een vak (bijv. Geluidsprofiel van een NPC)." },
             [el("span", { class: "wbdFolderName", text: spec.icon + " " + docName(doc) }), el("span", { class: "wbdMuted", text: info })]);
+          button.addEventListener("dragstart", (event) => {
+            event.dataTransfer.setData(DOC_MIME, doc.docKey);
+            event.dataTransfer.setData("text/plain", docName(doc));
+            event.dataTransfer.effectAllowed = "copyMove";
+          });
           button.addEventListener("click", () => { bench.childDocKey[kind] = selected === doc.docKey ? null : doc.docKey; renderChildKind(host, kind); });
           details.append(button);
         }
@@ -2272,7 +2321,15 @@ export function createDocBench(options = {}) {
     };
     search.addEventListener("input", draw);
     draw();
-    box.append(el("div", { class: "wbdFolderTop" }, [search, add]), rows);
+    const addFolder = el("button", { type: "button", class: "wbdGhost", text: "＋ Map", title: "Een nieuwe lege map; sleep er daarna " + spec.plural.toLowerCase() + " in" });
+    addFolder.addEventListener("click", () => {
+      const name = String(window.prompt("Naam van de nieuwe map (bijv. Zwaard, Man, Monsters):", "") || "").trim().slice(0, 40);
+      if (!name) return;
+      if (!docFolders(kind).includes(name)) setEmptyFolders(kind, emptyFolders(kind).concat([name]));
+      bench.folderOpen[kind + ":" + name] = true;
+      renderChildKind(host, kind);
+    });
+    box.append(el("div", { class: "wbdFolderTop" }, [search, addFolder, add]), rows);
     return box;
   }
 

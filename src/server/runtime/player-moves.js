@@ -9,6 +9,9 @@ export function moveRulesOf(combat) {
   return {
     blockPct: pick(combat?.blockPct, 60, 0, 100),
     blockSpeedPct: pick(combat?.blockSpeedPct, 50, 10, 100),
+    // Kevin 21-12: blok je pas vlak voor de klap valt, dan gaat er minder af (tot lastBlockPct als je precies op tijd bent).
+    lastBlockMs: pick(combat?.lastBlockMs, 400, 0, 2000),
+    lastBlockPct: pick(combat?.lastBlockPct, 100, 0, 100),
     rollDistanceM: pick(combat?.rollDistanceM, 3, 1, 10),
     rollMs: pick(combat?.rollMs, 400, 150, 1500),
     rollCooldownMs: pick(combat?.rollCooldownS, 3, 0, 30) * 1000
@@ -47,6 +50,7 @@ export class PlayerMoves {
     const next = on === true && now >= entry.stunUntil && now >= entry.rollUntil;
     if (entry.blocking === next) return null;
     entry.blocking = next;
+    if (next) entry.blockSince = now;
     return { on: next, speedPct: this.rules().blockSpeedPct };
   }
 
@@ -77,9 +81,15 @@ export class PlayerMoves {
     const entry = this.byPlayer.get(String(playerId || ""));
     if (!entry) return { rolling: false, blocking: false, stunned: false, damagePct: 100 };
     const now = this.now();
+    const rules = this.rules();
     const rolling = now < entry.rollUntil;
     const blocking = !rolling && entry.blocking === true;
-    return { rolling, blocking, stunned: now < entry.stunUntil, damagePct: rolling ? 0 : blocking ? 100 - this.rules().blockPct : 100 };
+    // Hoe later je ging blokken (vlak voor de klap), hoe minder schade: van blockPct (lang van tevoren) tot lastBlockPct (net op tijd).
+    const since = blocking ? now - (Number(entry.blockSince) || 0) : Infinity;
+    const late = blocking && rules.lastBlockMs > 0 && since < rules.lastBlockMs ? 1 - since / rules.lastBlockMs : 0;
+    const blockedPct = blocking ? rules.blockPct + Math.max(0, rules.lastBlockPct - rules.blockPct) * late : 0;
+    return { rolling, blocking, stunned: now < entry.stunUntil, lastMoment: late > 0 && rules.lastBlockPct > rules.blockPct ? Math.round(blockedPct) : 0,
+      damagePct: rolling ? 0 : blocking ? Math.max(0, Math.round((100 - blockedPct) * 10) / 10) : 100 };
   }
 
   // Verdoven (kans van de vijand is al gerold). Geeft de duur terug, of 0 als het niet kon.

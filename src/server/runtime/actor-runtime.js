@@ -137,6 +137,7 @@ function moveMarks(outcome) {
   if (outcome.dodged) return { dg: 1 };
   const marks = {};
   if (outcome.blocked) marks.bl = 1;
+  if (outcome.lastMoment) marks.pb = outcome.lastMoment; // % geblokt, als je pas vlak voor de klap ging blokken
   if (outcome.stunMs) marks.st = outcome.stunMs;
   return marks;
 }
@@ -702,6 +703,11 @@ export class ActorRuntime {
       if (!eligible) { if (!this.retarget(actor, playerList)) this.startReturn(actor); return; }
       const ability = this.section.abilities?.[def.abilityId];
       if (!ability) { this.startReturn(actor); return; }
+      // Kevin 21-12: hij is aan het uithalen; hij blijft staan tot de klap valt.
+      if (actor.pendingHit) {
+        if (nowMs >= actor.pendingHit.atMs) this.landPendingHit(actor, ability, players, playerList);
+        return;
+      }
       // Fase 6: de grote klap van een groepsbaas (rode cirkel); zolang de waarschuwing loopt staat hij stil.
       if (def.groupBoss === true && !target.escort && this.stepSlam(actor, target, ability, nowMs, playerList)) return;
       const reachMm = ability.rangeMm + def.radiusMm + PLAYER_RADIUS_MM;
@@ -1038,6 +1044,7 @@ export class ActorRuntime {
 
   startReturn(actor) {
     this.cancelSlam(actor);
+    actor.pendingHit = null;
     actor.nextSlamAtMs = 0;
     actor.state = "return";
     actor.targetPlayerId = null;
@@ -1126,15 +1133,39 @@ export class ActorRuntime {
     return movedAny || !actor.path.length;
   }
 
+  // Kevin 21-12: een vijand haalt eerst uit (Moment van de klap van zijn vaardigheid); pas dan valt de klap. Zo heb je
+  // tijd om te blokken of te rollen, en telt wat je doet op het moment dat de bijl valt. 0 ms = meteen, zoals vroeger.
   attackPlayer(actor, target, ability, nowMs, playerList = []) {
-    actor.nextAttackAtMs = nowMs + Math.max(100, ability.cooldownMs);
+    const windupMs = Math.max(0, Math.min(2000, Math.round(Number(ability.releaseMs) || 0)));
+    actor.nextAttackAtMs = nowMs + windupMs + Math.max(100, ability.cooldownMs);
     actor.anim = "attack";
-    actor.animUntilMs = nowMs + ATTACK_ANIM_MS;
+    actor.animUntilMs = nowMs + windupMs + ATTACK_ANIM_MS;
     actor.rev += 1;
+    if (windupMs > 0) {
+      actor.pendingHit = { targetId: target.id, atMs: nowMs + windupMs, abilityId: ability.abilityId || null };
+      this.emitEvent({ e: "swing", id: actor.id, target: target.id, ms: windupMs, ab: ability.abilityId || null }, actor.x, actor.z, actor);
+      return;
+    }
+    this.landPlayerHit(actor, target, ability, playerList, false);
+  }
+
+  // Het moment van de klap: nog in de buurt (1 m speling) en nog te raken? Dan pas schade, blok of rol.
+  landPendingHit(actor, ability, players, playerList) {
+    const pending = actor.pendingHit;
+    actor.pendingHit = null;
+    const target = pending ? players.get(pending.targetId) || null : null;
+    if (!target || !ability || !this.eligibleTarget(actor, target)) return;
+    const reachMm = ability.rangeMm + actor.def.radiusMm + PLAYER_RADIUS_MM + 1000;
+    if (!withinRangeMm(mm(actor.x), mm(actor.z), mm(target.x), mm(target.z), reachMm)) return;
+    this.landPlayerHit(actor, target, ability, playerList, true);
+  }
+
+  landPlayerHit(actor, target, ability, playerList, afterSwing) {
     const outcome = this.hitPlayer(actor, target.id, ability, 100);
     // Fase 6: wie de klappen opvangt, doet mee (ook zonder zelf te slaan).
     if (outcome) actor.contributors.add(target.id);
-    this.emitEvent(Object.assign({ e: "attack", id: actor.id, target: target.id, amount: outcome?.damage ?? null, remainingHealth: outcome?.remainingHealth ?? null, defeated: outcome?.defeated === true }, moveMarks(outcome)), actor.x, actor.z, actor);
+    this.emitEvent(Object.assign({ e: "attack", id: actor.id, target: target.id, amount: outcome?.damage ?? null, remainingHealth: outcome?.remainingHealth ?? null, defeated: outcome?.defeated === true },
+      afterSwing ? { sw: 1 } : {}, moveMarks(outcome)), actor.x, actor.z, actor);
     if (outcome?.defeated && !this.retarget(actor, playerList)) this.startReturn(actor);
   }
 
@@ -1152,6 +1183,7 @@ export class ActorRuntime {
         attackPower: Math.round((Number(actor.def.attackPower) || 0) * (actor.strength || 1) * pct / 100), level: this.levelOf(actor) });
       if (!outcome) return outcome;
       if (guard?.blocking) outcome.blocked = true;
+      if (guard?.blocking && guard.lastMoment) outcome.lastMoment = guard.lastMoment;
       const chance = Number(actor.def.stunChancePct) || 0;
       if (moves && chance > 0 && !outcome.defeated && !guard?.blocking && Math.random() * 100 < chance) {
         outcome.stunMs = moves.stun(playerId, Number(actor.def.stunMs) || 1500);
@@ -1308,6 +1340,7 @@ export class ActorRuntime {
   }
 
   respawnActor(actor, nowMs) {
+    actor.pendingHit = null;
     actor.occurrence += 1;
     actor.id = actor.spawnKey + ":" + actor.occurrence;
     actor.state = "idle";
@@ -1551,6 +1584,7 @@ export class ActorRuntime {
     if (plan.killed) {
       actor.slam = null;
       actor.nextSlamAtMs = 0;
+      actor.pendingHit = null;
       actor.state = "dead";
       actor.anim = "dead";
       actor.respawnAtMs = plan.respawnAtMs;

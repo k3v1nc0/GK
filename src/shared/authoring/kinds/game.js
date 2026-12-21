@@ -689,6 +689,13 @@ export const GAME_KINDS = {
         help("Na hoeveel seconden het gebroken schild terugkomt.", "10-20 seconden: lang genoeg om met vak 1 flink schade te doen.", "Het schild is er bijna nooit → korter. Spelers moeten steeds vak 2 drukken → langer.")),
       blockPct: int("Blokken: minder schade", "🛡️", 60, 0, 100, "instellingen", { range: [0, 100], unit: "%", group: MOVE_GROUP },
         help("Hoeveel minder schade je krijgt zolang je blokt (pc: Q vasthouden, telefoon: de schild-knop vasthouden). Blokkend word je ook niet verdoofd.", "50-70 %: blokken loont, maar je wint er niet mee.", "Blokken voelt nutteloos → hoger. Spelers blokken en winnen alles → lager.")),
+      // Kevin 21-12: pas vlak voor de klap blokken = meer tegenhouden (de klap van een vijand valt op zijn Moment van de klap).
+      lastBlockMs: int("Blokken op het laatste moment", "⏱️", 400, 0, 2000, "instellingen", { range: [0, 1000], unit: "ms", group: MOVE_GROUP },
+        help("Begin je pas zo kort voor de klap valt met blokken, dan gaat er minder af: hoe later, hoe minder (tot Op het laatste moment: tegengehouden). Je ziet dan 🛡️ met het percentage boven je hoofd. 0 = uit.",
+          "300-500 ms. De vijand haalt eerst uit (Moment van de klap bij zijn vaardigheid); dat is je kans.", "Bijna niet te halen → langer. Iedereen blokt alles weg → korter of het percentage hieronder lager.")),
+      lastBlockPct: int("Op het laatste moment: tegengehouden", "🛡️", 100, 0, 100, "instellingen", { range: [0, 100], unit: "%", group: MOVE_GROUP, more: true },
+        help("Hoeveel schade je tegenhoudt als je precies op het moment van de klap gaat blokken. Eerder blokken geeft minder, tot Blokken: minder schade.", "90-100 %.", "Perfect blokken is te sterk → lager."),
+      ),
       blockSpeedPct: int("Blokken: loopsnelheid", "🐢", 50, 10, 100, "instellingen", { range: [10, 100], unit: "%", group: MOVE_GROUP, more: true },
         help("Hoe snel je loopt terwijl je blokt, in procent van gewoon lopen. Zolang je blokt sla je ook niet vanzelf.", "40-60 %.", "Blokkend wegrennen is te makkelijk → lager.")),
       rollDistanceM: int("Rollen: afstand", "🤸", 3, 1, 10, "instellingen", { range: [1, 8], unit: "m", group: MOVE_GROUP },
