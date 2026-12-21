@@ -335,7 +335,8 @@ function createBot(info, anchor) {
     flagsOn: new Set(), flagKey: "", badSpots: [], routeBudget: 2, questsTraced: false, parked: new Map(), unreachable: new Map(), giveUps: new Map(), talkedAt: new Map(), stalls: new Map(), questId: null,
     stuck: { x: 0, z: 0, at: Date.now(), tries: 0 },
     downBytes: 0, upMsgs: 0, doing: "start", timers: [], stopped: false, busy: false, placedWaiter: null, reconnects: 0,
-    trades: new Map(), tradeBusy: false, tradeAgain: false, tradeCheckAt: 0
+    trades: new Map(), tradeBusy: false, tradeAgain: false, tradeCheckAt: 0,
+    gifts: new Set(), gearRetryAt: new Map(), gearCheckedAt: 0
   });
 }
 
@@ -496,22 +497,52 @@ async function checkTrade(bot) {
   }
 }
 
-// Uitrusting (26-11): wat hij net kreeg trekt hij aan (ook als die plek al bezet is); verder alleen lege plekken
-// vullen met wat in zijn tas zit. Zo dragen bots hun startwapen en wat jij ze geeft, en zien anderen het (U1c).
-async function equipFromBag(bot, prefer = []) {
-  const state = await call(bot, "GET", "/api/game/node03/state");
-  if (state.status !== 200 || !state.json) return;
-  const filled = new Set((Array.isArray(state.json.equipment) ? state.json.equipment : []).map((row) => row.slotId));
-  const want = new Set(prefer);
-  const items = (Array.isArray(state.json.inventory?.items) ? state.json.inventory.items : []).filter((entry) => entry?.equipSlot);
-  items.sort((a, b) => Number(want.has(b.itemId)) - Number(want.has(a.itemId)));
-  const done = new Set();
+// Uitrusting: wat trekt een bot aan uit zijn tas? Per vak het beste (aanval + pantser), of een leeg vak vullen.
+// want = net gekregen in een ruil (gaat altijd aan); keep = eerder gekregen in een ruil (dat houdt hij aan).
+function pickGear(state, want, keep, skip = () => false) {
+  const defs = new Map((state.catalog?.items || []).map((item) => [item.itemId, item]));
+  const worn = new Map((state.equipment || []).map((row) => [row.slotId, row.itemId]));
+  const level = Math.max(1, Number(state.progression?.level) || 1);
+  const power = (itemId) => (Number(defs.get(itemId)?.attackPowerBonus) || 0) + (Number(defs.get(itemId)?.armorBonus) || 0);
+  const items = (state.inventory?.items || [])
+    .filter((entry) => entry?.equipSlot && defs.get(entry.itemId)?.questItem !== true && !skip(entry.itemId) && (Number(defs.get(entry.itemId)?.requiredLevel) || 1) <= level)
+    .sort((a, b) => Number(want.has(b.itemId)) - Number(want.has(a.itemId)) || power(b.itemId) - power(a.itemId));
+  const picks = new Map();
   for (const entry of items) {
-    if (done.has(entry.equipSlot) || (filled.has(entry.equipSlot) && !want.has(entry.itemId))) continue;
+    if (picks.has(entry.equipSlot)) continue;
+    const now = worn.get(entry.equipSlot);
+    if (now && (now === entry.itemId || (!want.has(entry.itemId) && (keep.has(now) || power(entry.itemId) <= power(now))))) continue;
+    picks.set(entry.equipSlot, entry);
+  }
+  return Array.from(picks.values());
+}
+
+// Kevin 21-12: ook wat hij opraapt, van een vijand krijgt of met een quest verdient trekt hij aan, als het vak leeg is of
+// het stuk beter is. De tas komt al mee met de queststand (bot.quest.node03), dus dit kost de server niets extra's.
+// Na een ruil (26-11) trekt hij aan wat hij kreeg, ook als dat vak al bezet is.
+async function equipFromBag(bot, prefer = [], known = null) {
+  let state = known;
+  if (!state) {
+    const result = await call(bot, "GET", "/api/game/node03/state");
+    if (result.status !== 200 || !result.json) return;
+    state = result.json;
+  }
+  const want = new Set(prefer);
+  for (const itemId of want) bot.gifts.add(itemId);
+  const now = Date.now();
+  // Wat hij nog moet inleveren voor een quest blijft in de tas.
+  const deliver = new Set();
+  for (const quest of bot.quest?.quests?.active || []) {
+    for (const objective of quest?.activeStep?.objectives || []) if (objective?.itemRef && !objective.complete) deliver.add(objective.itemRef);
+  }
+  const skip = (itemId) => now < (bot.gearRetryAt.get(itemId) || 0) || (deliver.has(itemId) && !want.has(itemId));
+  for (const entry of pickGear(state, want, bot.gifts, skip)) {
     const result = await act03(bot, "equip", null, entry.kind === "instance" ? { itemInstanceId: entry.instanceId } : { itemId: entry.itemId });
-    if (!result.ok) continue;
-    done.add(entry.equipSlot);
-    filled.add(entry.equipSlot);
+    if (!result.ok) {
+      bot.gearRetryAt.set(entry.itemId, Date.now() + 60000); // lukt niet: niet elke ronde opnieuw proberen
+      continue;
+    }
+    if (bot.quest && result.json?.snapshot?.inventory) bot.quest.node03 = result.json.snapshot;
     trace(bot, "uitrusting", "trekt " + (entry.displayName || entry.itemId) + " aan");
   }
 }
@@ -987,6 +1018,11 @@ async function think(bot) {
       }
       return;
     }
+    // Nieuwe stand binnen: zit er iets in de tas om aan te trekken? (Niet midden in een ruil: die regelt het zelf.)
+    if (bot.gearCheckedAt !== bot.questAt && bot.quest?.node03?.inventory && !bot.tradeBusy && !bot.trades.size) {
+      bot.gearCheckedAt = bot.questAt;
+      await equipFromBag(bot, [], bot.quest.node03);
+    }
     checkStuck(bot);
     if (defendAndHelp(bot)) return;
     // Ruil bezig: blijven staan; af en toe kijken of hij nog loopt (een verlopen ruil geeft geen seintje).
@@ -1140,8 +1176,6 @@ async function startBot(bot) {
   if (placed?.anchor) bot.anchor = { x: Number(placed.anchor.x) || bot.x, z: Number(placed.anchor.z) || bot.z };
   bot.timers.push(setInterval(() => stepMovement(bot), INPUT_MS));
   bot.timers.push(setInterval(() => think(bot), THINK_MS + Math.round(Math.random() * 300)));
-  // Startwapen of ander spul in de tas dat nog niet gedragen wordt: aantrekken.
-  equipFromBag(bot).catch((error) => trace(bot, "fout", "uitrusting: " + String(error?.message || error)));
   let pingSeq = 1;
   bot.timers.push(setInterval(() => send(bot, { type: "ping", clientPingSeq: pingSeq++, clientSentAt: Date.now() }), 2000));
   bot.doing = "loopt rond";
