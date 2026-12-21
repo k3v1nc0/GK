@@ -59,12 +59,15 @@ test("D: anderen een schaduwvlekje (1 draw), wapens van anderen per soort samen,
   assert.match(terrain, /if \(built >= 1\) \{/, "hooguit 1 blok per frame");
 });
 
-test("E: rijtje rechtsboven: CPU mob als de GPU niet te meten is, de accu en de echte tijd bij volledig scherm", () => {
-  assert.match(hud, /if \(gpuLabel\) gpuLabel\.textContent = showMob \? "CPU mob" : "GPU";/);
+test("E: rijtje rechtsboven: CPU mob op elk apparaat, de accu en de echte tijd bij volledig scherm", () => {
+  assert.match(hud, /const connMob = connectionMetric\("CPU mob"\);/);
+  assert.match(hud, /\(id === "healthGpu" && !gpuMeasurable && mobMeasurable\) \|\| \(id === "healthMob" && !mobMeasurable\)/);
   assert.match(hud, /navigator\.getBattery\(\)\.then\(/);
   assert.match(hud, /\(id === "healthClock" && !fullScreenNow\(\)\)/);
   assert.match(game, /deviceCpuPercent: gpuLoad \? gpuLoad\.cpuPercent : null,/);
-  assert.match(runtime, /const cpuPercent = cpuMs === null \|\| frameMs === null \? null : Math\.max\(0, Math\.min\(100, cpuMs \/ frameMs \* 100\)\);/);
+  assert.match(runtime, /const inFrame = cpuMs === null \|\| frameMs === null \? null : Math\.max\(0, Math\.min\(100, cpuMs \/ frameMs \* 100\)\);/);
+  assert.match(runtime, /const cpuPercent = busy\.percent === null \? inFrame : Math\.max\(inFrame \|\| 0, busy\.percent\);/, "lange beelden buiten het tekenen tellen mee");
+  assert.match(runtime, /cpuSplitEma\[key\] = /);
 });
 
 test("F: Bomen en objecten tot (Spelbeeld) gaat voor de editor, ook verder: dan laadt de game meer vakken", () => {

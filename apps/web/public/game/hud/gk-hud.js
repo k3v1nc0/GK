@@ -130,7 +130,7 @@ const DEFAULTS = { panel: null, tab: "bag", filter: "all", scroll: {}, item: nul
   // Fase 8 herstel 2 (Kevin 12-11): uit = buitvenster (zelf kiezen wat je meeneemt); aan = alles meteen in je tas.
   autoLoot: false,
   // null = volg de standaard die in de editor is gepubliceerd; na aanpassen geldt de keuze van deze speler.
-  healthPing: null, healthTps: null, healthMspt: null, healthCpu: null, healthGpu: null, healthPacketLoss: null, healthBattery: null, healthClock: null,
+  healthPing: null, healthTps: null, healthMspt: null, healthCpu: null, healthGpu: null, healthMob: null, healthPacketLoss: null, healthBattery: null, healthClock: null,
   // MMO (3-11): teamleden linksboven ingeklapt (alleen de kop "Groep 3/5").
   partyFold: false,
   // MMO stap 2 (3-11): laatst gekozen tabje in de chat.
@@ -503,13 +503,18 @@ export function createGkHud(api) {
   const connMspt = connectionMetric("MSPT");
   const connCpu = connectionMetric("CPU");
   const connGpu = connectionMetric("GPU");
+  // Kevin 21-12: CPU mob ook op laptop en pc, naast de GPU (de processor is vaak de zwakste schakel).
+  const connMob = connectionMetric("CPU mob");
+  connMob.classList.add("gkConnMetric--wide");
+  let gpuMeasurable = true;
+  let mobMeasurable = false;
   const connLoss = connectionMetric("Loss");
   // Kevin 2-12: de accu van je telefoon of laptop (alleen als de browser het laat zien, bijv. Chrome op Android).
   const connBattery = connectionMetric("Accu");
   // Kevin 2-12: bij volledig scherm zie je de klok van je telefoon of computer niet meer; dan staat de echte tijd hier.
   const connClock = connectionMetric("Tijd");
   connClock.classList.add("gkConnClock");
-  const connMetrics = { healthPing: connPing, healthTps: connTps, healthMspt: connMspt, healthCpu: connCpu, healthGpu: connGpu, healthPacketLoss: connLoss, healthBattery: connBattery, healthClock: connClock };
+  const connMetrics = { healthPing: connPing, healthTps: connTps, healthMspt: connMspt, healthCpu: connCpu, healthGpu: connGpu, healthMob: connMob, healthPacketLoss: connLoss, healthBattery: connBattery, healthClock: connClock };
   const fullScreenNow = function () {
     try { return Boolean(document.fullscreenElement) || window.matchMedia("(display-mode: fullscreen)").matches; } catch (error) { return false; }
   };
@@ -540,7 +545,7 @@ export function createGkHud(api) {
     }
   } catch (error) { battery = null; }
   // Kevin (3-11): onder de kaartknoppen, de meetwaarden onder elkaar. Geen bolletje: de kleur van de tekst zegt het al.
-  const connStatus = h("div", { class: "gkConnection", title: connTitle, role: "status", "aria-label": connTitle }, [connPing, connTps, connMspt, connCpu, connGpu, connLoss, connBattery, connClock]);
+  const connStatus = h("div", { class: "gkConnection", title: connTitle, role: "status", "aria-label": connTitle }, [connPing, connTps, connMspt, connCpu, connGpu, connMob, connLoss, connBattery, connClock]);
 
   // ---- opbouw ----
   const root = h("div", { class: "gkHud", "data-panel": "rail", "data-mode": "explore", "aria-label": "Game-scherm" });
@@ -790,12 +795,13 @@ export function createGkHud(api) {
   function data() { return api.data() || {}; }
   function healthSettingOn(id) {
     if (typeof store[id] === "boolean") return store[id];
-    const key = { healthPing: "ping", healthTps: "tps", healthMspt: "mspt", healthCpu: "cpu", healthGpu: "gpu", healthPacketLoss: "packetLoss", healthBattery: "battery", healthClock: "clock" }[id];
+    const key = { healthPing: "ping", healthTps: "tps", healthMspt: "mspt", healthCpu: "cpu", healthGpu: "gpu", healthMob: "mob", healthPacketLoss: "packetLoss", healthBattery: "battery", healthClock: "clock" }[id];
     return key ? data().healthDefaults?.[key] !== false : true;
   }
   function syncConnectionMetricVisibility() {
     for (const [id, element] of Object.entries(connMetrics)) {
-      element.hidden = !healthSettingOn(id) || (id === "healthBattery" && !battery) || (id === "healthClock" && !fullScreenNow());
+      element.hidden = !healthSettingOn(id) || (id === "healthBattery" && !battery) || (id === "healthClock" && !fullScreenNow())
+        || (id === "healthGpu" && !gpuMeasurable && mobMeasurable) || (id === "healthMob" && !mobMeasurable);
     }
     if (!connClock.hidden) showClock();
     // Alle zes uit in Instellingen: dan ook geen leeg vakje.
@@ -3010,7 +3016,7 @@ export function createGkHud(api) {
     if (view === "lore") parts.push(d.loreReads, Object.keys(d.lore || {}).length);
     // Kevin 2-12: merge/blobs/autoLoot erbij, anders schakelde het knopje pas om na verversen.
     if (view === "settings") parts.push(d.isAdmin, d.defeated, store.floatNums, store.nameWorld, store.namePlayers, store.nameSelf, store.pixels, store.camera, d.cameraChoice, store.merge, store.blobs, store.autoLoot, store.quality, ui.tipOpen,
-      store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthPacketLoss, store.healthBattery, store.healthClock, d.healthDefaults, d.audioDefaults, ui.bots, ui.botsBusy);
+      store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthMob, store.healthPacketLoss, store.healthBattery, store.healthClock, d.healthDefaults, d.audioDefaults, ui.bots, ui.botsBusy);
     const signature = JSON.stringify(parts);
     if (ui.sig.sheet === signature) return;
     const scrollKey = view === "bag" ? "bag:" + store.filter : view;
@@ -4246,7 +4252,8 @@ export function createGkHud(api) {
       toggle("healthTps", "hourglass", "TPS", "Werkelijke server-ticks per seconde.", healthSettingOn("healthTps")),
       toggle("healthMspt", "hourglass", "MSPT", "Gemiddelde rekentijd van één server-tick.", healthSettingOn("healthMspt")),
       toggle("healthCpu", "cog", "Server-CPU", "Belasting van het game-serverproces.", healthSettingOn("healthCpu")),
-      toggle("healthGpu", "cog", "GPU", "Belasting van de grafische kaart van jouw apparaat. Kan de browser die niet meten (telefoon): CPU mob, hoeveel van elke beeldtijd de processor aan de game rekent.", healthSettingOn("healthGpu")),
+      toggle("healthGpu", "cog", "GPU", "Belasting van de grafische kaart van jouw apparaat. Kan de browser die niet meten (telefoon), dan staat hij uit beeld.", healthSettingOn("healthGpu")),
+      toggle("healthMob", "cog", "CPU mob", "Hoe druk de processor van jouw apparaat (telefoon, laptop of pc) met de game is. Rond 100% = de processor houdt het niet bij, ook al is de GPU rustig. Wijs hem aan voor waar de tijd heen gaat.", healthSettingOn("healthMob")),
       toggle("healthPacketLoss", "info", "Packet loss", "Recente ping-metingen zonder antwoord.", healthSettingOn("healthPacketLoss")),
       toggle("healthBattery", "info", "Accu", "Hoeveel er nog in de accu van je telefoon of laptop zit (⚡ = laadt op). Alleen als de browser het laat zien.", healthSettingOn("healthBattery")),
       toggle("healthClock", "hourglass", "Tijd", "De echte tijd, alleen bij volledig scherm (dan zie je de klok van je telefoon of computer niet).", healthSettingOn("healthClock"))
@@ -4676,7 +4683,7 @@ export function createGkHud(api) {
 
   function syncSettings() {
     const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.blobs, store.gearRange, store.shadow, store.objects, store.download, store.view, store.fullPlayers, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, store.debugDetail, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
-      store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthPacketLoss, store.healthBattery, store.healthClock, data().healthDefaults,
+      store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthMob, store.healthPacketLoss, store.healthBattery, store.healthClock, data().healthDefaults,
       store.musicVolumePct, store.soundVolumePct, data().audioDefaults]);
     if (ui.sig.settings === signature) return;
     ui.sig.settings = signature;
@@ -7090,23 +7097,23 @@ export function createGkHud(api) {
         "MSPT: gemiddelde rekentijd per server-tick" + (Number.isFinite(tickBudgetMs) ? " (ruimte " + oneDecimal(tickBudgetMs) + " ms)" : ""));
       setMetric(connCpu, Number.isFinite(cpu) ? Math.round(cpu) + "%" : "—",
         !Number.isFinite(cpu) ? "unknown" : cpu < 70 ? "good" : cpu < 90 ? "warn" : "bad", "CPU van het game-serverproces");
-      // Kevin 2-12: op een telefoon is de GPU niet te meten (grijs); dan staat hier CPU mob met een percentage.
+      // Kevin 2-12: op een telefoon is de GPU niet te meten (grijs). Kevin 21-12: CPU mob staat nu altijd los ernaast,
+      // ook op laptop en pc; telt ook lange beelden buiten het tekenen mee (serverberichten, timers).
       const mobCpu = value(current.deviceCpuPercent);
       const mobCpuMs = value(current.deviceCpuMs);
-      const showMob = !Number.isFinite(gpu) && Number.isFinite(mobCpu);
-      const gpuLabel = connGpu.querySelector(".gkConnLabel");
-      if (gpuLabel) gpuLabel.textContent = showMob ? "CPU mob" : "GPU";
-      connGpu.dataset.label = showMob ? "CPU mob" : "GPU";
-      if (showMob) {
-        setMetric(connGpu, Math.round(mobCpu) + "%", mobCpu < 70 ? "good" : mobCpu < 90 ? "warn" : "bad",
-          "CPU mob: deel van elke beeldtijd dat de processor van dit apparaat aan de game rekent" + (Number.isFinite(mobCpuMs) ? " (" + oneDecimal(mobCpuMs) + " ms per beeld)" : "") + ". De GPU is hier niet te meten.");
-        connGpu.classList.add("gkConnMetric--wide");
-      } else {
-        setMetric(connGpu, Number.isFinite(gpu) ? Math.round(gpu) + "%" : "—",
-          !Number.isFinite(gpu) ? "unknown" : gpu < 70 ? "good" : gpu < 90 ? "warn" : "bad",
-          Number.isFinite(gpu) ? "GPU: deel van de beeldtijd dat de grafische kaart bezig is" + (Number.isFinite(gpuMs) ? " (" + oneDecimal(gpuMs) + " ms per beeld)" : "")
-            : "GPU: deze browser kan de grafische kaart niet meten");
+      gpuMeasurable = Number.isFinite(gpu);
+      mobMeasurable = Number.isFinite(mobCpu);
+      if (mobMeasurable) {
+        const top = Array.isArray(current.deviceCpuTop) ? current.deviceCpuTop : [];
+        setMetric(connMob, Math.round(mobCpu) + "%", mobCpu < 70 ? "good" : mobCpu < 90 ? "warn" : "bad",
+          "CPU mob: hoe druk de processor van dit apparaat met de game is" + (Number.isFinite(mobCpuMs) ? " (" + oneDecimal(mobCpuMs) + " ms per beeld)" : "") + "."
+            + (current.deviceCpuSplit ? "\nPer beeld: " + current.deviceCpuSplit : "")
+            + (top.length ? "\nMeeste tijd: " + top.join(", ") : ""));
       }
+      setMetric(connGpu, Number.isFinite(gpu) ? Math.round(gpu) + "%" : "—",
+        !Number.isFinite(gpu) ? "unknown" : gpu < 70 ? "good" : gpu < 90 ? "warn" : "bad",
+        Number.isFinite(gpu) ? "GPU: deel van de beeldtijd dat de grafische kaart bezig is" + (Number.isFinite(gpuMs) ? " (" + oneDecimal(gpuMs) + " ms per beeld)" : "")
+          : "GPU: deze browser kan de grafische kaart niet meten");
       setMetric(connLoss, Number.isFinite(loss) ? oneDecimal(loss) + "%" : "—",
         !Number.isFinite(loss) ? "unknown" : loss < 1 ? "good" : loss < 5 ? "warn" : "bad", "Recente ping-metingen zonder antwoord");
       connKind = next;

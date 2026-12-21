@@ -4741,6 +4741,51 @@ export function createGkWorldRuntime(canvas, options = {}) {
   const gpuFrameTimer = mode === "game" ? createGpuFrameTimer(renderer.getContext()) : null;
   let renderCpuEmaMs = 0;
   let deviceCpuEmaMs = 0;
+  // Kevin 21-12: CPU mob ook op de laptop, en waar de tijd heen gaat. Per beeld: game, animaties, speler, vakken, tekenen.
+  const cpuSplitEma = { game: 0, animaties: 0, speler: 0, vakken: 0, tekenen: 0 };
+  // Wat buiten het tekenen gebeurt (berichten van de server, timers, opmaak van de pagina) telt ook mee: lange beelden
+  // (long-animation-frame, Chrome en Edge) geven die tijd en welke code het was.
+  const CPU_BUSY_WINDOW_MS = 4000;
+  const cpuBusyFrames = [];
+  const cpuBusySince = performance.now();
+  try {
+    if (mode === "game" && typeof PerformanceObserver === "function"
+      && (PerformanceObserver.supportedEntryTypes || []).includes("long-animation-frame")) {
+      new PerformanceObserver(function (list) {
+        for (const entry of list.getEntries()) {
+          const scripts = [];
+          for (const script of entry.scripts || []) {
+            const file = String(script.sourceURL || "").split("?")[0].split("/").pop();
+            const name = String(script.sourceFunctionName || "").trim() || String(script.invoker || "").trim() || "?";
+            scripts.push({ who: file ? name + " (" + file + ")" : name, ms: Number(script.duration) || 0 });
+          }
+          cpuBusyFrames.push({ end: entry.startTime + entry.duration, ms: Number(entry.duration) || 0, scripts: scripts });
+        }
+        if (cpuBusyFrames.length > 400) cpuBusyFrames.splice(0, cpuBusyFrames.length - 400);
+      }).observe({ type: "long-animation-frame" });
+    }
+  } catch {
+    // Oude browser: dan alleen de tijd binnen het tekenen.
+  }
+  function cpuBusyNow() {
+    const now = performance.now();
+    const cut = now - CPU_BUSY_WINDOW_MS;
+    while (cpuBusyFrames.length && cpuBusyFrames[0].end < cut) cpuBusyFrames.shift();
+    const windowMs = Math.max(500, Math.min(CPU_BUSY_WINDOW_MS, now - cpuBusySince));
+    let busyMs = 0;
+    const byWho = new Map();
+    for (const frame of cpuBusyFrames) {
+      busyMs += frame.ms;
+      for (const script of frame.scripts) byWho.set(script.who, (byWho.get(script.who) || 0) + script.ms);
+    }
+    const top = [...byWho.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
+      .filter((entry) => entry[1] / windowMs >= 0.02)
+      .map((entry) => entry[0] + " " + Math.round(entry[1] / windowMs * 100) + "%");
+    return { percent: cpuBusyFrames.length ? Math.min(100, busyMs / windowMs * 100) : null, top: top };
+  }
+  function cpuSplitText() {
+    return Object.entries(cpuSplitEma).map((entry) => entry[0] + " " + entry[1].toFixed(1)).join(" · ") + " ms";
+  }
   // Automatische resolutie (game): zakt de framerate omdat de videokaart het niet bijhoudt, dan rendert de game
   // tijdelijk met minder pixels (tot pixelRatioMin) en gaat weer omhoog zodra er ruimte is.
   const adaptiveResolution = { lastCheckAt: 0, raiseBlockedUntil: 0, slowSince: 0, fastSince: 0 };
@@ -8974,6 +9019,7 @@ function resolveChunkDebugCenter(policy) {
     lastTime = time;
     // Interpolatie en HUD-indeling moeten klaar zijn vóór animaties, camera en tekenen.
     try { onBeforeRenderFrame({ now: time }); } catch {}
+    let gameWorkMs = performance.now() - frameWorkStart;
     if (editorIndoorView) clampEditorCameraToIndoorZone();
     waterLayer.update(time);
     skyLayer.update(time);
@@ -9077,9 +9123,15 @@ function resolveChunkDebugCenter(policy) {
     if (gpuFrameTimer) gpuFrameTimer.end();
     frameTiming.renderMs = round(performance.now() - sectionStart);
     renderCpuEmaMs = renderCpuEmaMs > 0 ? renderCpuEmaMs * 0.9 + frameTiming.renderMs * 0.1 : frameTiming.renderMs;
+    sectionStart = performance.now();
     try {
       onRenderFrame({ now: time, timing: frameTiming });
     } catch {}
+    gameWorkMs += performance.now() - sectionStart;
+    for (const [key, ms] of [["game", gameWorkMs], ["animaties", frameTiming.animationMs], ["speler", frameTiming.updatePlayerMs],
+      ["vakken", frameTiming.syncChunkMs], ["tekenen", frameTiming.renderMs]]) {
+      cpuSplitEma[key] = cpuSplitEma[key] * 0.9 + (Number(ms) || 0) * 0.1;
+    }
     sectionStart = performance.now();
     if (mode === "game") updatePerformanceHud(time);
     frameTiming.hudMs = round(performance.now() - sectionStart);
@@ -23308,7 +23360,7 @@ function resolveChunkDebugCenter(policy) {
     // Kevin 2-12: waar de draws vandaan komen (per soort + de duurste modellen), om gericht onder de 60 te komen.
     // Kevin 2-12: tris hooguit 70.000, dus ook per soort en de zwaarste modellen.
     if (metrics.showDrawCalls !== false && metrics.showDrawBreakdown !== false) {
-      for (const [key, labelText] of [["drawSplit", "Draw per soort"], ["drawTop", "Meeste draws"], ["trisSplit", "Tris per soort"], ["trisTop", "Meeste tris"]]) {
+      for (const [key, labelText] of [["drawSplit", "Draw per soort"], ["drawTop", "Meeste draws"], ["trisSplit", "Tris per soort"], ["trisTop", "Meeste tris"], ["cpuWhere", "CPU waar"]]) {
         addRow(key, labelText);
         // Lange lijst: onder elkaar, onder het label (het paneel is smal).
         rowStates[key].row.style.flexWrap = "wrap";
@@ -23337,12 +23389,12 @@ function resolveChunkDebugCenter(policy) {
     if (metrics.showChunkCulling === true) addRow("terrainChunks", "T Chunks");
     if (mod.id === "gk_perf") {
       title.remove();
-      const labels = { fps: "fps", frameMs: "ms", drawCalls: "draw", triangles: "tris", gpuMs: "gpu", renderCpuMs: "cpu", remoteSyncMs: "sync", softwareRenderer: "gpu", drawSplit: "draw / soort ≈", drawTop: "top draw ≈", trisSplit: "tris / soort ≈", trisTop: "top tris ≈ · beeld + schaduw" };
+      const labels = { fps: "fps", frameMs: "ms", drawCalls: "draw", triangles: "tris", gpuMs: "gpu", renderCpuMs: "cpu", remoteSyncMs: "sync", softwareRenderer: "gpu", drawSplit: "draw / soort ≈", drawTop: "top draw ≈", trisSplit: "tris / soort ≈", trisTop: "top tris ≈ · beeld + schaduw", cpuWhere: "cpu waar ≈ · per beeld + lange beelden" };
       for (const [key, row] of Object.entries(rowStates)) {
         row.row.title = row.label.textContent;
         row.label.textContent = labels[key] || row.label.textContent.toLowerCase();
       }
-      for (const key of ["fps", "frameMs", "drawCalls", "triangles", "gpuMs", "renderCpuMs", "remoteSyncMs", "softwareRenderer", "trisSplit", "trisTop", "drawSplit", "drawTop"]) {
+      for (const key of ["fps", "frameMs", "drawCalls", "triangles", "gpuMs", "renderCpuMs", "remoteSyncMs", "softwareRenderer", "trisSplit", "trisTop", "drawSplit", "drawTop", "cpuWhere"]) {
         if (rowStates[key]) rows.appendChild(rowStates[key].row);
       }
       root.dataset.detail = metrics.showDrawBreakdown ? "1" : "0";
@@ -23483,8 +23535,11 @@ function resolveChunkDebugCenter(policy) {
     const frameMs = perfHudFrameMs > 0 ? perfHudFrameMs : null;
     const percent = gpuMs === null || frameMs === null ? null : Math.max(0, Math.min(100, gpuMs / frameMs * 100));
     const cpuMs = deviceCpuEmaMs > 0 ? deviceCpuEmaMs : null;
-    const cpuPercent = cpuMs === null || frameMs === null ? null : Math.max(0, Math.min(100, cpuMs / frameMs * 100));
-    return { gpuMs: gpuMs, frameMs: frameMs, percent: percent, cpuMs: cpuMs, cpuPercent: cpuPercent };
+    const inFrame = cpuMs === null || frameMs === null ? null : Math.max(0, Math.min(100, cpuMs / frameMs * 100));
+    // Kevin 21-12: lange beelden tellen alles mee (ook serverberichten en timers buiten het tekenen).
+    const busy = cpuBusyNow();
+    const cpuPercent = busy.percent === null ? inFrame : Math.max(inFrame || 0, busy.percent);
+    return { gpuMs: gpuMs, frameMs: frameMs, percent: percent, cpuMs: cpuMs, cpuPercent: cpuPercent, cpuSplit: cpuSplitText(), cpuTop: busy.top };
   }
 
   function buildPerformanceSnapshot() {
@@ -24245,6 +24300,10 @@ function resolveChunkDebugCenter(policy) {
         setPerformanceRowValue(entry.rows.drawTop, split.top, "neutral");
         if (entry.rows.trisSplit) setPerformanceRowValue(entry.rows.trisSplit, split.trisSplit, "neutral");
         if (entry.rows.trisTop) setPerformanceRowValue(entry.rows.trisTop, split.trisTop, "neutral");
+        if (entry.rows.cpuWhere) {
+          const busy = cpuBusyNow();
+          setPerformanceRowValue(entry.rows.cpuWhere, cpuSplitText() + (busy.top.length ? "\n" + busy.top.join("\n") : ""), "neutral");
+        }
       }
       if (metrics.showTriangles !== false && entry.rows.triangles) {
         setPerformanceRowValue(entry.rows.triangles, formatBudgetedCount(snapshot.triangles, thresholds.trianglesWarn), toneLowerIsBetter(snapshot.triangles, thresholds.trianglesWarn, thresholds.trianglesDanger));

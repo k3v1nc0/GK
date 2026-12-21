@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-audio5";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-cpu1";
 import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261215-m2";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261215-m1";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
@@ -10,7 +10,7 @@ import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261219-volu
 import { createWorldSounds } from "./world-sounds.js?v=20261219-volume2";
 import { createGameSfx, sfxProfileFor, sfxUrls } from "./game-sfx.js?v=20261220-audio1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261221-audio4";
-import { createGkHud } from "./hud/gk-hud.js?v=20261219-volume1";
+import { createGkHud } from "./hud/gk-hud.js?v=20261221-cpu1";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -16095,6 +16095,8 @@ function updateConnectionLight() {
     gpuMs: gpuLoad ? gpuLoad.gpuMs : null,
     deviceCpuPercent: gpuLoad ? gpuLoad.cpuPercent : null,
     deviceCpuMs: gpuLoad ? gpuLoad.cpuMs : null,
+    deviceCpuSplit: gpuLoad ? gpuLoad.cpuSplit : "",
+    deviceCpuTop: gpuLoad ? gpuLoad.cpuTop : null,
     tickStatus: healthFresh ? state.net.serverTickStatus : null,
     packetLossPercent: pingProbeLossPercent()
   });
