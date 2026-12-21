@@ -1,4 +1,4 @@
-import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261221-laad10";
+import { createGkWorldRuntime, effectiveWorldGroundBounds } from "../shared/world-runtime.js?v=20261221-audio3";
 import { edgeBetweenPoints, editClosedEdges } from "./walkable-edge-tools.js?v=20261031-randen1";
 import { createTerrainEditor } from "./terrain-editor.js?v=20261209-grond1";
 import { createEditorSearch, TERRAIN_TOOL_FOR_KIND } from "./editor-search.js?v=20261130-u3h4";
@@ -12,7 +12,7 @@ import {
   normalizeTagQuery
 } from "../shared/node-contract.js?v=20261106-perf1";
 import { referenceKindFromId, referenceMatchesKinds, referencePickerSort } from "../shared/reference-utils.js?v=20261106-perf1";
-import { createDocBench, PLACED_KINDS, SET_MIME } from "./werkbank-docs.js?v=20261221-laad9";
+import { createDocBench, PLACED_KINDS, SET_MIME } from "./werkbank-docs.js?v=20261221-audio3";
 import { createAssetPicker } from "./mini-asset-picker.js?v=20261106-thumbs150";
 import { csrfFetch, rememberCsrfToken, currentCsrfToken } from "./csrf-fetch.js";
 import { createDocDrop, docKeyFromRuntimeId, docSideFromRuntimeId, regionRefAt, runtimeIdForDocKey, DOC_MIME } from "./werkbank-world.js?v=20261122-doorgang1";
@@ -151,7 +151,9 @@ const NODE_PANE_VIEWS = ["tools", "graph", "viewport", "assets"];
 // Game (3-11): de game als paneel; in elke tab te kiezen via de keuzelijst bovenin een venster.
 const WORKBENCH_PANE_VIEWS = ["workbench", "viewport", "relations", "library", "game"];
 // Werkbank Fase 1: tab Instellingen = Menu | Instellingen | 3D Preview (zelfde viewport als de Werkbank).
-const SETTINGS_PANE_VIEWS = ["settingsMenu", "settingsCard", "viewport", "game"];
+// Kevin 21-12: ook de Bibliotheek (Assets importeren en slepen, kaarten slepen) in Instellingen.
+const SETTINGS_PANE_VIEWS = ["settingsMenu", "settingsCard", "viewport", "library", "game"];
+const SETTINGS_LIBRARY_ADDED_KEY = "gk.editorSettingsLibrary.v1";
 // Wereld tekenen ronde 2: tab Terrein = Gereedschap | 3D | Terrein-bibliotheek (alles van de grond op één plek).
 const TERRAIN_PANE_VIEWS = ["terrainTools", "viewport", "terrainLibrary", "game"];
 // Fundament zonder nodes: de Nodes-weergave bestaat niet meer (setEditorMode("nodes") valt terug op de Werkbank).
@@ -17218,11 +17220,13 @@ function renderDocLibrary(root, controls, kind) {
       kinds: [kind],
       query: state.workbenchSearch,
       onSelect: function (docKey) {
+        // Kevin 21-12: in Instellingen opent een klik de kaart in de Werkbank (slepen werkt gewoon in Instellingen).
+        if (state.editorMode === "settings") setEditorMode("workbench");
         if (kind === "area") selectAreaDoc(docKey, { focus: true });
         else if (PLACED_DOC_KINDS.has(kind)) selectPlacedDoc(docKey);
         else focusDoc(docKey);
       },
-      onNew: kind === "area" ? null : function (newKind) { focusDoc(null, newKind); },
+      onNew: kind === "area" ? null : function (newKind) { if (state.editorMode === "settings") setEditorMode("workbench"); focusDoc(null, newKind); },
       // M3: 1 klik op een set-map = het set-paneel; het plaatje = de man met de hele set aan.
       onSet: function (key) { openSetPanel(key); },
       setImage: function (set) { return setCoverImage(set); }
@@ -18770,9 +18774,15 @@ function renderWorkbenchRelationStrip(context) {
 function renderWorkbench() {
   if (!el.workbenchSelectionPanel || !el.workbenchLibraryPanel || !el.workbenchRelationStrip) return;
   const inWorkbench = state.editorMode === "workbench";
+  const inSettings = state.editorMode === "settings";
   document.body.classList.toggle("workbenchMode", inWorkbench);
-  document.body.classList.toggle("workbenchAssetsOpen", inWorkbench && state.workbenchLibraryType === "assets");
+  document.body.classList.toggle("workbenchAssetsOpen", (inWorkbench || inSettings) && state.workbenchLibraryType === "assets");
   document.body.classList.toggle("workbenchStageOverview", inWorkbench && state.workbenchStage === "overview");
+  // Kevin 21-12: in Instellingen alleen de Bibliotheek (de Werkbank-kaart en Relaties staan daar niet).
+  if (inSettings) {
+    try { renderWorkbenchLibrary(workbenchContext()); } catch (error) { console.error("Bibliotheek in Instellingen", error); }
+    return;
+  }
   if (!inWorkbench) return;
   // Runs after every graph mutation: a drawing error must never cancel the
   // mutation's history entry, so it is reported instead of thrown.
@@ -26180,7 +26190,7 @@ function defaultAllLayoutTree(mode = state.editorMode) {
       children: [
         { size: 0.7, node: { view: "settingsMenu" } },
         { size: 1.1, node: { view: "settingsCard" } },
-        { size: 2.2, node: { view: "viewport" } }
+        { size: 2.2, node: { dir: "col", children: [{ size: 1.4, node: { view: "viewport" } }, { size: 1, node: { view: "library" } }] } }
       ]
     };
   }
@@ -26281,8 +26291,25 @@ function isValidAllLayoutTrees(layouts) {
 // Oude opgeslagen indelingen hebben nog geen Instellingen-tab: die krijgt de standaardindeling.
 function withSettingsLayout(layouts) {
   if (!isValidAllLayoutNode(layouts.settings, SETTINGS_PANE_VIEWS)) layouts.settings = defaultAllLayoutTree("settings");
+  else withSettingsLibraryOnce(layouts.settings);
   if (!isValidAllLayoutNode(layouts.terrain, TERRAIN_PANE_VIEWS)) layouts.terrain = defaultAllLayoutTree("terrain");
   return flattenAllLayoutTrees(layouts);
+}
+
+// Kevin 21-12: een oude Instellingen-indeling krijgt 1 keer de Bibliotheek onder de 3D-view. Haal je hem daarna weg
+// (keuzelijst bovenin het venster), dan blijft hij weg.
+function withSettingsLibraryOnce(tree) {
+  try { if (window.localStorage.getItem(SETTINGS_LIBRARY_ADDED_KEY)) return; window.localStorage.setItem(SETTINGS_LIBRARY_ADDED_KEY, "1"); } catch { return; }
+  const hasView = function (node, view) { return Boolean(node && (node.view === view || (node.children || []).some(function (child) { return hasView(child.node, view); }))); };
+  if (hasView(tree, "library")) return;
+  const swap = function (node) {
+    for (const child of node.children || []) {
+      if (child.node?.view === "viewport") { child.node = { dir: "col", children: [{ size: 1.4, node: { view: "viewport" } }, { size: 1, node: { view: "library" } }] }; return true; }
+      if (child.node && !child.node.view && swap(child.node)) return true;
+    }
+    return false;
+  };
+  if (!swap(tree) && Array.isArray(tree.children)) tree.children.push({ size: 1, node: { view: "library" } });
 }
 
 function loadStoredAllLayoutTrees() {
@@ -31112,6 +31139,109 @@ function currentAssetUsage() {
   }));
 }
 
+// ---------- Kevin 21-12: meerdere assets kiezen en in 1 keer slepen ----------
+// Ctrl-klik = 1 erbij of eraf. Shift-klik = alles tussen de vorige en deze. Ctrl of Shift ingedrukt houden en over kaarten
+// vegen = die allemaal. ✓ Alles = alles wat je nu ziet (na zoeken). Een gewone klik of Esc = niets meer gekozen.
+const ASSETS_MIME = "text/gk-assets";
+let pickedAssetIds = new Set();
+let pickedAssetAnchor = null;
+let assetSwipe = null;
+function shownAssetCardIds() {
+  return Array.from(el.assetGrid?.querySelectorAll(".assetCard[data-asset-id]") || []).map(function (card) { return card.dataset.assetId; });
+}
+function pickedAssetsInOrder() {
+  const shown = shownAssetCardIds().filter(function (id) { return pickedAssetIds.has(id); });
+  return shown.concat(Array.from(pickedAssetIds).filter(function (id) { return !shown.includes(id); }));
+}
+function paintPickedAssets() {
+  for (const card of el.assetGrid?.querySelectorAll(".assetCard[data-asset-id]") || []) card.classList.toggle("multiPicked", pickedAssetIds.has(card.dataset.assetId));
+  renderAssetPickBar();
+}
+function setPickedAssets(ids) {
+  pickedAssetIds = new Set(ids);
+  if (!pickedAssetIds.size) pickedAssetAnchor = null;
+  paintPickedAssets();
+}
+function startAssetSwipe(event, assetId) {
+  const ids = shownAssetCardIds();
+  let mode = "add";
+  if (event.shiftKey && pickedAssetAnchor && ids.includes(pickedAssetAnchor) && ids.includes(assetId)) {
+    const from = ids.indexOf(pickedAssetAnchor);
+    const to = ids.indexOf(assetId);
+    for (const id of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) pickedAssetIds.add(id);
+  } else if (!event.shiftKey && pickedAssetIds.has(assetId)) {
+    pickedAssetIds.delete(assetId);
+    mode = "remove";
+  } else pickedAssetIds.add(assetId);
+  pickedAssetAnchor = assetId;
+  event.preventDefault();
+  const cards = Array.from(el.assetGrid?.querySelectorAll(".assetCard[draggable='true']") || []);
+  for (const card of cards) card.draggable = false;
+  assetSwipe = { mode, cards };
+  document.body.classList.add("assetSwiping");
+  paintPickedAssets();
+  const onMove = function (moveEvent) {
+    const card = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY)?.closest?.(".assetCard[data-asset-id]");
+    if (!card || !el.assetGrid?.contains(card)) return;
+    const id = card.dataset.assetId;
+    if (assetSwipe.mode === "add" ? pickedAssetIds.has(id) : !pickedAssetIds.has(id)) return;
+    if (assetSwipe.mode === "add") pickedAssetIds.add(id); else pickedAssetIds.delete(id);
+    pickedAssetAnchor = id;
+    paintPickedAssets();
+  };
+  const onUp = function () {
+    window.removeEventListener("pointermove", onMove, true);
+    window.removeEventListener("pointerup", onUp, true);
+    window.removeEventListener("pointercancel", onUp, true);
+    for (const card of assetSwipe?.cards || []) card.draggable = true;
+    assetSwipe = null;
+    document.body.classList.remove("assetSwiping");
+  };
+  window.addEventListener("pointermove", onMove, true);
+  window.addEventListener("pointerup", onUp, true);
+  window.addEventListener("pointercancel", onUp, true);
+}
+function renderAssetPickBar() {
+  const summary = document.querySelector("#assetSummary");
+  if (!summary) return;
+  let bar = document.querySelector("#assetPickBar");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "assetPickBar";
+    bar.className = "assetPickBar";
+    summary.insertAdjacentElement("afterend", bar);
+  }
+  bar.replaceChildren();
+  const button = function (text, title, onClick) {
+    const node = document.createElement("button");
+    node.type = "button";
+    node.textContent = text;
+    node.title = title;
+    node.addEventListener("click", onClick);
+    bar.appendChild(node);
+  };
+  const shown = shownAssetCardIds();
+  if (pickedAssetIds.size) {
+    const count = document.createElement("span");
+    count.className = "assetPickCount";
+    count.textContent = "✓ " + pickedAssetIds.size + " gekozen";
+    const hint = document.createElement("span");
+    hint.textContent = "· sleep er één, dan gaan ze allemaal mee";
+    bar.append(count, hint);
+    button("✕", "Niets meer gekozen (Esc)", function () { setPickedAssets([]); });
+  } else if (shown.length > 1) {
+    button("☑ Alles (" + shown.length + ")", "Kies alles wat je nu ziet; zoek eerst op een naam (bijv. stap)", function () { setPickedAssets(shown); });
+    const hint = document.createElement("span");
+    hint.textContent = "of Ctrl/Shift + klik of vegen";
+    bar.appendChild(hint);
+  }
+}
+document.addEventListener("keydown", function (event) {
+  if (event.key !== "Escape" || !pickedAssetIds.size) return;
+  if (event.target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+  setPickedAssets([]);
+});
+
 function buildAssetTable(list, usageById) {
   const columns = [["name", "Naam"], ["size", "Grootte"], ["updated", "Gewijzigd"], ["type", "Type"], ["category", "Categorie"], ["date", "Toegevoegd"]];
   const table = document.createElement("table");
@@ -31231,6 +31361,7 @@ function renderAssets() {
         : "Sleep GLB, PNG, JPG, WEBP, MP3, WAV of JSON hierheen.";
       empty.append(title, text);
       el.assetGrid.appendChild(empty);
+      renderAssetPickBar();
       return;
     }
     const fragment = document.createDocumentFragment();
@@ -31257,6 +31388,7 @@ function renderAssets() {
       } else for (const doc of itemDocs) fragment.appendChild(buildSetItemCard(doc, openSet));
     }
     el.assetGrid.appendChild(fragment);
+    renderAssetPickBar();
   } finally {
     logTiming("renderAssets", startedAt);
   }
@@ -31280,7 +31412,22 @@ function buildAssetCard(asset, folderLabel) {
     if (!isViewportPaneVisible()) setMobilePanel("viewport");
   }
   card.addEventListener("dragstart", function (event) {
+    if (assetSwipe) { event.preventDefault(); return; }
     event.dataTransfer.setData("text/gk-asset", asset.id);
+    // Kevin 21-12: is deze kaart gekozen samen met andere, dan gaan ze allemaal mee (bijv. op Man > Stappen).
+    if (pickedAssetIds.size > 1 && pickedAssetIds.has(asset.id)) {
+      event.dataTransfer.setData(ASSETS_MIME, JSON.stringify(pickedAssetsInOrder()));
+      event.dataTransfer.setData("text/plain", pickedAssetIds.size + " assets");
+    }
+  });
+  if (pickedAssetIds.has(asset.id)) card.classList.add("multiPicked");
+  card.addEventListener("pointerdown", function (event) {
+    if (event.pointerType === "touch" || event.button !== 0 || event.target.closest("button")) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey) startAssetSwipe(event, asset.id);
+  });
+  card.addEventListener("click", function (event) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.target.closest("button")) return;
+    if (pickedAssetIds.size) setPickedAssets([]);
   });
   let dragHandle = null;
   if (asset.assetType === "model") {

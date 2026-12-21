@@ -101,10 +101,20 @@ function thumbnailStemForAsset(sourceStem, assetId) {
   return stem + "-" + unique;
 }
 
-function updateWorldAssetPaths(worldJson, assetId, sourcePath, thumbnailPath) {
+function updateWorldAssetPaths(worldJson, assetId, sourcePath, thumbnailPath, oldSourcePath = null) {
   const world = parseJson(worldJson, null);
   if (!world || typeof world !== "object" || !Array.isArray(world.assets)) return null;
   let changed = false;
+  // Ander bestandsformaat: ook plekken die alleen het pad bewaren (world.sfx, world.audio, muziek) wijzen naar het nieuwe bestand.
+  if (oldSourcePath && oldSourcePath !== sourcePath) {
+    const swap = (value) => {
+      if (value === oldSourcePath) { changed = true; return sourcePath; }
+      if (Array.isArray(value)) { for (let index = 0; index < value.length; index += 1) value[index] = swap(value[index]); }
+      else if (value && typeof value === "object") { for (const key of Object.keys(value)) value[key] = swap(value[key]); }
+      return value;
+    };
+    for (const key of Object.keys(world)) if (key !== "assets") world[key] = swap(world[key]);
+  }
   world.assets = world.assets.map(function (asset) {
     if (!asset || asset.id !== assetId) return asset;
     changed = true;
@@ -730,20 +740,27 @@ export class AssetService {
 
   // Kevin 1-12: hetzelfde bestand opnieuw in de bibliotheek slepen = de bestaande asset vervangen. Zelfde id en
   // zelfde bestandspad: elke plek in de editor en de game (ook een al gemaakte build) gebruikt zo het nieuwe bestand.
+  // Kevin 21-12: ook een ander formaat van hetzelfde soort (stap.wav -> stap.ogg) vervangt; dan krijgt het bestand de
+  // nieuwe extensie en wijst alles in de wereld (ook geluidslijsten) naar het nieuwe pad. Het oude bestand gaat weg.
   async replaceUploadInPlace({ name, assetType, ext, originalFileName, file, startedAt }) {
     const row = this.db.prepare("SELECT * FROM asset_library WHERE lower(name) = lower(?) LIMIT 1").get(name);
     const currentExt = path.extname(row?.source_path || "").toLowerCase();
-    if (!row || row.asset_type !== assetType || currentExt !== ext) {
+    if (!row || row.asset_type !== assetType) {
       const error = new Error("\"" + name + "\" bestaat al als ander soort bestand (" + (currentExt || row?.asset_type || "?") + "). Vervangen kan alleen met hetzelfde soort; geef het bestand anders een andere naam.");
       error.status = 409;
       throw error;
     }
-    const sourceFilePath = safeUploadFilePath(this.assetsDir, row.source_path);
-    if (!sourceFilePath) {
+    const oldFilePath = safeUploadFilePath(this.assetsDir, row.source_path);
+    if (!oldFilePath) {
       const error = new Error("Assetbronbestand ontbreekt.");
       error.status = 500;
       throw error;
     }
+    const sourceStem = path.basename(row.source_path, path.extname(row.source_path));
+    const newStem = currentExt === ext ? sourceStem : resolveStorageStem({ preferredStem: sourceStem, fallbackStem: null,
+      directory: path.dirname(oldFilePath), ext, currentFilePath: null });
+    const sourcePath = currentExt === ext ? row.source_path : row.source_path.slice(0, row.source_path.length - path.basename(row.source_path).length) + newStem + ext;
+    const sourceFilePath = currentExt === ext ? oldFilePath : safeUploadFilePath(this.assetsDir, sourcePath);
     const metadata = {
       importedAt: now(),
       sha256: crypto.createHash("sha256").update(file.data).digest("hex"),
@@ -761,12 +778,12 @@ export class AssetService {
     const temporaryFilePath = sourceFilePath + ".vervang.tmp";
     fs.writeFileSync(temporaryFilePath, file.data);
     fs.renameSync(temporaryFilePath, sourceFilePath);
+    if (sourceFilePath !== oldFilePath) { try { fs.unlinkSync(oldFilePath); } catch {} }
     let thumbnailPath = assetType === "model" && !this.skipModelThumbnails ? null : row.thumbnail_path;
     let thumbnailDurationMs = null;
     if (assetType === "image" || assetType === "texture") {
       try {
-        const sourceStem = path.basename(row.source_path, currentExt);
-        const thumbnailResult = await generateImageThumbnail({ assetsDir: this.assetsDir, thumbnailStem: thumbnailStemForAsset(sourceStem, row.id), sourceFilePath });
+        const thumbnailResult = await generateImageThumbnail({ assetsDir: this.assetsDir, thumbnailStem: thumbnailStemForAsset(newStem, row.id), sourceFilePath });
         thumbnailPath = thumbnailResult.thumbnailPath;
         thumbnailDurationMs = thumbnailResult.durationMs;
         Object.assign(metadata, thumbnailReadyMetadata(thumbnailResult));
@@ -777,9 +794,9 @@ export class AssetService {
     } else if (assetType !== "model") {
       metadata.thumbnailStatus = "skipped";
     }
-    this.db.prepare("UPDATE asset_library SET thumbnail_path = ?, original_filename = ?, mime_type = ?, size_bytes = ?, sha256 = ?, metadata_json = ?, updated_at = ? WHERE id = ?")
-      .run(thumbnailPath, originalFileName, file.contentType || "", file.data.length, metadata.sha256, JSON.stringify(metadata), now(), row.id);
-    if (thumbnailPath !== row.thumbnail_path) this.updateStoredAssetPaths(row.id, row.source_path, thumbnailPath);
+    this.db.prepare("UPDATE asset_library SET source_path = ?, thumbnail_path = ?, original_filename = ?, mime_type = ?, size_bytes = ?, sha256 = ?, metadata_json = ?, updated_at = ? WHERE id = ?")
+      .run(sourcePath, thumbnailPath, originalFileName, file.contentType || "", file.data.length, metadata.sha256, JSON.stringify(metadata), now(), row.id);
+    if (thumbnailPath !== row.thumbnail_path || sourcePath !== row.source_path) this.updateStoredAssetPaths(row.id, sourcePath, thumbnailPath, row.source_path);
     if (assetType === "model" && !this.skipModelThumbnails) this.enqueueThumbnailJob({ assetId: row.id });
     const totalServerMs = timingNumber(startedAt);
     return {
@@ -1188,10 +1205,10 @@ export class AssetService {
     return { replaced: usage, graph: graphRepository.getGraph(), assets: this.list() };
   }
 
-  updateStoredAssetPaths(assetId, sourcePath, thumbnailPath) {
+  updateStoredAssetPaths(assetId, sourcePath, thumbnailPath, oldSourcePath = null) {
     const draftRow = this.db.prepare("SELECT world_json FROM draft_world_state WHERE id = 1").get();
     if (draftRow) {
-      const draftWorld = updateWorldAssetPaths(draftRow.world_json, assetId, sourcePath, thumbnailPath);
+      const draftWorld = updateWorldAssetPaths(draftRow.world_json, assetId, sourcePath, thumbnailPath, oldSourcePath);
       if (draftWorld) {
         this.db.prepare("UPDATE draft_world_state SET world_json = ?, updated_at = ? WHERE id = 1")
           .run(JSON.stringify(draftWorld), now());
@@ -1199,7 +1216,7 @@ export class AssetService {
     }
     const publishedRow = this.db.prepare("SELECT world_json FROM published_world_state WHERE id = 1").get();
     if (publishedRow) {
-      const publishedWorld = updateWorldAssetPaths(publishedRow.world_json, assetId, sourcePath, thumbnailPath);
+      const publishedWorld = updateWorldAssetPaths(publishedRow.world_json, assetId, sourcePath, thumbnailPath, oldSourcePath);
       if (publishedWorld) {
         this.db.prepare("UPDATE published_world_state SET world_json = ? WHERE id = 1")
           .run(JSON.stringify(publishedWorld));

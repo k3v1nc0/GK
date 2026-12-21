@@ -3040,6 +3040,23 @@ body.workbenchMode.workbenchAssetsOpen #workbenchLibraryPanel {
   overflow: visible;
   padding-bottom: 8px;
 }
+/* Kevin 21-12: de Bibliotheek ook in Instellingen (zelfde tabs, Assets importeren en slepen). */
+body.settingsMode:not(.workbenchAssetsOpen) .assetColumn > :not(#workbenchLibraryPanel) { display: none !important; }
+body.settingsMode #workbenchLibraryPanel { display: flex; }
+body.settingsMode .assetColumn { overflow: hidden; }
+body.settingsMode.workbenchAssetsOpen #workbenchLibraryPanel {
+  flex: 0 0 auto;
+  height: auto;
+  overflow: visible;
+  padding-bottom: 8px;
+}
+/* Kevin 21-12: meerdere assets gekozen (Ctrl/Shift-klik of vegen); slepen neemt ze allemaal mee. */
+.assetCard.multiPicked { outline: 2px solid #f0b43c; outline-offset: -2px; background: rgba(240, 180, 60, 0.14); }
+.assetPickBar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 2px 8px 6px; color: #8798a5; font-size: 12px; }
+.assetPickBar button { padding: 2px 8px; border-radius: 6px; border: 1px solid #2a3947; background: #121c26; color: #dce4e9; font-size: 12px; cursor: pointer; }
+.assetPickBar button:hover { border-color: #f0b43c; }
+.assetPickBar .assetPickCount { color: #f0b43c; font-weight: 800; }
+body.assetSwiping .assetGrid { user-select: none; }
 
 .workbenchPanel {
   height: 100%;

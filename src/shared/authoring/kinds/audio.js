@@ -2,7 +2,7 @@
 // - Instellingen > 🔊 Geluidsprofiel: per soort beweging (stappen, geraakt, sterven, aanval, blokken ...) een lijstje
 //   varianten. De soorten zijn vast (zelfde lijst als de speleranimaties), dus een profiel past op elke NPC of vijand.
 //   Een 🧍 Lichaam kiest zijn profiel (Man, Vrouw); een NPC of vijand kan een ander profiel kiezen (wolf, reus).
-// - Instellingen > 🔔 Geluid: één lijstje varianten voor een vaardigheid (bij start, bij de klap, bij raak).
+// - Instellingen > 🔔 Geluid: één lijstje varianten voor een vaardigheid (bij start, bij de zwaai, bij raak).
 // De game kiest steeds willekeurig een variant (nooit twee keer dezelfde na elkaar), iets hoger of lager.
 import { HELP_ID, help, ui } from "./ui.js";
 
@@ -32,6 +32,11 @@ const RANGE_HELP = help("Tot hoeveel meter je dit hoort. Hoe dichterbij, hoe har
   "15-25 m voor stappen en geraakt; 30-40 m voor een spreuk of een grote klap.", "Je hoort spelers ver weg nog lopen → lager. Je hoort iets pas als het naast je staat → hoger.");
 const VARIATION_HELP = help("Hoeveel de toonhoogte en de hardheid per keer verschillen, zodat het niet als een machine klinkt.",
   "5-10 %. 0 % = elke keer precies gelijk.", "Het klinkt raar of te hoog → lager. Het klinkt nog steeds steeds hetzelfde → hoger of zet er meer varianten in.");
+// Kevin 21-12: met veel geluiden wordt de lijst in Instellingen te lang; een map houdt ze bij elkaar (Zwaard, Man, Vuur).
+const folderField = (kind, voorbeeld) => ({ type: "text", required: false, maxLength: 40, audience: "client", label: "Map",
+  ui: ui("📁", "text", "instellingen", { folderOf: kind }), default: "",
+  help: help("In welke map dit in de lijst staat, zodat je het later snel terugvindt. Alleen voor de editor; de game doet er niets mee.",
+    voorbeeld + " Kies een map die er al is uit de lijst, of typ een nieuwe.", "Je vindt iets niet terug → zoek bovenin de lijst op de naam, of kijk onder Zonder map.") });
 const rowHelp = (moment, goed) => help("Wat je hoort " + moment + ". Sleep een paar korte bestanden uit Assets; de game kiest elke keer een andere. ▶ = luisteren.",
   goed, "Klinkt steeds hetzelfde → zet er meer varianten in (3-5). Te laat of te vroeg → knip de stilte aan het begin van het bestand weg.");
 
@@ -50,6 +55,7 @@ export const AUDIO_KINDS = {
       displayName: { type: "text", required: true, maxLength: 40, audience: "client", label: "Naam",
         ui: ui("🏷️", "text", "instellingen"), default: "",
         help: help("De naam van dit profiel, bijv. Man, Vrouw, Wolf of Reus.", "Eén kort woord: wie klinkt zo.", "Twee profielen heten hetzelfde → geef ze een eigen naam.") },
+      folder: folderField("sound_profile", "Bijv. Mensen, Dieren of Monsters."),
       volumePct: int("Hard", "🔊", 100, 0, 300, { unit: "%", range: [0, 200] }, VOLUME_HELP),
       rangeMeters: int("Hoorbaar tot", "📏", 20, 2, 200, { unit: "m", range: [2, 80] }, RANGE_HELP),
       variationPct: int("Variatie", "🎲", 8, 0, 50, { unit: "%", range: [0, 30], more: true }, VARIATION_HELP),
@@ -84,10 +90,11 @@ export const AUDIO_KINDS = {
         ui: ui("🔖", "id", "instellingen", { more: true }), default: null, help: HELP_ID("dit geluid") },
       displayName: { type: "text", required: true, maxLength: 60, audience: "client", label: "Naam",
         ui: ui("🏷️", "text", "instellingen"), default: "",
-        help: help("De naam van dit geluid, bijv. Zwaard klap of Vuurbal raak.", "Zeg wat het is en wanneer.", "Je kunt hem niet vinden bij de vaardigheid → geef hem een duidelijkere naam.") },
+        help: help("De naam van dit geluid, bijv. Zwaard zwaai of Vuurbal raak.", "Zeg wat het is en wanneer.", "Je kunt hem niet vinden bij de vaardigheid → geef hem een duidelijkere naam.") },
+      folder: folderField("sound", "Bijv. Zwaard, Boog, Vuur of Ijs (1 map per wapen of soort spreuk)."),
       files: soundList("Varianten", "🔉", "instellingen", {},
         help("De bestanden van dit geluid. De game kiest elke keer een andere. ▶ = luisteren.",
-          "3-5 korte bestanden van hetzelfde geluid, bijv. Zwaard_Klap_1 t/m Zwaard_Klap_4.",
+          "3-5 korte bestanden van hetzelfde geluid, bijv. Zwaard_Zwaai_1 t/m Zwaard_Zwaai_4.",
           "Klinkt steeds hetzelfde → zet er meer varianten in. Te laat → knip de stilte aan het begin weg.")),
       volumePct: int("Hard", "🔊", 100, 0, 300, { unit: "%", range: [0, 200] }, VOLUME_HELP),
       rangeMeters: int("Hoorbaar tot", "📏", 30, 2, 200, { unit: "m", range: [2, 80] }, RANGE_HELP),
@@ -103,14 +110,14 @@ export const soundProfileField = (wie, place, extra = {}) => ({ type: "ref", ref
     "Leeg = het profiel van zijn 🧍 Lichaam (Man, Vrouw). Kies alleen iets voor een dier of monster, of iemand die anders klinkt.",
     "Je hoort niets → kies een profiel, of zet er bij het Lichaam een, en kijk of de rijen in het profiel bestanden hebben.") });
 
-// Vaardigheid: geluid bij start, bij de klap (Moment van de klap) en bij raak.
+// Vaardigheid: geluid bij start, bij de zwaai (valt op Moment van de klap) en bij raak. Kevin 21-12: "klap" heet "zwaai".
 export const abilitySoundFields = (place) => ({
   soundStartRef: { type: "ref", refKind: "sound", required: false, audience: "client", label: "Geluid bij start",
     ui: ui("▶️", "ref", place, { group: SOUND_GROUP }), default: null,
-    help: help("Wat je hoort zodra de animatie begint (zwaai omhoog, spreuk laden).", "Een 🔔 Geluid met 2-4 varianten. Leeg = niets.", "Je hoort het te vroeg → zet het bij Geluid bij de klap.") },
-  soundReleaseRef: { type: "ref", refKind: "sound", required: false, audience: "client", label: "Geluid bij de klap",
+    help: help("Wat je hoort zodra de animatie begint (wapen ophalen, spreuk laden).", "Een 🔔 Geluid met 2-4 varianten. Leeg = niets.", "Je hoort het te vroeg → zet het bij Geluid bij de zwaai.") },
+  soundReleaseRef: { type: "ref", refKind: "sound", required: false, audience: "client", label: "Geluid bij de zwaai",
     ui: ui("💨", "ref", place, { group: SOUND_GROUP }), default: null,
-    help: help("Wat je hoort op het Moment van de klap: de zwaai, het schot of de spreuk die loskomt. Valt samen met de animatie.",
+    help: help("Wat je hoort als het wapen zwaait, de pijl wegschiet of de spreuk loskomt. Klinkt op het Moment van de klap (bij Speler), dus gelijk met de animatie.",
       "Een 🔔 Geluid met 3-5 varianten.", "Niet gelijk met de animatie → schuif Moment van de klap (bij Speler) tot het klopt.") },
   soundHitRef: { type: "ref", refKind: "sound", required: false, audience: "client", label: "Geluid bij raak",
     ui: ui("🎯", "ref", place, { group: SOUND_GROUP }), default: null,

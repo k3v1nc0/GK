@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-laad10";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-audio3";
 import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261215-m2";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261215-m1";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
@@ -423,6 +423,9 @@ function handleActorMessage(message) {
     const target = String(message.target);
     state.runtime.playCombatFx({ from: String(message.id), to: target === state.player?.id ? "self" : target.startsWith("actor:") ? target : "player:" + target,
       style: "slash", tone: "damage", targetAnimation: message.defeated ? "death" : message.bl === 1 || Number(message.st) > 0 ? "none" : "hit" });
+    if (message.bl === 1 && typeof state.runtime.characterSound === "function") {
+      state.runtime.characterSound(target === state.player?.id ? "self" : target.startsWith("actor:") ? target : "player:" + target, "block");
+    }
   }
   // Kevin 10-11: word je aangevallen en sla je zelf nog niemand, dan sla je vanzelf terug.
   if (message.e === "attack" && message.target && String(message.target) === String(state.player?.id || "") && !message.defeated) retaliateAgainst(String(message.id));
@@ -10193,6 +10196,8 @@ function sfxListener(at) {
 function onCharacterSound(event) {
   const sfx = preloadGameSfx();
   if (!sfx || !event) return;
+  // Kevin 21-12: blokken klinkt pas als er echt een klap op het schild komt (bl in het aanval-bericht), niet bij Q.
+  if (event.state === "block" && !event.fromEvent) return;
   const key = String(event.key || "");
   const who = key === "self" ? { modelAssetId: event.modelAssetId, fallbackModelAssetId: state.gameWorld?.player?.modelAssetId || null }
     : key.startsWith("player:") || !key ? { modelAssetId: event.modelAssetId }

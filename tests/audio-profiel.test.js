@@ -120,3 +120,50 @@ test("runtime meldt stappen en acties, de editor-kaart heeft ▶", () => {
   const editor = fs.readFileSync(new URL("../apps/web/public/editor/werkbank-docs.js", import.meta.url), "utf8");
   assert.match(editor, /field\.assetType === "audio"\) return soundListControl/);
 });
+
+// Kevin 21-12 (herstel 2): zwaai, mappen, .wav -> .ogg vervangen, Bibliotheek in Instellingen, blokgeluid pas bij een blok.
+test("audio herstel 2: zwaai, map-veld, meerdere assets slepen, Bibliotheek in Instellingen, blok bij echte blok", async () => {
+  const { CANONICAL_KINDS } = await import("../src/shared/authoring/kinds.js");
+  assert.equal(CANONICAL_KINDS.ability.fields.soundReleaseRef.label, "Geluid bij de zwaai");
+  assert.equal(CANONICAL_KINDS.sound.fields.folder.ui.folderOf, "sound");
+  assert.equal(CANONICAL_KINDS.sound_profile.fields.folder.ui.folderOf, "sound_profile");
+  const docs = fs.readFileSync("apps/web/public/editor/werkbank-docs.js", "utf8");
+  assert.match(docs, /if \(hasFolders\(kind\)\) \{\n\s+host\.append\(folderList\(host, kind, docs, selected, add\)\);/);
+  assert.match(docs, /const many = \(transfer\) => Array\.from\(transfer\?\.types \|\| \[\]\)\.includes\(ASSETS_MIME\);/);
+  const editor = fs.readFileSync("apps/web/public/editor/editor.js", "utf8");
+  assert.match(editor, /const SETTINGS_PANE_VIEWS = \["settingsMenu", "settingsCard", "viewport", "library", "game"\];/);
+  assert.match(editor, /event\.dataTransfer\.setData\(ASSETS_MIME, JSON\.stringify\(pickedAssetsInOrder\(\)\)\);/);
+  const game = fs.readFileSync("apps/web/public/game/game.js", "utf8");
+  assert.match(game, /if \(event\.state === "block" && !event\.fromEvent\) return;/);
+  assert.match(game, /if \(message\.bl === 1 && typeof state\.runtime\.characterSound === "function"\)/);
+});
+
+test("audio herstel 2: een .wav vervangen door een .ogg met dezelfde naam (zelfde id, nieuw pad, oude weg, wereld bijgewerkt)", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { AssetService } = await import("../src/server/asset-service.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gk-ogg-"));
+  try {
+    const db = new DatabaseSync(":memory:");
+    const sql = fs.readFileSync("db/migrations/001_initial_schema.sql", "utf8");
+    db.exec(sql.match(/CREATE TABLE IF NOT EXISTS asset_library \([^;]+;/)[0]);
+    db.exec(sql.match(/CREATE TABLE IF NOT EXISTS draft_world_state \([^;]+;/)[0]);
+    db.exec(sql.match(/CREATE TABLE IF NOT EXISTS published_world_state \([^;]+;/)[0]);
+    const service = new AssetService(db, dir, { skipModelThumbnails: true });
+    const first = await service.importUpload({ name: "Man_Stap_1", assetType: "audio", file: { filename: "Man_Stap_1.wav", data: Buffer.from("RIFF0000WAVEfmt ") } });
+    const oldPath = first.asset.sourcePath;
+    db.prepare("INSERT INTO published_world_state (id, world_json, published_at) VALUES (1, ?, 'x')").run(JSON.stringify({ assets: [{ id: first.asset.id, sourcePath: oldPath }],
+      sfx: { profiles: { p: { rows: { step: [oldPath] } } } } }));
+    const again = await service.importUpload({ name: "Man_Stap_1", assetType: "audio", replace: true, file: { filename: "Man_Stap_1.ogg", data: Buffer.from("OggS00000000vorbis") } });
+    assert.equal(again.asset.id, first.asset.id);
+    assert.ok(again.asset.sourcePath.endsWith(".ogg"));
+    assert.ok(!fs.existsSync(path.join(dir, "assets", oldPath.slice("/assets/".length))), "oude .wav weg");
+    assert.ok(fs.existsSync(path.join(dir, "assets", again.asset.sourcePath.slice("/assets/".length))));
+    const world = JSON.parse(db.prepare("SELECT world_json FROM published_world_state WHERE id = 1").get().world_json);
+    assert.equal(world.assets[0].sourcePath, again.asset.sourcePath);
+    assert.deepEqual(world.sfx.profiles.p.rows.step, [again.asset.sourcePath]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -17243,7 +17243,7 @@ function resolveChunkDebugCenter(policy) {
   }
 
   // Audio ronde 1: een character maakt geluid (stap of actie). Alleen binnen hoorafstand van de speler.
-  function emitCharacterSound(record, stateName) {
+  function emitCharacterSound(record, stateName, extra = null) {
     if (!characterSoundHook || !record?.owner) return;
     const owner = record.owner;
     owner.getWorldPosition(characterSoundPoint);
@@ -17255,8 +17255,8 @@ function resolveChunkDebugCenter(policy) {
       if (node.userData?.gkSoundKey) { key = node.userData.gkSoundKey; break; }
     }
     try {
-      characterSoundHook({ key, state: stateName, modelAssetId: record.modelAssetId || null,
-        x: characterSoundPoint.x, y: characterSoundPoint.y, z: characterSoundPoint.z });
+      characterSoundHook(Object.assign({ key, state: stateName, modelAssetId: record.modelAssetId || null,
+        x: characterSoundPoint.x, y: characterSoundPoint.y, z: characterSoundPoint.z }, extra));
     } catch {}
   }
 
@@ -25092,6 +25092,16 @@ function resolveChunkDebugCenter(policy) {
     characterPoint: function (id) {
       const point = combatFxPoint(id);
       return point ? { x: point.x, y: point.y - 1.1, z: point.z } : null;
+    },
+    // Kevin 21-12: een geluid uit het profiel door iets in het gevecht (bijv. een klap die je echt blokt), niet door een animatie.
+    characterSound: function (id, stateName) {
+      const key = String(id || "");
+      const root = key === "self" ? player.root : key.startsWith("player:") ? remotePlayers.get(key.slice(7))?.root || null : runtimeTargetRoots.get(key) || null;
+      let found = null;
+      if (root) root.traverse(function (node) { if (!found) found = animationMixers.get(node) || null; });
+      if (!found) return false;
+      emitCharacterSound(found, String(stateName || ""), { fromEvent: true });
+      return true;
     },
     playLevelUpFx: playLevelUpFx,
     showDangerZone: showDangerZone,
