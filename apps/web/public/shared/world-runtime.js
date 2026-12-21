@@ -16876,8 +16876,34 @@ function resolveChunkDebugCenter(policy) {
     return entry;
   }
   function endDownload(entry) {
+    if (!entry.done && entry.url) entry.cached = cameFromCache(entry.url);
     entry.done = true;
     if (entry.total > 0) entry.loaded = entry.total;
+  }
+  // Kevin 21-12: uit de browsercache of echt over het net? De browser weet het: niets over de lijn (transferSize 0) = cache.
+  // Via een observer (de gewone lijst van de browser is na 250 verzoeken vol, door de polling al snel).
+  const resourceFromCache = new Map();
+  try {
+    if (typeof PerformanceObserver === "function") {
+      new PerformanceObserver(function (list) {
+        for (const item of list.getEntries()) {
+          if (!String(item.name).includes("/assets/uploads/")) continue;
+          if (resourceFromCache.size > 2000) resourceFromCache.clear();
+          resourceFromCache.set(item.name, item.transferSize === 0 && item.decodedBodySize > 0);
+        }
+      }).observe({ type: "resource", buffered: true });
+    }
+  } catch {
+    // Oude browser: dan zeggen we niets over cache.
+  }
+  // true = cache, false = gedownload, null = (nog) niet bekend.
+  function cameFromCache(url) {
+    try {
+      const key = new URL(url, window.location.href).href;
+      return resourceFromCache.has(key) ? resourceFromCache.get(key) : null;
+    } catch {
+      return null;
+    }
   }
   // Kevin 21-12: een model dat toch niet komt (je liep weg, of het object is weg) telt niet meer mee in het balkje;
   // anders bleef het op "42 van 43" staan.
@@ -16898,12 +16924,30 @@ function resolveChunkDebugCenter(policy) {
     const guess = sized ? sizedTotal / sized : 1;
     let got = 0;
     let all = 0;
+    // Kevin 21-12: apart wat nog over de lijn komt (downloaden), wat binnen is maar nog klaargemaakt wordt (opbouwen)
+    // en wat uit de browsercache kwam.
+    let receiving = 0;
+    let building = 0;
+    let cached = 0;
+    let netBytes = 0;
     for (const entry of list) {
       const size = entry.total > 0 ? entry.total : guess;
       all += size;
       got += entry.done ? size : (entry.total > 0 ? Math.min(entry.loaded, entry.total) : 0);
+      if (entry.done) {
+        if (entry.cached == null && entry.url) entry.cached = cameFromCache(entry.url);
+        if (entry.cached === true) cached += 1;
+        else if (entry.cached === false) netBytes += entry.total > 0 ? entry.total : entry.loaded;
+      } else if (entry.started) {
+        if (entry.total > 0 && entry.loaded >= entry.total) building += 1;
+        else { receiving += 1; netBytes += entry.loaded; }
+      }
     }
     return {
+      receiving: receiving,
+      building: building,
+      cached: cached,
+      netBytes: Math.round(netBytes),
       busy: list.length - done,
       files: list.length,
       done: done,
@@ -17072,6 +17116,8 @@ function resolveChunkDebugCenter(policy) {
     job.start = function () {
       const startedAt = performance.now();
       const download = job.download || (job.download = trackDownload());
+      download.started = true;
+      download.url = modelUrl(asset);
       job.lastProgressAt = startedAt;
       modelQueue.active.add(job);
       if (debugWarningsVisibleInCurrentMode()) {

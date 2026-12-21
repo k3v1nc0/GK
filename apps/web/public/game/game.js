@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-laad9";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-laad10";
 import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261215-m2";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261215-m1";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
@@ -16172,6 +16172,7 @@ function setStageBar(done, total) {
 // Kevin 9-12: laadbalkje in de game. Modellen komen pas binnen als je in de buurt komt; duurt dat langer dan even
 // (niet uit de browser-cache), dan staat onderin hoeveel procent binnen is. Klaar = 100 % en het balkje vervaagt.
 let loadBarTimer = 0;
+let loadBarLast = null;
 function watchDownloads() {
   if (!loadBarTimer) loadBarTimer = window.setInterval(tickLoadBar, 250);
 }
@@ -16189,11 +16190,21 @@ function tickLoadBar() {
     bar.classList.remove("gkDone");
     bar.querySelector("i").style.width = now.pct + "%";
     const mb = function (bytes) { return (bytes / 1048576).toFixed(1).replace(".", ","); };
-    bar.querySelector("span").textContent = "Downloaden... " + now.pct + " %"
-      + (now.files > 1 ? " (" + now.done + " van " + now.files + ")" : "") + (now.total > 0 ? " · " + mb(now.loaded) + " / " + mb(now.total) + " MB" : "");
+    // Kevin 21-12: "Downloaden" alleen als er echt iets over de lijn komt; anders "Laden" (uit de browsercache of
+    // binnen en nog aan het opbouwen). Erachter hoeveel uit de cache kwam en hoeveel MB echt gedownload is.
+    const downloading = now.receiving > 0;
+    const extra = [];
+    if (now.cached > 0) extra.push(now.cached + " uit cache");
+    if (now.netBytes > 0) extra.push(mb(now.netBytes) + " MB gedownload");
+    bar.querySelector("span").textContent = (downloading ? "Downloaden... " : "Laden... ") + now.pct + " %"
+      + (now.files > 1 ? " (" + now.done + " van " + now.files + ")" : "") + (extra.length ? " · " + extra.join(", ") : "");
+    loadBarLast = now;
   } else if (bar && !bar.classList.contains("gkDone")) {
     bar.querySelector("i").style.width = "100%";
-    bar.querySelector("span").textContent = "Downloaden klaar: 100 %";
+    const last = loadBarLast || {};
+    const mb = function (bytes) { return (bytes / 1048576).toFixed(1).replace(".", ","); };
+    bar.querySelector("span").textContent = "Klaar: 100 %" + (last.cached > 0 || last.netBytes > 0
+      ? " · " + [last.cached > 0 ? last.cached + " uit cache" : "", last.netBytes > 0 ? mb(last.netBytes) + " MB gedownload" : ""].filter(Boolean).join(", ") : "");
     bar.classList.add("gkDone");
   }
 }
