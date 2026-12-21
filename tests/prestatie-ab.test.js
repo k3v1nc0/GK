@@ -89,6 +89,8 @@ test("G: knoppen schakelen meteen om, Mist en zicht tot gaat voor de editor, uit
   assert.doesNotMatch(hud.slice(hud.indexOf("function sheetSettings()"), hud.indexOf("function botRows()")), /h\("small"/, "geen losse uitleg-tekst meer in Instellingen");
   assert.match(hud, /const customRows = quality !== "custom" \? \[\] : \[/, "schuifjes alleen bij Eigen");
   assert.match(hud, /if \(QUALITY\[store\.quality\]\) Object\.assign\(store, QUALITY\[store\.quality\]\);/);
+  assert.match(hud, /min: \{ pixels: 0\.7, lamps: 1, [^\n]*objects: 20, download: 30, view: 60,/, "Laagst (Kevin 21-12, oude laptop)");
+  assert.match(hud, /QUALITY_STEPS = \[\["min", "Laagst"\], \["low", "Laag"\]/);
 });
 
 test("H: verre spelers als plaatje van zichzelf (8 kanten, 1 tekenbeurt); Project > Spelers volledig, Spelbeeld gaat voor", async () => {

@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-cpu2";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-cpu4";
 import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261215-m2";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261215-m1";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
@@ -10,7 +10,7 @@ import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261219-volu
 import { createWorldSounds } from "./world-sounds.js?v=20261219-volume2";
 import { createGameSfx, sfxProfileFor, sfxUrls } from "./game-sfx.js?v=20261220-audio1";
 import { createActorPresentation } from "./actor-presentation.js?v=20261221-audio4";
-import { createGkHud } from "./hud/gk-hud.js?v=20261221-cpu1";
+import { createGkHud } from "./hud/gk-hud.js?v=20261221-laagst1";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -987,8 +987,18 @@ window.addEventListener("message", function (event) {
   }
 });
 
+// Laptop (Kevin 21-12): deze waarden veranderen alleen bij een nieuwe wereld of een voorbeeld uit de editor, maar werden
+// tientallen keren per beeld opnieuw uitgerekend (met elke keer een kopie van de standaardwaarden).
+let mmoNetworkSettingsCache = null;
 function mmoNetworkSettings() {
-  const source = state.networkPreview || state.gameWorld?.mmo?.network;
+  const source = state.networkPreview || state.gameWorld?.mmo?.network || null;
+  if (!mmoNetworkSettingsCache || mmoNetworkSettingsCache.source !== source) {
+    mmoNetworkSettingsCache = { source, values: Object.freeze(readMmoNetworkSettings(source)) };
+  }
+  return mmoNetworkSettingsCache.values;
+}
+
+function readMmoNetworkSettings(source) {
   const enabled = source && source.enabled !== false;
   const values = enabled ? source : {};
   const presetValues = values && values.networkPreset ? (mmoNetworkPresetValues(values.networkPreset) || {}) : {};
@@ -7352,11 +7362,12 @@ function node03RuntimeTargetsForScene() {
   // suppressed until the target actually respawns. Dropping them here removed
   // that suppression and made defeated enemies and claimed pickups reappear as
   // a non-interactive mesh.
+  const selectedId = String(state.node03.selectedTargetId || "");
   return Array.from(byId.values()).filter(Boolean).map(function (target) {
+    // target is hierboven al een eigen kopie, dus niet nog een keer kopiëren.
     const decorated = node03TargetWithClientRange(target);
-    return Object.assign({}, decorated, {
-      selected: String(decorated?.instanceId || "") === String(state.node03.selectedTargetId || "")
-    });
+    decorated.selected = String(decorated.instanceId || "") === selectedId;
+    return decorated;
   });
 }
 
@@ -8706,6 +8717,9 @@ function activateRuntimeTargetDirect(target) {
 function syncRuntimeTargets() {
   if (!state.runtime || typeof state.runtime.setRuntimeTargets !== "function") return;
   const list = collectRuntimeTargets();
+  // De HUD (kaartje, doelvenster) gebruikt dezelfde lijst, dan hoeft hij niet nog een keer gemaakt te worden.
+  gkHudCache.targetsAt = performance.now();
+  gkHudCache.targets = list;
   if (!list.length) {
     if (typeof state.runtime.clearRuntimeTargets === "function") state.runtime.clearRuntimeTargets();
     return;
@@ -8727,7 +8741,8 @@ function collectRuntimeTargets() {
   if (state.node03.snapshot) addTargets(node03RuntimeTargetsForScene());
   addTargets(actorPresentation.targets(state.runtime).map(function (target) {
     const decorated = node03TargetWithClientRange(target);
-    return Object.assign({}, decorated, { selected: String(target.instanceId) === String(state.node03.selectedTargetId || "") });
+    decorated.selected = String(target.instanceId) === String(state.node03.selectedTargetId || "");
+    return decorated;
   }));
   if (state.node04.snapshot) addTargets(node04RuntimeTargetsForScene());
   if (state.node05.snapshot) addTargets(node05RuntimeTargetsForScene());
@@ -10195,14 +10210,23 @@ function refreshNode05ClientRanges(now = performance.now(), options = {}) {
   return true;
 }
 
+let gameplayRangesAt = -Infinity;
 function refreshGameplayClientRanges(now = performance.now()) {
   // All three systems feed the same runtime target collection. During movement
   // they used to rebuild it independently in one frame (200/250/350 ms).
-  const options = { deferRuntimeSync: true };
-  const node03Due = refreshNode03ClientRanges(now, options) === true;
-  const node04Due = refreshNode04ClientRanges(now, options) === true;
-  const node05Due = refreshNode05ClientRanges(now, options) === true;
-  if (node03Due || node04Due || node05Due) syncRuntimeTargets();
+  // Laptop (Kevin 21-12): die drie klokken liepen uit de pas, dus bij een traag beeld werd de lijst bijna elk beeld opnieuw
+  // gemaakt. Nu 1 klok: alle drie tegelijk, hooguit 4 keer per seconde.
+  if (now - gameplayRangesAt >= 250) {
+    gameplayRangesAt = now;
+    const options = { deferRuntimeSync: true };
+    state.node03.lastRangeRenderAt = 0;
+    state.node04.lastRangeRenderAt = 0;
+    state.node05.lastRangeRenderAt = 0;
+    const node03Due = refreshNode03ClientRanges(now, options) === true;
+    const node04Due = refreshNode04ClientRanges(now, options) === true;
+    const node05Due = refreshNode05ClientRanges(now, options) === true;
+    if (node03Due || node04Due || node05Due) syncRuntimeTargets();
+  }
   maybeRunPendingNode03TargetAction("gameplay-range");
   maybeOpenPendingPortal(now);
   maybeReadPendingLore(now);
@@ -15738,7 +15762,7 @@ function gkHudModules() {
 
 function gkHudTargets() {
   const now = performance.now();
-  if (now - gkHudCache.targetsAt > 90) {
+  if (now - gkHudCache.targetsAt > 200) {
     gkHudCache.targetsAt = now;
     gkHudCache.targets = collectRuntimeTargets();
   }

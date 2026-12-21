@@ -541,10 +541,13 @@ function resetResidencyTrackers() {
   chunkResidencyState.holdMs = OBJECT_VISIBILITY_HOLD_MS;
 }
 
-function hasPendingObjectResidencyWork() {
+// Laptop (Kevin 21-12): iets dat uit beeld loopt blijft nog 750 ms staan. Tijdens dat wachten verandert er niets, dus
+// pas weer werk als de eerste wachttijd voorbij is. Eerst rekende de game elk beeld van die 750 ms alles opnieuw uit
+// (lopend 20-35% van de processortijd op de laptop).
+function hasPendingObjectResidencyWork(now = performance.now()) {
   if (!objectResidencyState) return false;
   for (const record of objectResidencyState.recordsById.values()) {
-    if (record && record.pendingUnload === true) return true;
+    if (record && record.pendingUnload === true && now >= (Number(record.holdUntilAt || 0) || 0)) return true;
   }
   return false;
 }
@@ -4229,6 +4232,20 @@ function collectChunkCullingStatsWithResidency(entries, windowState, options = {
   }
 
   if (objectTracker) {
+    // Laptop (Kevin 21-12): het vak kan al opgeruimd zijn terwijl een object nog in zijn wachttijd zat. Zo'n object komt
+    // hierboven niet meer langs en bleef voor altijd "wachten": dan rekende de game elk beeld alles opnieuw uit.
+    for (const record of objectRecords.values()) {
+      if (record.pendingUnload !== true || now < (Number(record.holdUntilAt || 0) || 0)) continue;
+      record.visible = false;
+      record.loaded = false;
+      record.active = false;
+      record.heldVisible = false;
+      record.pendingUnload = false;
+      record.unloaded = true;
+      record.holdUntilAt = 0;
+      record.preventedHold = false;
+      record.pendingUnloadStartedAt = 0;
+    }
     result.objectResidency = buildObjectResidencySummary();
     result.chunkResidency = buildChunkResidencySummary();
   }
@@ -6830,8 +6847,10 @@ function resolveChunkDebugCenter(policy) {
     state.heldVisibleObjects = chunkRuntimeState.heldVisibleObjects || 0;
     state.pendingUnloadObjects = chunkRuntimeState.pendingUnloadObjects || 0;
     state.unloadedObjects = chunkRuntimeState.unloadedObjects || 0;
-    state.objectResidency = cloneResidencySummary(chunkRuntimeState.objectResidency) || createEmptyObjectResidencySummary();
-    state.chunkResidency = cloneResidencySummary(chunkRuntimeState.chunkResidency) || createEmptyChunkResidencySummary();
+    // Laptop (Kevin 21-12): de lijst per object niet elke keer kopiëren. Hij wordt elke ronde nieuw gemaakt en nergens
+    // aangepast; getDebugState geeft zelf een kopie.
+    state.objectResidency = chunkRuntimeState.objectResidency || createEmptyObjectResidencySummary();
+    state.chunkResidency = chunkRuntimeState.chunkResidency || createEmptyChunkResidencySummary();
     if (centerChunk) {
       state.centerChunk = {
         x: centerChunk.x,
@@ -7217,12 +7236,8 @@ function resolveChunkDebugCenter(policy) {
       nextState.culledInteractables = cullingResult.culledInteractables;
       nextState.culledSolids = cullingResult.culledSolids;
       nextState.uncullableObjects = cullingResult.uncullableObjects;
-      nextState.objectResidency = cullingResult.objectResidency ? Object.assign({}, cullingResult.objectResidency, {
-        entries: Array.isArray(cullingResult.objectResidency.entries) ? cullingResult.objectResidency.entries.map(function (entry) { return Object.assign({}, entry); }) : []
-      }) : null;
-      nextState.chunkResidency = cullingResult.chunkResidency ? Object.assign({}, cullingResult.chunkResidency, {
-        entries: Array.isArray(cullingResult.chunkResidency.entries) ? cullingResult.chunkResidency.entries.map(function (entry) { return Object.assign({}, entry); }) : []
-      }) : null;
+      nextState.objectResidency = cullingResult.objectResidency || null;
+      nextState.chunkResidency = cullingResult.chunkResidency || null;
       nextState.terrainVisuals = Object.assign(createEmptyTerrainVisualStats(), cullingResult.terrainVisuals || {});
       nextState.activeChunkKeys = cullingResult.activeChunkKeys.slice();
       nextState.preloadChunkKeys = cullingResult.preloadChunkKeys.slice();
@@ -7268,12 +7283,8 @@ function resolveChunkDebugCenter(policy) {
         culledInteractables: nextState.culledInteractables,
         culledSolids: nextState.culledSolids,
         uncullableObjects: nextState.uncullableObjects,
-        objectResidency: nextState.objectResidency ? Object.assign({}, nextState.objectResidency, {
-          entries: Array.isArray(nextState.objectResidency.entries) ? nextState.objectResidency.entries.map(function (entry) { return Object.assign({}, entry); }) : []
-        }) : null,
-        chunkResidency: nextState.chunkResidency ? Object.assign({}, nextState.chunkResidency, {
-          entries: Array.isArray(nextState.chunkResidency.entries) ? nextState.chunkResidency.entries.map(function (entry) { return Object.assign({}, entry); }) : []
-        }) : null,
+        objectResidency: nextState.objectResidency,
+        chunkResidency: nextState.chunkResidency,
         terrainVisuals: Object.assign(createEmptyTerrainVisualStats(), nextState.terrainVisuals || {}),
         terrainStreaming: Object.assign({}, terrainStreamingState, {
           residentChunkKeys: Array.isArray(terrainStreamingState.residentChunkKeys)
@@ -7305,12 +7316,8 @@ function resolveChunkDebugCenter(policy) {
       nextState.shadowResidentChunkKeys = Array.isArray(chunkRuntimeState.shadowResidentChunkKeys) ? chunkRuntimeState.shadowResidentChunkKeys.slice() : shadowResidentChunkKeys.slice();
       nextState.collisionResidentChunkKeys = Array.isArray(chunkRuntimeState.collisionResidentChunkKeys) ? chunkRuntimeState.collisionResidentChunkKeys.slice() : collisionResidentChunkKeys.slice();
       nextState.shadowWindowChunkKeys = Array.isArray(chunkRuntimeState.shadowWindowChunkKeys) ? chunkRuntimeState.shadowWindowChunkKeys.slice() : shadowWindowChunkKeys.slice();
-      nextState.objectResidency = chunkRuntimeState.objectResidency ? Object.assign({}, chunkRuntimeState.objectResidency, {
-        entries: Array.isArray(chunkRuntimeState.objectResidency.entries) ? chunkRuntimeState.objectResidency.entries.map(function (entry) { return Object.assign({}, entry); }) : []
-      }) : null;
-      nextState.chunkResidency = chunkRuntimeState.chunkResidency ? Object.assign({}, chunkRuntimeState.chunkResidency, {
-        entries: Array.isArray(chunkRuntimeState.chunkResidency.entries) ? chunkRuntimeState.chunkResidency.entries.map(function (entry) { return Object.assign({}, entry); }) : []
-      }) : null;
+      nextState.objectResidency = chunkRuntimeState.objectResidency || null;
+      nextState.chunkResidency = chunkRuntimeState.chunkResidency || null;
       nextState.renderResidentObjects = chunkRuntimeState.renderResidentObjects || 0;
       nextState.heldVisibleObjects = chunkRuntimeState.heldVisibleObjects || 0;
       nextState.pendingUnloadObjects = chunkRuntimeState.pendingUnloadObjects || 0;
@@ -10732,6 +10739,7 @@ function resolveChunkDebugCenter(policy) {
       r: Math.hypot(farBox.max.x - farBox.min.x, farBox.max.z - farBox.min.z) / 2
     };
   }
+  function farSkipMatrix() {}
   function farHide(root, hide) {
     const data = root.userData;
     if (hide) {
@@ -10744,10 +10752,15 @@ function resolveChunkDebugCenter(policy) {
         get: function () { return false; },
         set: function (value) { data.gkFarWant = value; }
       });
+      // Laptop (Kevin 21-12): wat buiten de cirkel staat hoeft ook zijn plek niet elk beeld opnieuw uit te rekenen
+      // (three.js loopt anders ook alles na wat je niet ziet).
+      root.updateMatrixWorld = farSkipMatrix;
       return true;
     }
     if (data.gkFarCulled !== true) return false;
     data.gkFarCulled = false;
+    delete root.updateMatrixWorld;
+    root.matrixWorldNeedsUpdate = true;
     delete root.visible;
     root.visible = data.gkFarWant !== false;
     delete data.gkFarWant;
@@ -22565,6 +22578,44 @@ function resolveChunkDebugCenter(policy) {
     runtimeTargetRoots.clear();
   }
 
+  // Laptop (Kevin 21-12): is dit doel nog hetzelfde als de vorige keer? De afstand telt niet mee, en bij een wezen de plek
+  // ook niet (setRuntimeTargetPose zet die elk beeld). Losse blokjes (zoals actorClips) worden elke keer nieuw gemaakt:
+  // die kijken we van binnen na.
+  function sameRuntimeTargetValue(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) || Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) return false;
+    for (const key of keys) if (a[key] !== b[key]) return false;
+    return true;
+  }
+  function sameRuntimeTarget(previous, target) {
+    if (!previous) return false;
+    const moving = target.actorTarget === true;
+    let count = 0;
+    for (const key in target) {
+      count += 1;
+      if (key === "distance" || (moving && (key === "x" || key === "y" || key === "z"))) continue;
+      if (!sameRuntimeTargetValue(previous[key], target[key])) return false;
+    }
+    for (const key in previous) count -= 1;
+    return count === 0;
+  }
+  // Niets veranderd: alleen de afstand (en plek) in de gedeelde gegevens bijwerken, niet het hele model nalopen.
+  // Eens per seconde toch alles, voor wat er later aan het model gehangen is (kleding, wapen, een vak dat opnieuw gebouwd is).
+  function keepRuntimeTargetRoot(root, target) {
+    if (mode !== "game" || performance.now() - num(root.userData?.runtimeTargetFullAt, -Infinity) >= 1000) return false;
+    const payload = root.userData.runtimeTargetPayload;
+    if (!sameRuntimeTarget(payload, target)) return false;
+    if ("distance" in target) payload.distance = target.distance;
+    if (target.actorTarget === true) {
+      payload.x = target.x;
+      payload.y = target.y;
+      payload.z = target.z;
+    }
+    return true;
+  }
+
   function setRuntimeTargets(targets) {
     if (!content) return false;
     const list = Array.isArray(targets) ? targets : [];
@@ -22588,8 +22639,9 @@ function resolveChunkDebugCenter(policy) {
         runtimeStats.meshes += counts.meshes || 0;
         const editorSelectableId = root.userData?.editorRuntimeSelectableId || "";
         if (editorSelectableId && !entityRoots.has(editorSelectableId)) entityRoots.set(editorSelectableId, root);
-      }
+      } else if (keepRuntimeTargetRoot(root, target)) continue;
       updateRuntimeTargetRoot(root, target);
+      root.userData.runtimeTargetFullAt = performance.now();
     }
     for (const id of Array.from(runtimeTargetRoots.keys())) {
       if (!desiredIds.has(id)) removeRuntimeTargetRoot(id);

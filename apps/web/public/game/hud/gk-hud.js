@@ -138,11 +138,13 @@ const DEFAULTS = { panel: null, tab: "bag", filter: "all", scroll: {}, item: nul
 const PIXEL_STEPS = [0.7, 1, 1.5, 2];
 // Kevin 2-12: Spelbeeld in Laag, Midden, Hoog of Eigen (dan alle schuifjes zelf). Binnen de grens van 60 draws en 70.000 tris.
 const QUALITY = {
+  // Kevin 21-12: voor een oude laptop, met zijn eigen stand uit de proef (Scherpte 0,7 halveert het werk van de videokaart).
+  min: { pixels: 0.7, lamps: 1, realLamps: 0, feet: 0, objects: 20, download: 30, view: 60, shadow: 0, merge: true, blobs: true, gearRange: 15, fullPlayers: 1 },
   low: { pixels: 1, lamps: 4, realLamps: 0, feet: 0, objects: 40, download: 60, view: 80, shadow: 0, merge: true, blobs: true, gearRange: 15, fullPlayers: 2 },
   mid: { pixels: 1, lamps: 8, realLamps: 1, feet: 10, objects: 70, download: 90, view: 140, shadow: 15, merge: true, blobs: true, gearRange: 30, fullPlayers: 4 },
   high: { pixels: 1.5, lamps: 16, realLamps: 3, feet: 20, objects: 150, download: 170, view: 250, shadow: 30, merge: true, blobs: true, gearRange: 60, fullPlayers: 8 }
 };
-const QUALITY_STEPS = [["low", "Laag"], ["mid", "Midden"], ["high", "Hoog"], ["custom", "Eigen"]];
+const QUALITY_STEPS = [["min", "Laagst"], ["low", "Laag"], ["mid", "Midden"], ["high", "Hoog"], ["custom", "Eigen"]];
 // Kaarten: big/mini = wat je ziet per soort (ontbreekt = aan, dus een nieuwe soort staat vanzelf aan), span = meters in beeld
 // op de grote kaart, bigIcon/miniIcon = grootte van de kaarticonen, rotate = minimap draait mee, pin = je eigen pin {x, z}.
 // bigText/miniText = grootte van de gebiedsnamen (die zoomen ook mee met de kaart).
@@ -4295,7 +4297,7 @@ export function createGkHud(api) {
         fullPlayersControl()]),
     ];
     const viewRows = [
-      h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Beeldkwaliteit", "Laag = licht voor een telefoon of oude laptop. Midden = de gewone keuze. Hoog = verder kijken, meer schaduw en lampen (zwaarder). Eigen = alle schuifjes en knoppen zelf instellen."),
+      h("div", { class: "gkRow" }, [ico("sparkles"), tipLabel("Beeldkwaliteit", "Laagst = voor een oude laptop: iets waziger en alles dichtbij. Laag = licht voor een telefoon. Midden = de gewone keuze. Hoog = verder kijken, meer schaduw en lampen (zwaarder). Eigen = alle schuifjes en knoppen zelf instellen."),
         h("div", { class: "gkSeg" }, QUALITY_STEPS.map(function (pair) {
           return h("button", { type: "button", class: quality === pair[0] ? "gkOn" : null, "data-act": "quality", "data-id": pair[0] }, [pair[1]]);
         }))])
