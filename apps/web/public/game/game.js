@@ -10138,7 +10138,6 @@ function refreshGameplayClientRanges(now = performance.now()) {
   maybeOpenPendingPortal(now);
   maybeReadPendingLore(now);
   maybeNpcChatter(now);
-  maybeWorldSounds(now);
 }
 
 // Werkbank Fase 10: een NPC zegt soms een praatje (ballon boven zijn hoofd) als je binnen 12 m bent, om de 25-50 s.
@@ -12621,6 +12620,8 @@ function ensureRuntime(world) {
       onBeforeRenderFrame: function ({ now }) {
         if (state.movementLoopActive) stepMovement(now);
         if (actorPresentation.frame(state.runtime, now)) syncRuntimeTargets();
+        // Kevin 21-12: ook als je zelf stilstaat (eerst alleen tijdens jouw lopen: dan bleef een geluid doorlopen en even hard).
+        maybeWorldSounds(now);
         if (gkHud) gkHud.prepareFrame(now);
       },
       // Alleen schermprojectie na het tekenen; hier geen camera of indeling meer wijzigen.
