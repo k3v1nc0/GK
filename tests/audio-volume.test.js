@@ -63,11 +63,11 @@ test("assetvolume vermenigvuldigt muziek en alle gamegeluiden, ook tijdens afspe
 });
 
 test("volumes: editorstandaarden komen via de build in de game, ook 0%", () => {
-  assert.deepEqual(buildRuntimeWorld({}).audio, { musicVolumePct: 45, soundVolumePct: 50 });
-  const compiled = compileCanonical([{ docKey: "world_settings.main", kind: "world_settings", body: { musicVolumePct: 0, soundVolumePct: 73 }, archived: false, revision: 1 }], {});
+  assert.deepEqual(buildRuntimeWorld({}).audio, { musicVolumePct: 45, soundVolumePct: 50, ambientVolumePct: 50, uiVolumePct: 50 });
+  const compiled = compileCanonical([{ docKey: "world_settings.main", kind: "world_settings", body: { musicVolumePct: 0, soundVolumePct: 73, ambientVolumePct: 0, uiVolumePct: 20 }, archived: false, revision: 1 }], {});
   assert.deepEqual(compiled.errors, []);
   const world = buildRuntimeWorld(JSON.parse(compiled.files["server.json"].text));
-  assert.deepEqual(world.audio, { musicVolumePct: 0, soundVolumePct: 73 });
+  assert.deepEqual(world.audio, { musicVolumePct: 0, soundVolumePct: 73, ambientVolumePct: 0, uiVolumePct: 20 });
 });
 
 test("muziek: volume wijzigt direct, mute blijft gelden en crossfade stopt bij 0%", () => {

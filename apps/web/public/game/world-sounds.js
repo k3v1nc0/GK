@@ -1,5 +1,6 @@
 // Werkbank Fase 10 (Kevin 16-11): geluid van lopende NPC's en vliegers. Hoe dichterbij, hoe harder.
-// Licht voor de oude laptop: gewone <audio>-elementen (geen WebAudio), hooguit 4 tegelijk (de dichtstbijzijnde).
+// Licht voor de oude laptop: hooguit 4 tegelijk (de dichtstbijzijnde). Audio A4: de game geeft createAudio = clip() van
+// game-sfx.js (WebAudio, dan werkt zacht en hard ook op iPhone); zonder dat een gewoon <audio>-element.
 // Blokkeert de browser geluid tot de eerste klik, dan probeert de volgende ronde het gewoon opnieuw.
 export function createWorldSounds(options = {}) {
   const createAudio = options.createAudio || ((url) => new Audio(url));

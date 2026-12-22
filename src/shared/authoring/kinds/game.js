@@ -7,7 +7,7 @@ import { FLAG_SCOPES, QUEST_LIMITS, QUEST_SPAWN_LIMITS } from "../../../../apps/
 import { professionFields, recipeLearnFields, workstationProfessionField } from "./profession.js";
 import { lightFields } from "./light-fields.js";
 import { bodyModelField, lookFields } from "./look-fields.js";
-import { SOUND_GROUP, soundProfileField } from "./audio.js";
+import { SOUND_GROUP, soundProfileField, soundRangeField } from "./audio.js";
 
 const idField = (label, wat) => ({ type: "id", required: true, maxLength: 120, audience: "client", label,
   ui: ui("🔖", "id", "werkbank", { more: true }), default: null, help: HELP_ID(wat) });
@@ -251,6 +251,7 @@ export const GAME_KINDS = {
       walkSound: { type: "asset", assetType: "audio", required: false, maxLength: 160, audience: "client", label: "Geluid tijdens lopen",
         ui: ui("🔊", "asset", "werkbank", { group: WALK_GROUP, when: WALKS }), default: null,
         help: help("Een geluid dat speelt terwijl de NPC loopt (voetstappen, belletjes, gerammel). Hoe dichterbij, hoe harder.", "Sleep een kort geluid (mp3, ogg of wav) dat mooi rondloopt. Leeg = stil.", "Het is te hard of te druk → kies een zachter geluid; spelers zetten het uit met Muziek en geluid.") },
+      walkSoundRange: soundRangeField("deze NPC", 25, "werkbank", { group: WALK_GROUP, when: WALKS }),
       // Werkbank Fase 10 (10a): een NPC zegt soms een praatje (ballon boven zijn hoofd) als je in de buurt bent.
       chatter: { type: "text", required: false, maxLength: 400, audience: "client", label: "Praatjes (één per regel)",
         ui: ui("💬", "text", "werkbank", { multiline: true, group: "💬 Praatjes" }), default: null,
@@ -473,6 +474,7 @@ export const GAME_KINDS = {
       flySound: { type: "asset", assetType: "audio", required: false, maxLength: 160, audience: "client", label: "Geluid",
         ui: ui("🔊", "asset", "werkbank", { group: FLY_GROUP, when: FLY_ON }), default: null,
         help: help("Een geluid dat je hoort als ze in de buurt vliegen (gekwetter, vleugels, gebrul). Hoe dichterbij, hoe harder.", "Sleep een geluid (mp3, ogg of wav) dat mooi rondloopt. Leeg = stil.", "Het is te hard of te druk → kies een zachter geluid; spelers zetten het uit met Muziek en geluid.") },
+      flySoundRange: soundRangeField("deze vliegers", 60, "werkbank", { group: FLY_GROUP, when: FLY_ON }),
       // U2b-2 (Kevin 2-12): dit model is de dummy van het kiesscherm. Een nieuwe speler (of wie uitlogt) staat hier in de
       // wereld en draait 360° om zijn character heen. De dummy zelf zie je alleen in de editor.
       characterStage: { type: "boolean", required: false, audience: "client", label: "Hier kies je je character",

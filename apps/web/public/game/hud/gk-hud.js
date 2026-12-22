@@ -76,13 +76,23 @@ const CATEGORY_LABEL = { consumable: "Eten/drinken", material: "Materiaal", equi
 const RARITY_LABEL = { common: "Gewoon", uncommon: "Ongewoon", rare: "Zeldzaam", epic: "Episch", legendary: "Legendarisch", quest: "Quest" };
 const SLOT_ICON = { head: "barbute", chest: "chest-armor", hands: "gauntlet", legs: "leg-armor", feet: "leather-boot", main_hand: "broadsword", off_hand: "round-shield", neck: "gem-pendant", ring: "ring", outfit: "person" };
 const ZOOMS = [30, 60, 120];
+// Audio A4: de vier volumeschuifjes: sleutel, naam, icoon, standaard, uitleg.
+const AUDIO_VOLUMES = [
+  ["musicVolumePct", "Muziek", "musical-notes", 45, "Achtergrondmuziek."],
+  ["soundVolumePct", "Effecten", "speaker", 50, "Stappen, klappen, spreuken, geraakt en sterven."],
+  ["ambientVolumePct", "Omgeving", "compass", 50, "Lopende NPC's, vogels, draken en andere geluiden in de wereld."],
+  ["uiVolumePct", "Knoppen", "hand", 50, "Klikken, vensters open en dicht, en het geluid als iets niet kan."]
+];
+// Knopgeluiden: in 1 beurt klinkt alleen de belangrijkste (een klik die de tas opent = Venster open, geen Klik).
+const UI_SOUND_RANK = { click: 1, close: 2, open: 3, deny: 4 };
 const ATTACK_RANGE_M = 25;
 const DO_RANGE_M = 9;
 const TALK_LEAVE_M = 6;      // zo ver weglopen sluit een gesprek
 const COMBAT_MS = 6000;
 
 const DEFAULTS = { panel: null, tab: "bag", filter: "all", scroll: {}, item: null, quest: null, done: false,
-  musicVolumePct: null, soundVolumePct: null,
+  // Audio A4: eigen volumes (null = zoals de editor: Instellingen > Wereld > 🔊 Volumes).
+  musicVolumePct: null, soundVolumePct: null, ambientVolumePct: null, uiVolumePct: null,
   minimap: true, zoom: 1, size: "m", music: true, combatFold: false, debug: false, debugDetail: false, tagScale: 100, icoSize: "m", panelScale: 1, icoAnim: true, icoColor: "color", map: null,
   // Een gesplitste gewone stapel blijft één serverstapel; alleen de twee tasvakjes worden lokaal onthouden.
   stackSplits: {},
@@ -1046,6 +1056,7 @@ export function createGkHud(api) {
     syncSettings();
     fitMinimap();
     placeChat();
+    watchWindows();
   }
 
   function renderUnit() {
@@ -2069,7 +2080,8 @@ export function createGkHud(api) {
     ]);
   }
   function audioVolumeValue(key) {
-    return Math.max(0, Math.min(100, Math.round(num(store[key] ?? data().audioDefaults?.[key], key === "musicVolumePct" ? 45 : 50))));
+    const fallback = AUDIO_VOLUMES.find(function (entry) { return entry[0] === key; })?.[3] ?? 50;
+    return Math.max(0, Math.min(100, Math.round(num(store[key] ?? data().audioDefaults?.[key], fallback))));
   }
   function audioVolumeControl(key, label) {
     const value = audioVolumeValue(key);
@@ -2079,7 +2091,30 @@ export function createGkHud(api) {
     ]);
   }
   function syncAudioVolumes() {
-    if (typeof api.setAudioVolumes === "function") api.setAudioVolumes(audioVolumeValue("musicVolumePct"), audioVolumeValue("soundVolumePct"));
+    if (typeof api.setAudioVolumes === "function") api.setAudioVolumes(Object.fromEntries(AUDIO_VOLUMES.map(function (entry) { return [entry[0], audioVolumeValue(entry[0])]; })));
+  }
+  // Audio A4 (Kevin 20-12): knopgeluiden. Alles van 1 klik of toets samen = 1 geluid.
+  let uiSoundNext = "";
+  let uiDenyAt = -1e9;
+  let uiWindows = null;
+  function uiSound(kind) {
+    if (typeof api.uiSound !== "function") return;
+    if (kind === "deny") {
+      if (performance.now() - uiDenyAt < 400) return;
+      uiDenyAt = performance.now();
+    }
+    if (uiSoundNext) { if (UI_SOUND_RANK[kind] > UI_SOUND_RANK[uiSoundNext]) uiSoundNext = kind; return; }
+    uiSoundNext = kind;
+    window.setTimeout(function () { const next = uiSoundNext; uiSoundNext = ""; if (next) api.uiSound(next); }, 0);
+  }
+  // Gaat er een venster open of dicht (paneel, grote kaart, gesprek/winkel, post/ruil)? Vanzelf inklappen in een gevecht telt niet.
+  function watchWindows() {
+    const now = [store.panel === "open", Boolean(ui.bigMap), root.dataset.dock === "talk" || Boolean(ui.trade || ui.craft || ui.market), Boolean(paneView())];
+    const before = uiWindows;
+    uiWindows = now;
+    if (!before) return;
+    if (now.some(function (open, index) { return open && !before[index]; })) uiSound("open");
+    else if (now.some(function (open, index) { return !open && before[index]; })) uiSound("close");
   }
   // Kevin 26-11: Lampen tegelijk (0-32, 0 = alle).
   function lampLimitValue() {
@@ -2579,9 +2614,9 @@ export function createGkHud(api) {
     void u.btn.offsetWidth;
     u.btn.classList.add("gkFlash");
     ui.combatAt = performance.now();
-    if (!entry) { toast("Vak " + slot + " is leeg: zet er een vaardigheid op in het boek.", { icon: "spell-book", ms: 2500 }); openTab("skills"); return; }
+    if (!entry) { toast("Vak " + slot + " is leeg: zet er een vaardigheid op in het boek.", { icon: "spell-book", ms: 2500, deny: true }); openTab("skills"); return; }
     const mana = manaOf(data().s03);
-    if (num(entry.manaCost) > 0 && mana.cur < num(entry.manaCost)) { toast("Te weinig mana.", { icon: "water-drop", ms: 2000 }); return; }
+    if (num(entry.manaCost) > 0 && mana.cur < num(entry.manaCost)) { toast("Te weinig mana.", { icon: "water-drop", ms: 2000, deny: true }); return; }
     if (performance.now() < num(ui.skillReadyAt[entry.abilityId])) return;
     ui.skillReadyAt[entry.abilityId] = performance.now() + num(entry.cooldownMs, 1500);
     // MMO (3-11): gekozen teamlid (tik linksboven); anders kiest de server de meest gewonde speler in de buurt.
@@ -2601,7 +2636,7 @@ export function createGkHud(api) {
   function putSkill(slot, abilityId) {
     const entry = skillById(abilityId);
     if (!entry) return;
-    if (!entry.unlocked) { toast(entry.displayName + ": " + lockLine(entry) + ".", { icon: "padlock", ms: 2500 }); return; }
+    if (!entry.unlocked) { toast(entry.displayName + ": " + lockLine(entry) + ".", { icon: "padlock", ms: 2500, deny: true }); return; }
     api.run03("loadout_set", null, { slot, abilityId, skipMoveToTarget: true });
   }
   function lockLine(entry) {
@@ -2723,6 +2758,7 @@ export function createGkHud(api) {
   function toast(text, options = {}) {
     const entry = { id: Math.random().toString(36).slice(2), text: String(text || ""), tone: options.tone || "info", icon: options.icon || "info" };
     if (!entry.text) return;
+    if (entry.tone === "error" || options.deny) uiSound("deny");
     ui.toasts = ui.toasts.filter(function (other) { return other.text !== entry.text; }).concat(entry).slice(-2);
     if (!options.sticky) window.setTimeout(function () { ui.toasts = ui.toasts.filter(function (other) { return other !== entry; }); renderToasts(); }, options.ms || 4500);
     renderToasts();
@@ -2735,6 +2771,10 @@ export function createGkHud(api) {
     const signature = JSON.stringify(shown.map(function (entry) { return [entry.id, entry.text, entry.tone]; }));
     if (ui.sig.toasts === signature) return;
     ui.sig.toasts = signature;
+    // Een foutmelding van de game of server (te ver weg, geen geld): 1 keer Kan niet.
+    const denied = shown[0]?.id === "notice" && shown[0].tone === "error" ? shown[0].text : "";
+    if (denied && denied !== ui.deniedNotice) uiSound("deny");
+    ui.deniedNotice = denied;
     toasts.replaceChildren(...shown.map(function (entry) {
       const icon = entry.tone === "error" ? "cancel" : entry.icon || (entry.tone === "warning" ? "info" : "info");
       return h("div", { class: "gkToast " + entry.tone }, [ico(icon, entry.tone === "error" ? "blood" : null), h("span", { text: entry.text }),
@@ -3093,7 +3133,7 @@ export function createGkHud(api) {
     padGrids();
   }
   function openPane(view, stay = false) {
-    if (view === "swap" && !openTrade()) { toast("Er loopt geen ruil. Houd een speler ingedrukt (of rechtsklik) en kies Ruilen.", { icon: "swap-bag" }); return; }
+    if (view === "swap" && !openTrade()) { toast("Er loopt geen ruil. Houd een speler ingedrukt (of rechtsklik) en kies Ruilen.", { icon: "swap-bag", deny: true }); return; }
     if (!stay && paneView() === view) { closePane(); return; }
     // Een winkel, werkplaats of markt sluit; je tas komt erboven.
     ui.trade = null;
@@ -4311,8 +4351,9 @@ export function createGkHud(api) {
       toggle("nameSelf", "person", "Mijn eigen naam", "Boven je eigen poppetje.", store.nameSelf),
       has("float_numbers_hud") ? toggle("floatNums", "heart-plus", "Zwevende getallen", "Klein boven spelers en vijanden: rood schade, groen genezen, blauw mana.", store.floatNums !== false) : null,
       toggle("music", store.music ? "musical-notes" : "speaker-off", "Muziek en geluid", null, store.music),
-      h("div", { class: "gkRow" }, [ico("musical-notes"), tipLabel("Achtergrondmuziek", "Jouw volume. 0% = stil. Muziek en geluid moet aan staan."), audioVolumeControl("musicVolumePct", "Achtergrondmuziek")]),
-      h("div", { class: "gkRow" }, [ico("speaker"), tipLabel("Gamegeluiden", "Jouw volume voor overige geluiden. 0% = stil. Muziek en geluid moet aan staan."), audioVolumeControl("soundVolumePct", "Gamegeluiden")]),
+      ...AUDIO_VOLUMES.map(function ([key, label, icon, , text]) {
+        return h("div", { class: "gkRow" }, [ico(icon), tipLabel(label, text + " Jouw volume: 0% = stil. Muziek en geluid moet aan staan."), audioVolumeControl(key, label)]);
+      }),
       h("div", { class: "gkRow" }, [ico("speaker"), h("span", { text: "Standaardvolumes" }), h("button", { type: "button", class: "gkBtn", "data-act": "audio-reset" }, ["Herstellen"])]),
       toggle("combatFold", "crossed-swords", "Paneel klein tijdens gevecht", "Op een telefoon of smal venster: na het gevecht komt het terug.", store.combatFold),
       h("div", { class: "gkRow" }, [ico("resize"), tipLabel("Grootte van het scherm", "Knoppen, kaart en paneel."), sizes]),
@@ -4686,7 +4727,7 @@ export function createGkHud(api) {
   function syncSettings() {
     const signature = JSON.stringify([store.pixels, store.lamps, store.realLamps, store.feet, store.merge, store.blobs, store.gearRange, store.shadow, store.objects, store.download, store.view, store.fullPlayers, store.camera, data().cameraChoice, store.music, store.debug && data().isAdmin, store.debugDetail, has("hotbar_hud"), has("interaction_hud"), store.icoSize, store.panelScale, store.icoAnim, store.icoColor,
       store.healthPing, store.healthTps, store.healthMspt, store.healthCpu, store.healthGpu, store.healthMob, store.healthPacketLoss, store.healthBattery, store.healthClock, data().healthDefaults,
-      store.musicVolumePct, store.soundVolumePct, data().audioDefaults]);
+      store.musicVolumePct, store.soundVolumePct, store.ambientVolumePct, store.uiVolumePct, data().audioDefaults]);
     if (ui.sig.settings === signature) return;
     ui.sig.settings = signature;
     root.dataset.ico = "m";
@@ -4995,7 +5036,7 @@ export function createGkHud(api) {
   function askPortal(portal) {
     if (!portal) return;
     const name = portal.displayName || "deze portal";
-    if (!portal.unlocked) { toast(name + " is nog niet vrijgespeeld. Loop er eerst naartoe.", { icon: "magic-portal", ms: 3000 }); return; }
+    if (!portal.unlocked) { toast(name + " is nog niet vrijgespeeld. Loop er eerst naartoe.", { icon: "magic-portal", ms: 3000, deny: true }); return; }
     if (data().s03?.portals?.atPortalId === portal.id) { toast("Je staat al bij " + name + ".", { icon: "magic-portal", ms: 2500 }); return; }
     ui.portalAsk = { id: portal.id };
     ui.sig.portalAsk = "";
@@ -5007,7 +5048,7 @@ export function createGkHud(api) {
     if (!mate) return;
     if (!mate.online) { toast((mate.name || "Je teamgenoot") + " is offline.", { icon: "three-friends", ms: 2200 }); return; }
     const free = portalList().filter(function (portal) { return portal.unlocked; });
-    if (!free.length) { toast("Je hebt nog geen portal vrijgespeeld.", { icon: "magic-portal", ms: 2500 }); return; }
+    if (!free.length) { toast("Je hebt nog geen portal vrijgespeeld.", { icon: "magic-portal", ms: 2500, deny: true }); return; }
     const spot = api.playerPosition ? api.playerPosition(mate.id) : null;
     let best = free[0];
     if (spot) {
@@ -5453,6 +5494,7 @@ export function createGkHud(api) {
     root.dataset.bigmap = ui.bigMap ? "on" : "off";
     hideBigTip();
     if (ui.bigMap) { ui.bigAt = 0; ui.sig.legend = ""; ui.bigFollow = true; ui.bigFocus = null; drawBigMap(); }
+    watchWindows();
   }
   // Kaartknop en M: grote kaart open of dicht. De minimap zelf aan of uit zetten doe je in Instellingen.
   function cycleMap() {
@@ -5735,6 +5777,7 @@ export function createGkHud(api) {
     renderTalk();
     renderPane();
     renderChat();
+    watchWindows();
   }
   function openTab(id) {
     if (ui.trade || ui.craft || ui.market) {
@@ -5973,7 +6016,7 @@ export function createGkHud(api) {
       const auto = skillsData()?.auto || null;
       if (performance.now() < num(ui.autoReadyAt)) return;
       if (typeof api.whiff === "function" && api.whiff(auto?.animStyle || "slash")) autoSwung(num(auto?.cooldownMs, 1500));
-      else toast("Geen vijand in de buurt.", { icon: "crossed-swords", ms: 2000 });
+      else toast("Geen vijand in de buurt.", { icon: "crossed-swords", ms: 2000, deny: true });
       return;
     }
     api.activate(ui.attackTarget);
@@ -5982,7 +6025,7 @@ export function createGkHud(api) {
     doBtn.classList.remove("gkFlash");
     void doBtn.offsetWidth;
     doBtn.classList.add("gkFlash");
-    if (!ui.doTarget) { toast("Er is niets in de buurt om te doen.", { icon: "hand", ms: 2000 }); return; }
+    if (!ui.doTarget) { toast("Er is niets in de buurt om te doen.", { icon: "hand", ms: 2000, deny: true }); return; }
     if (doKindOf(ui.doTarget) === "talk") talkTo(ui.doTarget);
     else api.activate(ui.doTarget);
   }
@@ -5997,6 +6040,8 @@ export function createGkHud(api) {
     const key = el.dataset.key || "";
     if (ui.holdFired && act === "mate") { ui.holdFired = false; return; }
     if (el.tagName === "BUTTON" && typeof el.blur === "function") el.blur();
+    // Aanvalsknoppen (aanval, vaardigheid, blok, rol, doe) hebben hun eigen geluid in de wereld.
+    if (!PRESS_ACTS[act]) uiSound("click");
     switch (act) {
       case "tab": openTab(id); break;
       case "handle": shrinkPanel(); break;
@@ -6203,7 +6248,7 @@ export function createGkHud(api) {
       case "heal": heal(); break;
       case "skill": useSlot(Number(id)); break;
       case "skill-put": putSkill(Number(el.dataset.slot), id); break;
-      case "skill-locked": { const entry = skillById(id); if (entry) toast(entry.displayName + ": " + lockLine(entry) + ".", { icon: "padlock", ms: 2500 }); break; }
+      case "skill-locked": { const entry = skillById(id); if (entry) toast(entry.displayName + ": " + lockLine(entry) + ".", { icon: "padlock", ms: 2500, deny: true }); break; }
       case "maker-level": runMakerProgress("maker_level", { level: Number(id) }, true); break;
       case "maker-xp": runMakerProgress("maker_xp", { xp: Number(id) }); break;
       case "do": interact(); break;
@@ -6346,8 +6391,7 @@ export function createGkHud(api) {
         if (id === "minimap") markMapOverride("minimap");
         save(); ui.effective = ""; render(); break;
       case "audio-reset":
-        store.musicVolumePct = null;
-        store.soundVolumePct = null;
+        for (const [volumeKey] of AUDIO_VOLUMES) store[volumeKey] = null;
         syncAudioVolumes();
         save();
         ui.sig.sheet = "";
@@ -6860,7 +6904,7 @@ export function createGkHud(api) {
   root.addEventListener("input", function (event) {
     if (event.target.matches("[data-audio-volume]")) {
       const key = event.target.dataset.audioVolume;
-      if (key !== "musicVolumePct" && key !== "soundVolumePct") return;
+      if (!AUDIO_VOLUMES.some(function (entry) { return entry[0] === key; })) return;
       store[key] = Math.max(0, Math.min(100, Math.round(Number(event.target.value) || 0)));
       event.target.nextElementSibling.textContent = store[key] + "%";
       syncAudioVolumes();
@@ -7004,6 +7048,10 @@ export function createGkHud(api) {
   }
   root.addEventListener("input", onFieldInput);
   root.addEventListener("change", onFieldInput);
+  // Schuifje Knoppen losgelaten: laat meteen horen hoe hard het nu is.
+  root.addEventListener("change", function (event) {
+    if (event.target.dataset?.audioVolume === "uiVolumePct") uiSound("click");
+  });
   root.addEventListener("pointerdown", onPointerDown);
   for (const area of [sheet, talk]) area.addEventListener("touchmove", function (event) { if (ui.touchDrag && event.cancelable) event.preventDefault(); }, { passive: false });
   // MMO (3-11): rechtsklik op een teamlid = spelermenu; nooit het browsermenu over het spelermenu heen.
@@ -7060,6 +7108,7 @@ export function createGkHud(api) {
       if (ui.stage) openTab("chars");
       else { ui.charsBusy = false; setPanel("closed"); }
       render();
+      uiSoundNext = "";
     },
     // Fase 8 herstel 2: game.js stuurt dit bij elke spelactie mee (de server onthoudt het).
     autoLoot() { return autoLootOn(); },

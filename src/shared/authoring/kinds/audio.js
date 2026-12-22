@@ -21,6 +21,14 @@ export const SOUND_PROFILE_ROWS = Object.freeze({
   stunnedSounds: "stunned"
 });
 
+// Audio A4 (Kevin 20-12): knopgeluiden (Instellingen > 🖱️ Knopgeluiden): veld -> moment in de game.
+export const UI_SOUND_ROWS = Object.freeze({
+  clickSounds: "click",
+  openSounds: "open",
+  closeSounds: "close",
+  denySounds: "deny"
+});
+
 const soundList = (label, icon, place, extra, helpText) => ({ type: "assetList", assetType: "audio", required: false, minItems: 0, maxItems: 12, maxLength: 160,
   audience: "client", label, ui: ui(icon, "assetList", place, Object.assign({ sound: true }, extra)), default: [], help: helpText });
 const int = (label, icon, def, min, max, extra, helpText) => ({ type: "integer", required: false, min, max, audience: "client", label,
@@ -127,8 +135,35 @@ export const AUDIO_KINDS = {
       rangeMeters: int("Hoorbaar tot", "📏", 30, 2, 200, { unit: "m", range: [2, 80] }, RANGE_HELP),
       variationPct: int("Variatie", "🎲", 8, 0, 50, { unit: "%", range: [0, 30], more: true }, VARIATION_HELP)
     }
+  },
+  ui_sounds: {
+    label: "Knopgeluiden",
+    icon: "🖱️",
+    place: "instellingen",
+    singleton: true,
+    domain: "project",
+    fields: {
+      clickSounds: soundList("Klik", "👆", "instellingen", {},
+        rowHelp("als je op een knop in het spelscherm klikt (niet bij de aanvalsknoppen: die hebben hun eigen geluid)", "1-3 heel korte tikjes (0,05-0,15 s).")),
+      openSounds: soundList("Venster open", "📂", "instellingen", {},
+        rowHelp("als een venster opengaat: tas, kaart, quests, instellingen of een gesprek", "1-2 korte geluiden (0,1-0,4 s), bijv. papier of leer.")),
+      closeSounds: soundList("Venster dicht", "📕", "instellingen", {},
+        rowHelp("als een venster dichtgaat", "1-2 korte geluiden, iets lager dan Venster open.")),
+      denySounds: soundList("Kan niet", "🚫", "instellingen", {},
+        rowHelp("als iets niet kan: te weinig mana, een leeg vak, te ver weg of een foutmelding", "1 kort, dof geluid (0,1-0,3 s).")),
+      volumePct: int("Hard", "🔊", 100, 0, 300, { unit: "%", range: [0, 200] },
+        help("Hoe hard de knopgeluiden klinken. Het basisvolume van elk bestand (Assets) en het schuifje Knoppen van de speler tellen er nog bij.",
+          "60-100 %. Knoppen hoor je heel vaak, dus liever te zacht dan te hard.", "Je hoort niets → kijk of er bestanden in de rijen staan en of Knoppen in de game niet op 0 % staat.")),
+      variationPct: int("Variatie", "🎲", 4, 0, 50, { unit: "%", range: [0, 30], more: true }, VARIATION_HELP)
+    }
   }
 };
+
+// Audio A4: Hoorbaar tot bij "Geluid tijdens lopen" (NPC, vijand) en het geluid van een vlieger.
+export const soundRangeField = (wie, def, place, extra = {}) => ({ type: "number", required: false, min: 2, max: 200, audience: "client", label: "Hoorbaar tot",
+  ui: ui("📏", "slider", place, Object.assign({ step: 1, unit: "m", range: [5, 100] }, extra)), default: def,
+  help: help("Tot hoeveel meter je dit geluid van " + wie + " hoort. Hoe dichterbij, hoe harder; op deze afstand is het stil.",
+    "15-25 m voor voetstappen of belletjes, 60-100 m voor een draak.", "Je hoort het door het hele dorp → lager. Je hoort het pas als je ernaast staat → hoger.") });
 
 // Een NPC, vijand of lichaam kiest zijn profiel (slepen of kiezen uit de lijst).
 export const soundProfileField = (wie, place, extra = {}) => ({ type: "ref", refKind: "sound_profile", required: false, audience: "client", label: "Geluidsprofiel",

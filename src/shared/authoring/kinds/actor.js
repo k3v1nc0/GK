@@ -5,7 +5,7 @@
 import { MAX_WORLD_MM } from "../../../../apps/web/public/shared/spatial.js";
 import { HELP_ID, HELP_MODEL, HELP_NAME, HELP_RESPAWN, HELP_SCALE, help, routeEndField, routeField, ui } from "./ui.js";
 import { LOOK_GROUP, bodyModelField, lookFields } from "./look-fields.js";
-import { SOUND_GROUP, soundProfileField } from "./audio.js";
+import { SOUND_GROUP, soundProfileField, soundRangeField } from "./audio.js";
 
 const M = { unit: "m", scale: 1000 };
 const POS_HELP = help(
@@ -221,6 +221,7 @@ export const ACTOR_KINDS = {
       walkSound: { type: "asset", assetType: "audio", required: false, maxLength: 160, audience: "server", label: "Geluid tijdens lopen",
         ui: ui("🔊", "asset", "werkbank", { group: WALK_GROUP, when: WALKS }), default: null,
         help: help("Een geluid dat speelt terwijl de vijand loopt of vliegt (voetstappen, vleugels). Hoe dichterbij, hoe harder.", "Sleep een kort geluid dat mooi rondloopt. Leeg = stil.", "Te druk → kies een zachter geluid; spelers zetten het uit met Muziek en geluid.") },
+      walkSoundRange: soundRangeField("deze vijand", 25, "werkbank", { group: WALK_GROUP, when: WALKS }),
       // Kevin 16-11: een groepje rond deze vijand (bijv. 5 wolven rond een groepsbaas). Ze lopen met hem mee en vechten samen.
       followers: { type: "refList", refKinds: ["actor_archetype"], columns: [{ key: "count", label: "Hoeveel", icon: "🔢", min: 1, max: 12, default: 1 }],
         required: false, minItems: 0, maxItems: 6, audience: "server", label: "Met een groepje",

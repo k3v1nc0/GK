@@ -5,6 +5,10 @@
 // - Variatie: iets hoger/lager en harder/zachter, zodat het niet als een machine klinkt.
 // - Afstand: hoe dichterbij, hoe harder; op "Hoorbaar tot" is het stil (en wordt er niets gestart).
 // - Hooguit maxVoices tegelijk; de browser laat geluid pas toe na de eerste klik of toets (unlock).
+// Audio A4 (Kevin 20-12): alles loopt door 1 WebAudio-context, zodat elk schuifje ook op iPhone werkt:
+// - effecten en knoppen hebben elk een eigen volume (bus "effects" of "ui");
+// - clip(url): een geluid dat rondloopt of 1 keer klinkt (omgeving), met dezelfde bediening als een <audio>-element;
+// - mediaOutput(audio): muziek blijft een <audio>-element (streamt, weinig geheugen), het volume zit in WebAudio.
 
 export function pickVariant(list, last, random = Math.random) {
   const count = Array.isArray(list) ? list.length : 0;
@@ -39,48 +43,67 @@ export function createGameSfx(options = {}) {
     if (!response.ok) throw new Error("geluid " + response.status);
     return response.arrayBuffer();
   }));
-  let volume = clamp(Number(options.volume ?? 0.5) || 0, 0, 1);
+  const level = (value) => clamp(Number(value ?? 0.5) || 0, 0, 1);
+  const volumes = { effects: level(options.volume), ui: level(options.uiVolume) };
+  const buses = {}; // bus -> GainNode
   let muted = options.muted === true;
   let ctx = null;
-  let master = null;
   let voices = 0;
   const buffers = new Map(); // url -> AudioBuffer | "loading" | "failed"
+  const loading = new Map(); // url -> Promise (klaar of mislukt)
   const wanted = new Set(); // vooraf laden zodra er een context is
   const lastPick = new Map(); // lijst -> laatst gekozen index
 
-  function applyMaster() {
-    if (master) master.gain.value = muted ? 0 : volume;
+  function applyVolumes() {
+    for (const [name, node] of Object.entries(buses)) node.gain.value = muted ? 0 : volumes[name];
+  }
+
+  function openContext() {
+    if (ctx) return true;
+    try { ctx = createContext(); } catch { ctx = null; }
+    if (!ctx) return false;
+    for (const name of Object.keys(volumes)) {
+      buses[name] = ctx.createGain();
+      buses[name].connect(ctx.destination);
+    }
+    applyVolumes();
+    for (const url of wanted) load(url);
+    wanted.clear();
+    return true;
+  }
+
+  // Slaapt de context (voor de eerste klik, of op iPhone na een telefoontje), dan wakker maken.
+  function resume() {
+    if (!ctx || ctx.state === "running" || ctx.state === "closed" || typeof ctx.resume !== "function") return Promise.resolve();
+    try { return Promise.resolve(ctx.resume()).catch(() => {}); } catch { return Promise.resolve(); }
   }
 
   // Na een klik of toets: de context maken of wakker maken, en wat al gevraagd was laden.
   function unlock() {
-    if (!ctx) {
-      try { ctx = createContext(); } catch { ctx = null; }
-      if (!ctx) return false;
-      master = ctx.createGain();
-      applyMaster();
-      master.connect(ctx.destination);
-      for (const url of wanted) load(url);
-      wanted.clear();
-    }
-    if (ctx.state === "suspended" && typeof ctx.resume === "function") {
-      try { const result = ctx.resume(); if (result && typeof result.catch === "function") result.catch(() => {}); } catch {}
-    }
+    if (!openContext()) return false;
+    resume();
     return true;
+  }
+
+  // Volume zacht laten verlopen (geen tikje); een oude of nagemaakte context kan alleen .value.
+  function glide(param, value) {
+    if (typeof param.setTargetAtTime === "function") param.setTargetAtTime(value, ctx.currentTime, 0.04);
+    else param.value = value;
   }
 
   function load(url) {
     if (!url || buffers.has(url)) return;
     if (!ctx) { wanted.add(url); return; }
     buffers.set(url, "loading");
-    Promise.resolve()
+    loading.set(url, Promise.resolve()
       .then(() => fetchBytes(url))
       .then((bytes) => new Promise((resolve, reject) => {
         const result = ctx.decodeAudioData(bytes, resolve, reject);
         if (result && typeof result.then === "function") result.then(resolve, reject);
       }))
       .then((buffer) => { buffers.set(url, buffer); })
-      .catch(() => { buffers.set(url, "failed"); });
+      .catch(() => { buffers.set(url, "failed"); })
+      .then(() => { loading.delete(url); }));
   }
 
   // Bestanden alvast laden (bij een nieuwe wereld): dan klinkt ook de eerste stap meteen.
@@ -88,11 +111,12 @@ export function createGameSfx(options = {}) {
     for (const url of Array.isArray(urls) ? urls : []) load(url);
   }
 
-  // list: de varianten (paden). settings: { volumePct, rangeMeters, variationPct }.
+  // list: de varianten (paden). settings: { volumePct, rangeMeters, variationPct, bus? } (bus: "effects" of "ui").
   // where: { at: {x,y,z}, listener: {x,y,z} } of null (zonder plek: knoppen, overal even hard).
   // Geeft true als er echt iets klinkt.
   function play(list, settings = {}, where = null, listKey = null) {
-    if (muted || !Array.isArray(list) || !list.length || volume <= 0) return false;
+    const bus = settings.bus === "ui" ? "ui" : "effects";
+    if (muted || !Array.isArray(list) || !list.length || volumes[bus] <= 0) return false;
     const near = where ? distanceGain(where.at, where.listener, settings.rangeMeters) : 1;
     if (near <= 0) return false;
     if (!ctx || ctx.state !== "running") { if (ctx) unlock(); for (const url of list) load(url); return false; }
@@ -102,7 +126,8 @@ export function createGameSfx(options = {}) {
     lastPick.set(key, index);
     const buffer = buffers.get(url);
     if (!buffer || typeof buffer === "string") { load(url); return false; }
-    if (voices >= maxVoices) return false;
+    // Een druk gevecht mag je klik niet opslokken: knoppen tellen niet mee voor het maximum.
+    if (bus !== "ui" && voices >= maxVoices) return false;
     const variation = clamp((Number(settings.variationPct) || 0) / 100, 0, 0.5);
     const loudness = clamp((Number(settings.volumePct ?? 100) || 0) / 100, 0, 3);
     let source;
@@ -114,10 +139,10 @@ export function createGameSfx(options = {}) {
       gain = ctx.createGain();
       gain.gain.value = clamp(loudness * near * assetGain(url) * (1 - random() * variation * 0.5), 0, 4);
       source.connect(gain);
-      gain.connect(master);
-      voices += 1;
+      gain.connect(buses[bus]);
+      if (bus !== "ui") voices += 1;
       source.onended = () => {
-        voices = Math.max(0, voices - 1);
+        if (bus !== "ui") voices = Math.max(0, voices - 1);
         try { gain.disconnect(); } catch {}
       };
       source.start();
@@ -127,18 +152,88 @@ export function createGameSfx(options = {}) {
     return true;
   }
 
-  function setVolume(value) {
-    if (!Number.isFinite(Number(value))) return;
-    volume = clamp(Number(value), 0, 1);
-    applyMaster();
+  // Omgeving (world-sounds.js): doet alsof het een <audio>-element is (volume, loop, play, pause, paused, onended),
+  // maar speelt een geladen buffer: rondlopen zonder gaatje en het volume werkt ook op iPhone.
+  function clip(url) {
+    let source = null;
+    let gain = null;
+    let volume = 1;
+    let starting = false;
+    const audio = {
+      loop: false,
+      onended: null,
+      get paused() { return !source && !starting; },
+      get volume() { return volume; },
+      set volume(value) { volume = clamp(Number(value) || 0, 0, 1); if (gain) glide(gain.gain, volume); },
+      play() {
+        if (source || starting) return Promise.resolve();
+        load(url);
+        if (!ctx || ctx.state !== "running") return Promise.reject(new Error("geluid wacht op een klik"));
+        starting = true;
+        return Promise.resolve(loading.get(url)).then(() => {
+          if (!starting) return;
+          starting = false;
+          const buffer = buffers.get(url);
+          if (!buffer || typeof buffer === "string") throw new Error("geluid niet geladen");
+          gain = ctx.createGain();
+          gain.gain.value = volume;
+          gain.connect(ctx.destination);
+          source = ctx.createBufferSource();
+          source.buffer = buffer;
+          source.loop = audio.loop === true;
+          source.connect(gain);
+          source.onended = () => { release(); if (typeof audio.onended === "function") audio.onended(); };
+          source.start();
+        });
+      },
+      pause() {
+        starting = false;
+        const old = source;
+        if (old) old.onended = null;
+        release();
+        if (old) { try { old.stop(); } catch {} }
+      }
+    };
+    function release() {
+      try { gain?.disconnect(); } catch {}
+      source = null;
+      gain = null;
+    }
+    return audio;
+  }
+
+  // Muziek (world-audio.js): het <audio>-element speelt, het volume gaat via WebAudio. null = dat kan hier niet (dan audio.volume).
+  function mediaOutput(audio) {
+    if (!openContext() || typeof ctx.createMediaElementSource !== "function") return null;
+    let node;
+    let gain;
+    try {
+      gain = ctx.createGain();
+      gain.gain.value = 0;
+      node = ctx.createMediaElementSource(audio);
+      node.connect(gain);
+      gain.connect(ctx.destination);
+    } catch { return null; }
+    return {
+      set(value) { glide(gain.gain, clamp(Number(value) || 0, 0, 1)); },
+      ready: () => ctx.state === "running",
+      resume,
+      close() { try { node.disconnect(); gain.disconnect(); } catch {} }
+    };
+  }
+
+  function setVolume(value, bus = "effects") {
+    if (!Number.isFinite(Number(value)) || !(bus in volumes)) return;
+    volumes[bus] = clamp(Number(value), 0, 1);
+    applyVolumes();
   }
 
   function setMuted(on) {
     muted = on === true;
-    applyMaster();
+    applyVolumes();
   }
 
-  return { play, preload, unlock, setVolume, setMuted, stats: () => ({ voices, files: buffers.size, ready: Boolean(ctx && ctx.state === "running") }) };
+  return { play, preload, unlock, clip, mediaOutput, setVolume, setMuted, stats: () => ({ voices, files: buffers.size, ready: Boolean(ctx && ctx.state === "running") }) };
 }
 
 // Alle paden in world.sfx (profielen + geluiden), om vooraf te laden.
@@ -150,6 +245,7 @@ export function sfxUrls(sfx) {
     for (const list of Object.values(profile.surfaces || {})) for (const url of list) urls.add(url);
   }
   for (const sound of Object.values(sfx.sounds || {})) for (const url of sound.files || []) urls.add(url);
+  for (const list of Object.values(sfx.ui?.rows || {})) for (const url of list) urls.add(url);
   return Array.from(urls);
 }
 

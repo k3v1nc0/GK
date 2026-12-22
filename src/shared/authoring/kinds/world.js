@@ -18,6 +18,7 @@ const color = (label, icon, def, helpText, extra = {}) => ({
 const DAY_GROUP = "🌗 Dag en nacht";
 // Kevin 16-11: zon en schaduw zelf instellen (de game en de editor tonen dezelfde zon).
 const SUN_GROUP = "☀️ Zon en schaduw";
+const VOLUME_GROUP = "🔊 Volumes";
 const SHADOWS_ON = Object.freeze({ key: "shadowsOn", is: [true] });
 // Kevin 20-11: lucht met kleurverloop, zon en wolken (een goedkope shader, ook voor de oude laptop en mobiel).
 const SKY_GROUP = "☁️ Lucht en wolken";
@@ -155,10 +156,15 @@ export const WORLD_KINDS = {
         help("De kleur van de lucht 's nachts (boven). Overdag is het de Kleur van de lucht.", "Donkerblauw, bijv. #0e1a33.", "De nacht ziet er grijs uit → kies een donkerder blauw."), { group: DAY_GROUP }),
       nightHorizonColor: color("Kleur van de horizon 's nachts", "🌃", "#1a2747",
         help("De kleur onderaan de lucht 's nachts (alleen met Lucht met zon en wolken aan). Mist krijgt ook deze kleur.", "Iets lichter dan de nachtlucht, bijv. #1a2747.", "Harde rand tussen wereld en lucht 's nachts → kies een kleur die op je donkere bergen lijkt."), { group: DAY_GROUP, when: SKY_ON }),
-      musicVolumePct: num("Volume achtergrondmuziek", "🎵", 45, 0, 100, 1, "%",
-        help("Standaardvolume voor alle achtergrondmuziek, ook in gebieden.", "0% = stil, 100% = maximaal. Spelers kunnen zelf een ander volume kiezen.", "Muziek overheerst → zet dit lager.")),
-      soundVolumePct: num("Volume gamegeluiden", "🔊", 50, 0, 100, 1, "%",
-        help("Standaardvolume voor overige gamegeluiden, zoals NPC's en dieren.", "0% = stil, 100% = maximaal. De afstand tot het geluid blijft meetellen. Spelers kunnen zelf een ander volume kiezen.", "Geluiden overheersen → zet dit lager.")),
+      // Audio A4 (22-12): vier volumes, dezelfde vier schuifjes als de speler in de game heeft.
+      musicVolumePct: num("Volume muziek", "🎵", 45, 0, 100, 1, "%",
+        help("Standaardvolume voor alle achtergrondmuziek, ook in gebieden.", "0% = stil, 100% = maximaal. Spelers kunnen zelf een ander volume kiezen.", "Muziek overheerst → zet dit lager."), { group: VOLUME_GROUP }),
+      soundVolumePct: num("Volume effecten", "🔊", 50, 0, 100, 1, "%",
+        help("Standaardvolume voor effecten: stappen, klappen, spreuken, geraakt en sterven.", "0% = stil, 100% = maximaal. De afstand tot het geluid blijft meetellen. Spelers kunnen zelf een ander volume kiezen.", "Geluiden overheersen → zet dit lager."), { group: VOLUME_GROUP }),
+      ambientVolumePct: num("Volume omgeving", "🌿", 50, 0, 100, 1, "%",
+        help("Standaardvolume voor de omgeving: Geluid tijdens lopen van NPC's en vijanden, vogels en draken, en geluid op een routepunt.", "0% = stil, 100% = maximaal. De afstand blijft meetellen. Spelers kunnen zelf een ander volume kiezen.", "Je hoort vogels boven het gevecht uit → zet dit lager."), { group: VOLUME_GROUP }),
+      uiVolumePct: num("Volume knoppen", "🖱️", 50, 0, 100, 1, "%",
+        help("Standaardvolume voor de knopgeluiden (Instellingen > 🖱️ Knopgeluiden).", "0% = stil, 100% = maximaal. Spelers kunnen zelf een ander volume kiezen.", "Klikken wordt irritant → zet dit lager."), { group: VOLUME_GROUP }),
       // Terugbouw zonder nodes: muziek voor de hele wereld (een gebied of deelgebied met eigen muziek gaat voor).
       musicAssetId: { type: "asset", assetType: "audio", required: false, maxLength: 160, audience: "client", label: "Muziek",
         ui: ui("🎵", "asset", "instellingen", { more: true }), default: null,

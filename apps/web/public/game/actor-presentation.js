@@ -329,10 +329,13 @@ export function createActorPresentation(options = {}) {
     for (const record of records.values()) {
       if ((record.k !== "n" && record.k !== "a") || record.s !== "w") continue;
       // Kevin 16-11: ook een vijand met een geluid tijdens lopen (per plek: id = "actor:<plek>:<keer>").
-      const soundId = record.k === "n" ? defs?.npcs?.[record.d]?.walkSound : defs?.spawnSounds?.[String(record.id).replace(/^actor:/, "").replace(/:\d+$/, "")];
+      const spawnId = record.k === "n" ? "" : String(record.id).replace(/^actor:/, "").replace(/:\d+$/, "");
+      const soundId = record.k === "n" ? defs?.npcs?.[record.d]?.walkSound : defs?.spawnSounds?.[spawnId];
+      // Audio A4: Hoorbaar tot (leeg = 25 m, de standaard van world-sounds).
+      const range = record.k === "n" ? defs?.npcs?.[record.d]?.walkSoundRange : defs?.spawnSoundRanges?.[spawnId];
       const url = soundId ? defs.assets?.[soundId]?.url : null;
       const pose = url ? currentPose(record, now) : null;
-      if (pose) out.push({ key: record.id, url, x: pose.x, y: pose.y, z: pose.z });
+      if (pose) out.push({ key: record.id, url, x: pose.x, y: pose.y, z: pose.z, ...(range > 0 ? { range } : {}) });
     }
     return out;
   }

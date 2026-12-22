@@ -1,4 +1,4 @@
-import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261221-cpu4";
+import { createGkWorldRuntime } from "../shared/world-runtime.js?v=20261222-a4";
 import { HEADWEAR_OFF, gearFromItems } from "../shared/equipment-attach.js?v=20261215-m2";
 import { lookGear, lookKey, withLookGear } from "../shared/character-look.js?v=20261215-m1";
 import { nextPlayerRouteWaypoint } from "../shared/player-path-client.js?v=20261209-pad1";
@@ -6,13 +6,13 @@ import { normalizeWorldSettingsPreset, worldSettingsPresetValues, mmoNetworkPres
 import { shouldApplyServerPosition as shouldApplyServerRevision } from "../shared/revision-guard.js?v=20260708-mmo02-fix3";
 import { JOIN_TICKET_PATH, PROTOCOL_NAME, PROTOCOL_VERSION, WS_PATH } from "../shared/protocol-v1.js?v=20261025-f2-client1";
 import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolationSamples, replayBufferedInputs } from "./netcode.js?v=20261119-movement2";
-import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261219-volume2";
-import { createWorldSounds } from "./world-sounds.js?v=20261219-volume2";
-import { createGameSfx, sfxProfileFor, sfxUrls, stepSurfaceAt } from "./game-sfx.js?v=20261222-grond2";
+import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261222-a4";
+import { createWorldSounds } from "./world-sounds.js?v=20261222-a4";
+import { createGameSfx, sfxProfileFor, sfxUrls, stepSurfaceAt } from "./game-sfx.js?v=20261222-a4";
 import { terrainPaintAt, waterContains } from "../shared/terrain.js";
 import { pointInPolygon2D } from "../shared/movement-kernel.js";
-import { createActorPresentation } from "./actor-presentation.js?v=20261221-audio4";
-import { createGkHud } from "./hud/gk-hud.js?v=20261221-laagst1";
+import { createActorPresentation } from "./actor-presentation.js?v=20261222-a4";
+import { createGkHud } from "./hud/gk-hud.js?v=20261222-a4";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -10259,13 +10259,19 @@ function applyAssetAudioVolumes(volumes) {
   worldSoundsPlayer?.refreshVolume();
 }
 // Audio ronde 1 (Kevin 20-12): korte geluiden (stappen, geraakt, sterven, aanval, vaardigheden) via WebAudio.
-// Uit met Muziek en geluid; hard/zacht met het schuifje Gamegeluiden. Profielen en geluiden komen uit world.sfx.
+// Uit met Muziek en geluid; hard/zacht met het schuifje Effecten. Profielen en geluiden komen uit world.sfx.
+// Audio A4: vier schuifjes (Muziek, Effecten, Omgeving, Knoppen): keuze van de speler, anders de standaard uit de editor.
+const AUDIO_VOLUME_KEYS = { music: ["musicVolumePct", 45], effects: ["soundVolumePct", 50], ambient: ["ambientVolumePct", 50], ui: ["uiVolumePct", 50] };
+function audioVolume(name) {
+  const [key, fallback] = AUDIO_VOLUME_KEYS[name];
+  return Math.max(0, Math.min(100, Number(worldSpatial[key] ?? state.gameWorld?.audio?.[key] ?? fallback))) / 100;
+}
 let gameSfxPlayer = null;
 let gameSfxPreloaded = null;
 function gameSfx() {
   if (!gameSfxPlayer) {
     gameSfxPlayer = createGameSfx({ getAssetGain: assetAudioGain, maxVoices: 10,
-      volume: (worldSpatial.soundVolumePct ?? state.gameWorld?.audio?.soundVolumePct ?? 50) / 100, muted: worldSpatial.musicMuted === true });
+      volume: audioVolume("effects"), uiVolume: audioVolume("ui"), muted: worldSpatial.musicMuted === true });
     const unlock = function () { gameSfxPlayer.unlock(); preloadGameSfx(); };
     window.addEventListener("pointerdown", unlock, { passive: true });
     window.addEventListener("keydown", unlock, { passive: true });
@@ -10278,6 +10284,12 @@ function preloadGameSfx() {
   gameSfxPreloaded = sfx;
   gameSfx().preload(sfxUrls(sfx));
   return sfx;
+}
+// Audio A4: knopgeluid ("click", "open", "close" of "deny"); de HUD zegt wanneer. Geen bestanden in die rij = stil.
+function playUiSound(kind) {
+  const ui = preloadGameSfx()?.ui || null;
+  const list = ui?.rows?.[kind];
+  if (list?.length) gameSfx().play(list, { volumePct: ui.volumePct, variationPct: ui.variationPct, bus: "ui" }, null, "ui:" + kind);
 }
 function sfxListener(at) {
   const here = state.predictedPosition;
@@ -10339,7 +10351,7 @@ function playAbilitySounds(abilityId, fromKey, toKey, options = {}) {
 }
 
 function worldSounds() {
-  if (!worldSoundsPlayer) worldSoundsPlayer = createWorldSounds({ getAssetGain: assetAudioGain, maxPlaying: 4, range: 25, volume: (worldSpatial.soundVolumePct ?? state.gameWorld?.audio?.soundVolumePct ?? 50) / 100, muted: worldSpatial.musicMuted === true });
+  if (!worldSoundsPlayer) worldSoundsPlayer = createWorldSounds({ getAssetGain: assetAudioGain, maxPlaying: 4, range: 25, createAudio: function (url) { return gameSfx().clip(url); }, volume: audioVolume("ambient"), muted: worldSpatial.musicMuted === true });
   return worldSoundsPlayer;
 }
 function maybeWorldSounds(now = performance.now()) {
@@ -15675,7 +15687,7 @@ function refreshWorldRegionLabel() {
   label.style.display = worldSpatial.label ? "block" : "none";
 }
 function ensureWorldMusic() {
-  if (!worldSpatial.music) worldSpatial.music = createWorldMusic({ getAssetGain: assetAudioGain, onStateChange: refreshWorldRegionLabel, volume: (worldSpatial.musicVolumePct ?? state.gameWorld?.audio?.musicVolumePct ?? 45) / 100, muted: worldSpatial.musicMuted === true });
+  if (!worldSpatial.music) worldSpatial.music = createWorldMusic({ getAssetGain: assetAudioGain, onStateChange: refreshWorldRegionLabel, route: function (audio) { return gameSfx().mediaOutput(audio); }, volume: audioVolume("music"), muted: worldSpatial.musicMuted === true });
   if (!worldSpatial.unlockBound) {
     worldSpatial.unlockBound = true;
     const unlock = function () { if (worldSpatial.music) worldSpatial.music.unlock(); };
@@ -16038,13 +16050,14 @@ function ensureGkHud() {
       gkHudRealLamps = Math.max(0, Math.min(4, Math.round(Number(value) || 0)));
       if (state.runtime && typeof state.runtime.setRealLampCount === "function") state.runtime.setRealLampCount(gkHudRealLamps);
     },
-    setAudioVolumes: function (music, sounds) {
-      worldSpatial.musicVolumePct = Math.max(0, Math.min(100, Number(music)));
-      worldSpatial.soundVolumePct = Math.max(0, Math.min(100, Number(sounds)));
-      if (worldSpatial.music) worldSpatial.music.setVolume(worldSpatial.musicVolumePct / 100);
-      if (worldSoundsPlayer) worldSoundsPlayer.setVolume(worldSpatial.soundVolumePct / 100);
-      if (gameSfxPlayer) gameSfxPlayer.setVolume(worldSpatial.soundVolumePct / 100);
+    // volumes: { musicVolumePct, soundVolumePct, ambientVolumePct, uiVolumePct } (0-100).
+    setAudioVolumes: function (volumes) {
+      for (const [key] of Object.values(AUDIO_VOLUME_KEYS)) worldSpatial[key] = Math.max(0, Math.min(100, Number(volumes?.[key]) || 0));
+      if (worldSpatial.music) worldSpatial.music.setVolume(audioVolume("music"));
+      if (worldSoundsPlayer) worldSoundsPlayer.setVolume(audioVolume("ambient"));
+      if (gameSfxPlayer) { gameSfxPlayer.setVolume(audioVolume("effects")); gameSfxPlayer.setVolume(audioVolume("ui"), "ui"); }
     },
+    uiSound: playUiSound,
     setMusic: function (on) {
       worldSpatial.musicMuted = on === false;
       if (worldSpatial.music && typeof worldSpatial.music.setMuted === "function") worldSpatial.music.setMuted(worldSpatial.musicMuted);

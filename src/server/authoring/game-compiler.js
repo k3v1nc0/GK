@@ -16,12 +16,12 @@ import { hasOwnSteps, questGraphIssues, questStartIssues, questRepeatOf, questSt
 import { areaPointsMeters, areaSoort } from "../../shared/authoring/kinds/area.js";
 import { routePointsOf } from "../../shared/authoring/route-points.js";
 import { wearFromFields } from "../../../apps/web/public/shared/character-look.js";
-import { SOUND_PROFILE_ROWS } from "../../shared/authoring/kinds/audio.js";
+import { SOUND_PROFILE_ROWS, UI_SOUND_ROWS } from "../../shared/authoring/kinds/audio.js";
 // Kevin 16-11: openingstijd van een winkel, markt of werkplek.
 const hoursOf = (value) => (value === "day" || value === "night" ? value : "always");
 
 export const GAME_SECTION_VERSION = "gk-game-1";
-export const GAME_DOC_KINDS = Object.freeze(["currency", "player_class", "hud_settings", "minimap_settings", "combat_settings", "network_settings", "water_walk_settings", "party_settings", "chat_settings", "balance_settings", "respawn_settings", "equipment_settings", "economy_settings", "trade_settings", "npc", "sound_profile", "sound", "quest", "recipe", "profession", "placed_model", "world_flag", "portal", "doorway", "portal_settings", "lore_entry", "character_look_settings", "body_type"]);
+export const GAME_DOC_KINDS = Object.freeze(["currency", "player_class", "hud_settings", "minimap_settings", "combat_settings", "network_settings", "water_walk_settings", "party_settings", "chat_settings", "balance_settings", "respawn_settings", "equipment_settings", "economy_settings", "trade_settings", "npc", "sound_profile", "sound", "ui_sounds", "quest", "recipe", "profession", "placed_model", "world_flag", "portal", "doorway", "portal_settings", "lore_entry", "character_look_settings", "body_type"]);
 
 const idFromRef = (ref) => String(ref || "").replace(/^[a-z_]+:/, "");
 const kindOfRef = (ref) => String(ref || "").split(":")[0];
@@ -352,6 +352,7 @@ export function compileGameSection(documents, options = {}) {
     const route = body.flyMode === "route" ? routePointsOf(body.flyRoute) : [];
     if (route.length >= 2) Object.assign(fly, { route, loop: body.flyEnd !== "back" });
     if (body.flySound) fly.soundAssetId = body.flySound;
+    if (body.flySound && Number(body.flySoundRange) > 0) fly.soundRange = Number(body.flySoundRange);
     return fly;
   };
   // Werkbank Fase 10 (10b): het verhaal op een model, alleen als die kaart bestaat (een vliegend model lees je niet).
@@ -558,8 +559,16 @@ function compileSfx(active, { of, needRef, needAsset }) {
     const ref = surfaceOf(doc.body.stepSurfaceRef);
     if (ref && doc.body.waterId) ground.waters[doc.body.waterId] = ref;
   }
-  if (!Object.keys(profiles).length && !Object.keys(sounds).length) return null;
+  // Audio A4: knopgeluiden (klik, venster open/dicht, kan niet).
+  const uiDoc = of("ui_sounds")[0] || null;
+  const uiRows = {};
+  for (const [field, moment] of Object.entries(UI_SOUND_ROWS)) {
+    const list = uiDoc ? files(uiDoc, uiDoc.body[field], "Knopgeluiden") : [];
+    if (list.length) uiRows[moment] = list;
+  }
+  if (!Object.keys(profiles).length && !Object.keys(sounds).length && !Object.keys(uiRows).length) return null;
   const out = { profiles, sounds, bodies, npcs, actors, abilities };
+  if (Object.keys(uiRows).length) out.ui = { volumePct: pct(uiDoc.body.volumePct, 100), variationPct: pct(uiDoc.body.variationPct, 4), rows: uiRows };
   if (Object.keys(ground.textures).length || ground.base || Object.keys(ground.waters).length) out.ground = ground;
   return out;
 }

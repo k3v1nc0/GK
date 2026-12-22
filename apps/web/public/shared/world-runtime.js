@@ -16195,7 +16195,7 @@ function resolveChunkDebugCenter(policy) {
           // Vliegt het model achteruit of opzij? Dan draait Kevin het met Draaien bij.
           turn: num(flyer.rotationY, 0) * Math.PI / 180,
           plan: plan, lag: i * 1.2, dx: i ? (rand() - 0.5) * 3 : 0, dz: i ? (rand() - 0.5) * 3 : 0, dy: i ? rand() * 1.5 : 0, heading: 0, anim: "",
-          soundUrl: i === 0 ? soundUrl : null, soundKey: "flyer:" + String(flyer.id || flyerRoots.length),
+          soundUrl: i === 0 ? soundUrl : null, soundRange: num(flyer.soundRange, 60), soundKey: "flyer:" + String(flyer.id || flyerRoots.length),
           lead: i === 0, name: String(flyer.name || ""), legIndex: -1
         };
         root.userData.gkFarMoving = true;
@@ -16255,7 +16255,7 @@ function resolveChunkDebugCenter(policy) {
     const out = [];
     for (const root of flyerRoots) {
       const f = root.userData.flyer;
-      if (f?.soundUrl) out.push({ key: f.soundKey, url: f.soundUrl, x: root.position.x, y: root.position.y, z: root.position.z, range: 60 });
+      if (f?.soundUrl) out.push({ key: f.soundKey, url: f.soundUrl, x: root.position.x, y: root.position.y, z: root.position.z, range: f.soundRange });
     }
     return out;
   }

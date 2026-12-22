@@ -226,6 +226,8 @@ export function compileActorSection(documents, options = {}) {
       else if (sound?.sourcePath) {
         assets[doc.body.walkSound] = { assetType: "audio", url: sound.sourcePath };
         npcs[doc.body.npcId].walkSound = doc.body.walkSound;
+        // Audio A4: Hoorbaar tot (leeg = de game neemt 25 m).
+        if (Number(doc.body.walkSoundRange) > 0) npcs[doc.body.npcId].walkSoundRange = Number(doc.body.walkSoundRange);
       }
     }
   }
@@ -233,6 +235,7 @@ export function compileActorSection(documents, options = {}) {
   errors.push(...actorSpawnIssues(active).map(({ code, docKey, message }) => ({ code, docKey, message })));
   const spawns = [];
   const spawnSounds = {};
+  const spawnSoundRanges = {};
   for (const doc of of("actor_spawn")) {
     const label = "Vijand-plek " + doc.body.spawnId;
     needRef(doc, doc.body.archetypeRef, "actor_archetype", label);
@@ -249,7 +252,10 @@ export function compileActorSection(documents, options = {}) {
         Object.assign(spawn, { route, routeLoop: doc.body.routeEnd !== "back", routeSpeedMmPerS: Math.round(speed * 1000) });
       }
     }
-    if (walkMode !== "stand" && doc.body.walkSound && (needAsset(doc, doc.body.walkSound, "audio", label + " (geluid tijdens lopen)") || !assetInfo)) spawnSounds[doc.body.spawnId] = doc.body.walkSound;
+    if (walkMode !== "stand" && doc.body.walkSound && (needAsset(doc, doc.body.walkSound, "audio", label + " (geluid tijdens lopen)") || !assetInfo)) {
+      spawnSounds[doc.body.spawnId] = doc.body.walkSound;
+      if (Number(doc.body.walkSoundRange) > 0) spawnSoundRanges[doc.body.spawnId] = Number(doc.body.walkSoundRange);
+    }
     if (Number(doc.body.rotationY)) spawn.rotationY = Number(doc.body.rotationY);
     // Fase 5: af en toe een sterkere (leeg = de standaard van het schema: 10 % kans, 200 % sterk).
     const chance = Number.isInteger(doc.body.eliteChancePct) ? doc.body.eliteChancePct : ELITE_DEFAULTS.chancePct;
@@ -301,7 +307,8 @@ export function compileActorSection(documents, options = {}) {
     server: { schema: ACTOR_SECTION_VERSION, classAbilityIds, classSkills, abilities: abilities.server, lootTables, resources: resources.server, archetypes: archetypes.server, spawns, resourceSpawns,
       ...(npcWalkers.length ? { npcWalkers } : {}) },
     client: { schema: ACTOR_SECTION_VERSION, classAbilityIds, classSkills, abilities: abilities.client, resources: resources.client, archetypes: archetypes.client, assets,
-      ...(Object.keys(npcs).length ? { npcs } : {}), ...(Object.keys(spawnSounds).length ? { spawnSounds } : {}) },
+      ...(Object.keys(npcs).length ? { npcs } : {}), ...(Object.keys(spawnSounds).length ? { spawnSounds } : {}),
+      ...(Object.keys(spawnSoundRanges).length ? { spawnSoundRanges } : {}) },
     errors
   };
 }

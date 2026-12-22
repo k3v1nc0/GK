@@ -1,5 +1,6 @@
-// Fase 04 (F4-E3-T02): Region/Area-muziek met crossfade. Licht voor de oude laptop: twee <audio>-elementen,
-// geen WebAudio-graaf. Blokkeert de browser autoplay, dan wordt de toestand "audio_locked" (geen crash) en
+// Fase 04 (F4-E3-T02): Region/Area-muziek met crossfade. Licht voor de oude laptop: twee <audio>-elementen (streamen).
+// Audio A4: het volume loopt via options.route (WebAudio, game-sfx.js), want op iPhone negeert <audio> zijn volume;
+// zonder route gewoon audio.volume. Blokkeert de browser autoplay, dan wordt de toestand "audio_locked" (geen crash) en
 // probeert de volgende klik of toets het opnieuw.
 //
 // Toestanden: idle | playing | audio_locked | unsupported.
@@ -9,6 +10,8 @@ export const MUSIC_STATES = Object.freeze({ IDLE: "idle", PLAYING: "playing", LO
 export function createWorldMusic(options = {}) {
   const createAudio = options.createAudio || ((url) => new Audio(url));
   const assetGain = options.getAssetGain || (() => 1);
+  // route(audio) -> { set(volume), ready(), resume(), close() } of null.
+  const route = typeof options.route === "function" ? options.route : () => null;
   const fadeMs = Math.max(0, Number(options.fadeMs ?? 1500));
   const stepMs = 50;
   let baseVolume = Math.max(0, Math.min(1, Number(options.volume ?? 0.45)));
@@ -21,7 +24,7 @@ export function createWorldMusic(options = {}) {
 
   let state = MUSIC_STATES.IDLE;
   let wantedUrl = null;
-  let current = null; // { url, audio }
+  let current = null; // { url, audio, out, level, started }
   const fading = new Set(); // oude tracks die uitfaden
   let timer = null;
 
@@ -29,6 +32,17 @@ export function createWorldMusic(options = {}) {
     if (state === next) return;
     state = next;
     onStateChange(state);
+  }
+
+  function levelOf(entry) { return entry.out ? entry.level : entry.audio.volume; }
+  function setLevel(entry, value) {
+    if (!entry.out) { entry.audio.volume = value; return; }
+    entry.level = value;
+    entry.out.set(value);
+  }
+  function stopEntry(entry) {
+    try { entry.audio.pause(); } catch {}
+    if (entry.out) entry.out.close();
   }
 
   function ensureTimer() {
@@ -40,17 +54,17 @@ export function createWorldMusic(options = {}) {
     const delta = fadeMs > 0 ? (Math.max(0.45, baseVolume) * stepMs) / fadeMs : 1;
     const trackVolume = current ? targetVolume * assetGain(current.url) : 0;
     let busy = false;
-    if (current && current.started && current.audio.volume < trackVolume) {
-      current.audio.volume = Math.min(trackVolume, current.audio.volume + delta);
-      busy = busy || current.audio.volume < trackVolume;
-    } else if (current && current.started && current.audio.volume > trackVolume) {
-      current.audio.volume = Math.max(trackVolume, current.audio.volume - delta);
-      busy = busy || current.audio.volume > trackVolume;
+    if (current && current.started && levelOf(current) < trackVolume) {
+      setLevel(current, Math.min(trackVolume, levelOf(current) + delta));
+      busy = busy || levelOf(current) < trackVolume;
+    } else if (current && current.started && levelOf(current) > trackVolume) {
+      setLevel(current, Math.max(trackVolume, levelOf(current) - delta));
+      busy = busy || levelOf(current) > trackVolume;
     }
     for (const old of Array.from(fading)) {
-      old.audio.volume = Math.max(0, old.audio.volume - delta);
-      if (old.audio.volume <= 0) {
-        try { old.audio.pause(); } catch {}
+      setLevel(old, Math.max(0, levelOf(old) - delta));
+      if (levelOf(old) <= 0) {
+        stopEntry(old);
         fading.delete(old);
       } else {
         busy = true;
@@ -62,12 +76,25 @@ export function createWorldMusic(options = {}) {
   function fadeOutCurrent() {
     if (!current) return;
     if (current.started) fading.add(current);
-    else { try { current.audio.pause(); } catch {} }
+    else stopEntry(current);
     current = null;
+  }
+
+  // De muziek speelt, maar WebAudio slaapt nog (de browser wacht op een klik): pas dan is er geluid.
+  function awaitOutput(entry) {
+    const done = () => {
+      if (current !== entry) return;
+      if (!entry.out.ready()) { setState(MUSIC_STATES.LOCKED); return; }
+      setState(MUSIC_STATES.PLAYING);
+      ensureTimer();
+    };
+    const patience = setTimeout(done, 600);
+    entry.out.resume().then(() => { clearTimeout(patience); done(); });
   }
 
   function start(entry) {
     let result;
+    if (entry.out) entry.out.resume();
     try {
       result = entry.audio.play();
     } catch {
@@ -77,6 +104,7 @@ export function createWorldMusic(options = {}) {
     const ok = () => {
       if (current !== entry) return;
       entry.started = true;
+      if (entry.out && !entry.out.ready()) { awaitOutput(entry); return; }
       setState(MUSIC_STATES.PLAYING);
       ensureTimer();
     };
@@ -88,8 +116,8 @@ export function createWorldMusic(options = {}) {
   }
 
   function refreshVolume() {
-    if (current?.started) current.audio.volume = targetVolume * assetGain(current.url);
-    for (const old of fading) old.audio.volume = Math.min(old.audio.volume, targetVolume * assetGain(old.url));
+    if (current?.started) setLevel(current, targetVolume * assetGain(current.url));
+    for (const old of fading) setLevel(old, Math.min(levelOf(old), targetVolume * assetGain(old.url)));
     ensureTimer();
   }
 
@@ -104,21 +132,24 @@ export function createWorldMusic(options = {}) {
       ensureTimer();
       if (!next) { if (state !== MUSIC_STATES.UNSUPPORTED) setState(MUSIC_STATES.IDLE); return; }
       let audio;
+      let out = null;
       try {
         audio = createAudio(next);
         audio.loop = true;
-        audio.volume = 0;
+        out = route(audio) || null;
+        audio.volume = out ? 1 : 0;
       } catch {
         setState(MUSIC_STATES.UNSUPPORTED);
         return;
       }
-      current = { url: next, audio, started: false };
+      current = { url: next, audio, out, level: 0, started: false };
       start(current);
     },
     // Aanroepen na een klik/toets van de speler.
     unlock() {
-      if (state !== MUSIC_STATES.LOCKED || !current || current.started) return;
-      start(current);
+      if (!current) return;
+      if (current.started) { if (current.out && !current.out.ready()) awaitOutput(current); return; }
+      if (state === MUSIC_STATES.LOCKED) start(current);
     },
     setVolume(value) {
       if (!Number.isFinite(Number(value))) return;
@@ -137,7 +168,7 @@ export function createWorldMusic(options = {}) {
     destroy() {
       wantedUrl = null;
       fadeOutCurrent();
-      for (const old of fading) { try { old.audio.pause(); } catch {} }
+      for (const old of fading) stopEntry(old);
       fading.clear();
       if (timer !== null) { clearTimer(timer); timer = null; }
     }

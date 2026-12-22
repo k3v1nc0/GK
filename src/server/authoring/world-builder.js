@@ -351,7 +351,8 @@ export function baseRuntimeWorld(data = {}, options = {}) {
     dayNight: { dayMinutes: Number(settings.dayMinutes), nightMinutes: Number(settings.nightMinutes), nightLightPct: Number(settings.nightLightPct),
       daySkyColor: sky, nightSkyColor: nightSky },
     sky: skyConfig,
-    audio: { musicVolumePct: Number(settings.musicVolumePct), soundVolumePct: Number(settings.soundVolumePct) },
+    audio: { musicVolumePct: Number(settings.musicVolumePct), soundVolumePct: Number(settings.soundVolumePct),
+      ambientVolumePct: Number(settings.ambientVolumePct), uiVolumePct: Number(settings.uiVolumePct) },
     render: { colorStyle: settings.colorStyle === "filmic" ? "filmic" : "neutral",
       metalLight: Number(settings.metalLight), metalShine: Number(settings.metalShine) },
     lights: [
@@ -1000,7 +1001,8 @@ function withGame(world, source, options) {
     if (model.fly && !editor) {
       if (model.modelAssetId && !model.flagId) flyers.push({ id: "flyer." + model.placedModelId, name: model.displayName || "", modelAssetId: model.modelAssetId, scale: model.scale, idleClip: model.idleClip || null,
         x: model.x, y: model.y, z: model.z, rotationY: model.rotationY || 0, count: model.fly.count, radius: model.fly.radius, height: model.fly.height, speed: model.fly.speed,
-        ...(model.fly.route ? { route: model.fly.route, loop: model.fly.loop !== false } : {}), ...(model.fly.soundAssetId ? { soundAssetId: model.fly.soundAssetId } : {}) });
+        ...(model.fly.route ? { route: model.fly.route, loop: model.fly.loop !== false } : {}), ...(model.fly.soundAssetId ? { soundAssetId: model.fly.soundAssetId } : {}),
+        ...(model.fly.soundRange ? { soundRange: model.fly.soundRange } : {}) });
       continue;
     }
     entities.push(modelEntity({ id: editor ? EDITOR_DOC_PREFIX + "placed_model:" + model.placedModelId : "placed." + model.placedModelId, label: model.displayName,
@@ -1327,7 +1329,8 @@ function sfxAssetIds(sfx) {
   if (!sfx) return [];
   return Object.values(sfx.profiles || {}).flatMap((profile) => Object.values(profile.rows || {}).flat()
     .concat(Object.values(profile.surfaces || {}).flat()))
-    .concat(Object.values(sfx.sounds || {}).flatMap((sound) => sound.files || []));
+    .concat(Object.values(sfx.sounds || {}).flatMap((sound) => sound.files || []))
+    .concat(Object.values(sfx.ui?.rows || {}).flat());
 }
 
 // Zelfde vorm, maar de bestanden als pad (sourcePath) in plaats van asset-id; onbekende bestanden vallen weg.
@@ -1351,5 +1354,11 @@ export function sfxWithUrls(sfx, known) {
   const out = { profiles, sounds, bodies: Object.assign({}, sfx.bodies), npcs: Object.assign({}, sfx.npcs), actors: Object.assign({}, sfx.actors),
     abilities: Object.assign({}, sfx.abilities) };
   if (sfx.ground) out.ground = JSON.parse(JSON.stringify(sfx.ground));
+  // Audio A4: knopgeluiden.
+  if (sfx.ui) {
+    const rows = {};
+    for (const [moment, list] of Object.entries(sfx.ui.rows || {})) { const found = urls(list); if (found.length) rows[moment] = found; }
+    if (Object.keys(rows).length) out.ui = Object.assign({}, sfx.ui, { rows });
+  }
   return out;
 }
