@@ -2,6 +2,7 @@
 // kaart "Wereld" onder Instellingen. Zonder die kaart gebruikt de build de standaardwaarden hieronder,
 // zodat een lege editor toch een speelbare wereld geeft.
 import { HELP_ID, HELP_NAME, help, ui } from "./ui.js";
+import { stepSurfaceField } from "./audio.js";
 
 const num = (label, icon, def, min, max, step, unit, helpText, extra = {}) => ({
   type: "number", required: false, min, max, audience: "client", label,
@@ -42,6 +43,7 @@ export const WORLD_KINDS = {
       groundTextureSize: tnum("Textuurmaat (meter)", "📐", 10, 1, 200, 1, "m",
         help("Hoeveel meter één plaatje van de textuur beslaat.", "5 tot 20 meter werkt meestal goed.", "Patroon herhaalt te vaak → groter."),
         { range: [1, 50] }),
+      groundStepSurfaceRef: stepSurfaceField("de grond waar geen verf ligt", "terrein"),
       startX: num("Startplek X", "📍", 0, -2000, 2000, 0.5, "m",
         help("Waar nieuwe spelers beginnen (links-rechts).", "0 = midden van de wereld.", "Spelers beginnen in een muur → schuif de startplek naar een open plek."),
         { range: [-250, 250] }),
@@ -219,7 +221,8 @@ export const WORLD_KINDS = {
         help: help("Verven met een egale kleur in plaats van een plaatje.", "Laat Plaatje leeg en kies een kleur.", "Je ziet het plaatje en niet de kleur → maak Plaatje leeg.") },
       tileSize: tnum("Textuurmaat (meter)", "📐", 4, 0.5, 100, 0.5, "m",
         help("Hoeveel meter één plaatje van deze textuur beslaat.", "2-8 m voor gras en zand, groter voor rots.", "Patroon herhaalt te vaak → groter. Te wazig → kleiner."),
-        { range: [1, 30] })
+        { range: [1, 30] }),
+      stepSurfaceRef: stepSurfaceField("deze textuur", "terrein")
     }
   },
   // Ronde 2: een stempel (hoogteplaatje: wit = hoog). Zelf maken in Terrein, PNG importeren of de startset.
@@ -283,7 +286,8 @@ export const WORLD_KINDS = {
         help("Hoe goed je de bodem ziet (1 = helemaal niet doorzichtig).", "0.6 tot 0.8.", "Bodem niet te zien → lager."), { range: [0.1, 1], more: true }),
       waves: { type: "boolean", required: false, audience: "client", label: "Golfjes",
         ui: ui("〰️", "toggle", "terrein"), default: true,
-        help: help("Kleine golfjes op het water. Uit = alleen een kleur (lichter voor een oude laptop).", "Aan voor meren, uit voor een plas.", "Game hapert bij het water → zet uit.") }
+        help: help("Kleine golfjes op het water. Uit = alleen een kleur (lichter voor een oude laptop).", "Aan voor meren, uit voor een plas.", "Game hapert bij het water → zet uit.") },
+      stepSurfaceRef: stepSurfaceField("dit water (bij Doorheen loop je erdoor)", "terrein", { more: true })
     }
   }
 };

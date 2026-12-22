@@ -40,6 +40,11 @@ const folderField = (kind, voorbeeld) => ({ type: "text", required: false, maxLe
 const rowHelp = (moment, goed) => help("Wat je hoort " + moment + ". Sleep een paar korte bestanden uit Assets; de game kiest elke keer een andere. ▶ = luisteren.",
   goed, "Klinkt steeds hetzelfde → zet er meer varianten in (3-5). Te laat of te vroeg → knip de stilte aan het begin van het bestand weg.");
 
+// Audio A2 (Kevin 22-12): stappen per ondergrond. Een 👣 Ondergrond (Gras, Steen, Hout, Water ...) kies je bij een textuur in
+// Terrein > Verf, bij de Grond (gum), bij een Loopvlak (wint van wat eronder ligt) en bij Water. Elk geluidsprofiel heeft per
+// ondergrond een rij stappen; een lege rij = de gewone 👣 Stappen.
+export const SURFACE_STEPS_GROUP = "👣 Stappen per ondergrond";
+
 export const AUDIO_KINDS = {
   sound_profile: {
     label: "Geluidsprofiel",
@@ -60,7 +65,12 @@ export const AUDIO_KINDS = {
       rangeMeters: int("Hoorbaar tot", "📏", 20, 2, 200, { unit: "m", range: [2, 80] }, RANGE_HELP),
       variationPct: int("Variatie", "🎲", 8, 0, 50, { unit: "%", range: [0, 30], more: true }, VARIATION_HELP),
       stepSounds: soundList("Stappen", "👣", "instellingen", {},
-        rowHelp("bij elke stap: precies als een voet neerkomt in de loop- of ren-animatie", "3-6 korte stappen (0,2-0,5 s), bijv. Man_Stap_1 t/m Man_Stap_5.")),
+        rowHelp("bij elke stap: precies als een voet neerkomt in de loop- of ren-animatie. Dit is de gewone rij; per ondergrond kan het anders (blok 👣 Stappen per ondergrond)", "3-6 korte stappen (0,2-0,5 s), bijv. Man_Stap_1 t/m Man_Stap_5.")),
+      surfaceSteps: { type: "soundMap", refKind: "step_surface", required: false, maxKeys: 40, maxItems: 12, maxLength: 160, audience: "client", label: "Stappen per ondergrond",
+        ui: ui("👣", "soundMap", "instellingen", { group: SURFACE_STEPS_GROUP }), default: null,
+        help: help("Per ondergrond (Gras, Steen, Hout, Water ...) eigen stappen. De game kijkt bij elke stap wat onder de voet ligt: eerst een Loopvlak, dan Water, dan de verf in Terrein.",
+          "3-5 stappen per rij, bijv. Man_Stap_Gras_1 t/m _5. Lege rij = de gewone 👣 Stappen.",
+          "Geen rijen te zien → maak eerst ondergronden bij Instellingen > 👣 Ondergronden. Je hoort de gewone stappen → kies bij de textuur in Terrein > Verf een ondergrond.") },
       hitSounds: soundList("Geraakt", "💥", "instellingen", {},
         rowHelp("als hij geraakt wordt (de schrik-animatie)", "3-4 korte kreunen of tikken.")),
       deathSounds: soundList("Sterven", "💀", "instellingen", {},
@@ -75,6 +85,23 @@ export const AUDIO_KINDS = {
         rowHelp("als hij rolt", "2-3 korte geluiden, bijv. kleding en een zucht.")),
       stunnedSounds: soundList("Verdoofd", "💫", "instellingen", { group: FIGHT_GROUP },
         rowHelp("als hij verdoofd raakt", "1-3 geluiden."))
+    }
+  },
+  step_surface: {
+    label: "Ondergrond",
+    plural: "Ondergronden",
+    icon: "👣",
+    place: "instellingen",
+    singleton: false,
+    domain: "project",
+    idField: "stepSurfaceId",
+    fields: {
+      stepSurfaceId: { type: "id", required: true, maxLength: 120, audience: "client", label: "Ondergrond-ID",
+        ui: ui("🔖", "id", "instellingen", { more: true }), default: null, help: HELP_ID("deze ondergrond") },
+      displayName: { type: "text", required: true, maxLength: 40, audience: "client", label: "Naam",
+        ui: ui("🏷️", "text", "instellingen"), default: "",
+        help: help("Waar je over loopt: bijv. Gras, Steen, Zand, Hout of Water. Kies hem bij een textuur in Terrein > Verf, bij een Loopvlak of bij Water; in elk geluidsprofiel vul je per ondergrond de stappen in.",
+          "Eén woord. Licht gras, donker gras en bloemen kunnen allemaal Gras zijn: dan vul je maar 1 rij in.", "Twee ondergronden heten hetzelfde → geef ze een eigen naam of gebruik er één.") }
     }
   },
   sound: {
@@ -133,3 +160,10 @@ export const abilitySoundFields = (place) => ({
     ui: ui("🎯", "ref", place, { group: SOUND_GROUP }), default: null,
     help: help("Wat je hoort als de klap of spreuk het doel raakt (de inslag bij de vijand).", "Een 🔔 Geluid met 3-5 varianten, bijv. Zwaard raak.", "Je hoort het ook bij missen → dat kan niet: het klinkt alleen bij een echte raak.") }
 });
+
+// Audio A2: welke ondergrond iets is (textuur, grond, loopvlak, water). Leeg = de gewone stappen.
+export const stepSurfaceField = (wat, place, extra = {}) => ({ type: "ref", refKind: "step_surface", required: false, audience: "client", label: "Ondergrond (stappen)",
+  ui: ui("👣", "ref", place, extra), default: null,
+  help: help("Hoe stappen klinken op " + wat + " (Gras, Steen, Hout ...). Elk geluidsprofiel heeft per ondergrond een rij stappen.",
+    "Kies uit de lijst. Leeg = de gewone 👣 Stappen van het profiel.",
+    "Je hoort de gewone stappen → kies hier een ondergrond en vul in het geluidsprofiel die rij in. Lijst leeg → maak ondergronden bij Instellingen > 👣 Ondergronden.") });

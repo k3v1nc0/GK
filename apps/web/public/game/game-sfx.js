@@ -145,7 +145,10 @@ export function createGameSfx(options = {}) {
 export function sfxUrls(sfx) {
   if (!sfx) return [];
   const urls = new Set();
-  for (const profile of Object.values(sfx.profiles || {})) for (const list of Object.values(profile.rows || {})) for (const url of list) urls.add(url);
+  for (const profile of Object.values(sfx.profiles || {})) {
+    for (const list of Object.values(profile.rows || {})) for (const url of list) urls.add(url);
+    for (const list of Object.values(profile.surfaces || {})) for (const url of list) urls.add(url);
+  }
   for (const sound of Object.values(sfx.sounds || {})) for (const url of sound.files || []) urls.add(url);
   return Array.from(urls);
 }
@@ -157,4 +160,40 @@ export function sfxProfileFor(sfx, who = {}) {
   const id = (who.npcId && sfx.npcs?.[who.npcId]) || (who.actorId && sfx.actors?.[who.actorId])
     || (who.modelAssetId && sfx.bodies?.[who.modelAssetId]) || (who.fallbackModelAssetId && sfx.bodies?.[who.fallbackModelAssetId]) || null;
   return id ? sfx.profiles?.[id] || null : null;
+}
+
+// Audio A2 (Kevin 22-12): welke 👣 ondergrond ligt onder de voet. Eerst een loopvlak (brug, vloer: wint van wat eronder
+// ligt), dan water waar je in staat, dan de verf in Terrein (de textuur die het zwaarst ligt), anders de grond zonder verf.
+// ground = sfx.ground; walks = world.collision.walkableSurfaces; waters = world.terrain.water; paintAt(x, z) -> { key: gewicht }.
+export function stepSurfaceAt(ground, point, { walks = [], waters = [], paintAt = null, inPolygon = null, inWater = null } = {}) {
+  const x = Number(point?.x);
+  const y = Number(point?.y);
+  const z = Number(point?.z);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  for (const walk of walks) {
+    if (!walk?.stepSurface || !Array.isArray(walk.points) || walk.points.length < 3) continue;
+    if (Number.isFinite(y)) {
+      let low = Infinity;
+      let high = -Infinity;
+      for (const p of walk.points) { const h = Number.isFinite(Number(p.y)) ? Number(p.y) : Number(walk.y) || 0; low = Math.min(low, h); high = Math.max(high, h); }
+      // Onder de brug door lopen = niet op de brug.
+      if (y < low - 0.6 || y > high + 0.6) continue;
+    }
+    if (inPolygon ? inPolygon(x, z, walk.points) : false) return walk.stepSurface;
+  }
+  if (!ground) return null;
+  for (const water of waters) {
+    const ref = water?.id ? ground.waters?.[water.id] : null;
+    if (!ref) continue;
+    if (Number.isFinite(y) && y > (Number(water.height) || 0) + 0.05) continue;
+    if (inWater ? inWater(water, x, z) : false) return ref;
+  }
+  const weights = typeof paintAt === "function" ? paintAt(x, z) : null;
+  if (weights) {
+    let best = "";
+    let bestWeight = -1;
+    for (const [key, weight] of Object.entries(weights)) if (weight > bestWeight) { best = key; bestWeight = weight; }
+    if (best) return ground.textures?.[best] || null;
+  }
+  return ground.base || null;
 }

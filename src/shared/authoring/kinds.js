@@ -536,6 +536,21 @@ export function validateDocument(kind, body) {
       else if (new Set(value).size !== value.length) issues.push(issue(key, "FIELD_DUPLICATE", field.label + " bevat hetzelfde model twee keer."));
       continue;
     }
+    if (field.type === "soundMap") {
+      // Audio A2: { "step_surface:gras": [audio-assets] } (stappen per ondergrond).
+      if (typeof value !== "object" || Array.isArray(value)) { issues.push(issue(key, "FIELD_TYPE", field.label + " moet een object zijn.")); continue; }
+      const entries = Object.entries(value);
+      if (entries.length > (field.maxKeys || 40)) issues.push(issue(key, "FIELD_LIST_SIZE", field.label + ": hooguit " + (field.maxKeys || 40) + " rijen."));
+      for (const [ref, list] of entries) {
+        if (!ref.startsWith(field.refKind + ":") || ref.length > 160) { issues.push(issue(key, "REF_KIND", field.label + " moet naar een " + field.refKind + " wijzen.")); continue; }
+        refs.push(ref);
+        if (!Array.isArray(list) || list.length > (field.maxItems || 12)
+          || list.some((entry) => typeof entry !== "string" || entry.length > (field.maxLength || 160) || !ASSET_PATTERN.test(entry))) {
+          issues.push(issue(key, "FIELD_ASSET", field.label + " bevat een ongeldige lijst geluiden."));
+        }
+      }
+      continue;
+    }
     if (field.type === "animationProfiles") {
       if (typeof value !== "object" || Array.isArray(value)) { issues.push(issue(key, "FIELD_TYPE", field.label + " moet een object zijn.")); continue; }
       const entries = Object.entries(value);

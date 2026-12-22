@@ -91,7 +91,7 @@ export const AREA_SOORTEN = Object.freeze({
   loopvlak: {
     label: "Loopvlak", icon: "🌉", nodeType: "walkable_surface", closed: true, minPoints: 3, height: true,
     geometry: ["surfaceId", "label", "x", "y", "z", "width", "depth", "rotationY", "points"],
-    main: ["priority"]
+    main: ["priority"], stepSurface: true
   },
   // Een deelgebied (F4) gebruikt zijn eigen velden (gebied, muziek, veilig, voorrang); geen settings.
   deelgebied: { label: "Deelgebied", icon: "🔷", nodeType: "area_definition", closed: true, minPoints: 3, geometry: [], main: [] },
@@ -239,6 +239,12 @@ function buildSettingSpecs() {
       for (const entry of WALL_FIELDS) fields[entry.key] = Object.assign({}, entry.spec);
       for (const key of Object.values(WALL_EDGE_KEYS)) fields[key] = { type: "json", label: "Randen", icon: "🧱", default: null, more: true, help: help("Welke randen een deur, raam of open zijn.", "Zet ze met de knop Randen in de 3D-view.", "Verkeerde rand → kies hem opnieuw met Randen.") };
     }
+    // Audio A2 (Kevin 22-12): een loopvlak (brug, vloer) kiest hoe stappen erop klinken; dat wint van wat eronder ligt.
+    if (def.stepSurface) {
+      fields.stepSurface = { type: "ref", refKind: "step_surface", label: "Ondergrond (stappen)", icon: "👣", default: null, more: false,
+        help: help("Hoe stappen op dit loopvlak klinken (bijv. Hout voor een brug). Dit wint van de verf of het water eronder.",
+          "Kies uit de lijst (Instellingen > 👣 Ondergronden). Leeg = wat eronder ligt.", "Je hoort gras op de brug → kies hier Hout.") };
+    }
     out[soort] = { label: def.label, icon: def.icon, closed: def.closed, minPoints: def.minPoints, height: Boolean(def.height), fields };
   }
   return out;
@@ -267,6 +273,7 @@ export function areaSettingsIssues(soort, settings) {
     else if (spec.type === "color" && (typeof value !== "string" || !COLOR.test(value))) issues.push(name + " moet een kleur zijn (#rrggbb).");
     else if (spec.type === "asset" && (typeof value !== "string" || value.length > 160 || !ASSET.test(value))) issues.push(name + " is geen geldig asset.");
     else if (spec.type === "text" && (typeof value !== "string" || value.length > spec.maxLength)) issues.push(name + " is geen geldige tekst.");
+    else if (spec.type === "ref" && (typeof value !== "string" || value.length > 160 || !value.startsWith(spec.refKind + ":"))) issues.push(name + " moet naar een " + spec.refKind + " wijzen.");
     else if (spec.type === "assetList" && (!Array.isArray(value) || value.length > spec.maxItems || value.some((id) => typeof id !== "string" || !ASSET.test(id)))) issues.push(name + " moet een lijst modellen zijn.");
     else if (EDGE_LIST_KEYS.has(key)) { if (!isEdgeList(value)) issues.push(name + " moet een lijst randnummers zijn."); }
     else if (spec.type === "json" && (typeof value !== "object" || Array.isArray(value))) issues.push(name + " is ongeldig.");

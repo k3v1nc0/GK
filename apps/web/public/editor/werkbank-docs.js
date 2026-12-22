@@ -737,6 +737,29 @@ export function createDocBench(options = {}) {
     audio.play().catch(() => setStatus("Kon het geluid niet afspelen.", "error"));
     return audio;
   }
+  // Audio A2: { "step_surface:gras": [geluiden] } als een rij per ondergrond (zelfde lijst + ▶ als 👣 Stappen).
+  function soundMapRows(key, field, body, onChange) {
+    const current = body[key] && typeof body[key] === "object" && !Array.isArray(body[key]) ? clone(body[key]) : {};
+    const surfaces = bench.docs(field.refKind).slice().sort((a, b) => docName(a).localeCompare(docName(b), "nl", { sensitivity: "base" }));
+    const spec = bench.spec(field.refKind);
+    if (!surfaces.length) {
+      return [el("div", { class: "wbdNote", text: "Nog geen ondergronden. Maak ze bij Instellingen > " + (spec?.icon || "👣") + " " + (spec?.plural || "Ondergronden")
+        + " (bijv. Gras, Steen, Hout) en kies ze bij een textuur in Terrein > Verf. Dan komt hier per ondergrond een rij." })];
+    }
+    const rows = surfaces.map((surface) => {
+      const rowField = Object.assign({}, field, { type: "assetList", assetType: "audio", label: "Stappen",
+        ui: Object.assign({}, field.ui, { control: "assetList", icon: "👣", sound: true }) });
+      const input = soundListControl(rowField, current[surface.docKey] || [], body, (next) => {
+        if (Array.isArray(next) && next.length) current[surface.docKey] = next; else delete current[surface.docKey];
+        onChange(Object.keys(current).length ? clone(current) : null);
+      });
+      return fieldRow(key + ":" + surface.docKey, Object.assign({}, rowField, { label: docName(surface) }), input, true);
+    });
+    // Rijen van een weggehaalde ondergrond blijven bewaard maar doen niets: laat zien dat ze er nog staan.
+    const gone = Object.keys(current).filter((ref) => !surfaces.some((surface) => surface.docKey === ref));
+    if (gone.length) rows.push(el("div", { class: "wbdNote", text: gone.length + " rij(en) van een weggehaalde ondergrond (doen niets meer)." }));
+    return rows;
+  }
   function soundListControl(field, value, body, onChange) {
     const list = Array.isArray(value) ? value.slice() : [];
     const wrap = el("div", { class: "wbdLoot" });
@@ -1382,6 +1405,7 @@ export function createDocBench(options = {}) {
         input.value = value || spec.default || "#888888";
         input.addEventListener("change", () => set(key, input.value));
       } else if (spec.type === "asset") input = assetControl(Object.assign({}, asField, { assetType: "image" }), value, (next) => set(key, next));
+      else if (spec.type === "ref") input = refControl(Object.assign({}, asField, { refKind: spec.refKind }), value || null, (next) => set(key, next));
       else if (spec.type === "assetList") {
         input = assetListControl(Array.isArray(value) ? value : [], current.sourceScaleMultipliers || {}, (next, scales) => {
           if (next.length) current[key] = next; else delete current[key];
@@ -1883,6 +1907,12 @@ export function createDocBench(options = {}) {
           title: "Toon deze soort aan de rand wanneer de echte plek buiten de minimap valt"
         }, [edgeInput, document.createTextNode("Op rand")]);
         groupBox(field.ui.group).head.append(edge);
+        continue;
+      }
+      // Audio A2 (Kevin 22-12): 👣 Stappen per ondergrond: een rij per ondergrond, elk met ▶ Luister en slepen uit Assets.
+      if (field.ui?.control === "soundMap") {
+        const target = field.ui?.group ? groupBox(field.ui.group).fields : (field.ui?.more && !bare ? more : visible);
+        for (const row of soundMapRows(key, field, body, onChange)) target.append(row);
         continue;
       }
       const shown = labels && labels[key] ? Object.assign({}, field, { label: labels[key] }) : field;

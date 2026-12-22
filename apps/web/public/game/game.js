@@ -8,7 +8,9 @@ import { JOIN_TICKET_PATH, PROTOCOL_NAME, PROTOCOL_VERSION, WS_PATH } from "../s
 import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolationSamples, replayBufferedInputs } from "./netcode.js?v=20261119-movement2";
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261219-volume2";
 import { createWorldSounds } from "./world-sounds.js?v=20261219-volume2";
-import { createGameSfx, sfxProfileFor, sfxUrls } from "./game-sfx.js?v=20261220-audio1";
+import { createGameSfx, sfxProfileFor, sfxUrls, stepSurfaceAt } from "./game-sfx.js?v=20261222-grond1";
+import { terrainPaintAt, waterContains } from "../shared/terrain.js";
+import { pointInPolygon2D } from "../shared/movement-kernel.js";
 import { createActorPresentation } from "./actor-presentation.js?v=20261221-audio4";
 import { createGkHud } from "./hud/gk-hud.js?v=20261221-laagst1";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
@@ -10293,7 +10295,18 @@ function onCharacterSound(event) {
     : key.startsWith("player:") || !key ? { modelAssetId: event.modelAssetId }
       : Object.assign({ modelAssetId: event.modelAssetId }, actorPresentation.soundIdentity(key));
   const profile = sfxProfileFor(sfx, who);
-  const list = profile?.rows?.[event.state];
+  let list = profile?.rows?.[event.state];
+  // Audio A2 (Kevin 22-12): stappen klinken naar de 👣 ondergrond onder de voet (lege rij = de gewone stappen).
+  if (event.state === "step" && profile?.surfaces) {
+    const surface = stepSurfaceAt(sfx.ground || null, event, {
+      walks: state.gameWorld?.collision?.walkableSurfaces || [],
+      waters: state.gameWorld?.terrain?.water || [],
+      paintAt: function (x, z) { const pf = state.runtime?.terrainPaintfield?.(); return pf ? terrainPaintAt(pf, x, z) : null; },
+      inPolygon: pointInPolygon2D,
+      inWater: waterContains
+    });
+    if (surface && profile.surfaces[surface]?.length) list = profile.surfaces[surface];
+  }
   if (!list || !list.length) return;
   gameSfx().play(list, profile, { at: event, listener: sfxListener(event) }, (profile.name || "") + ":" + event.state);
 }

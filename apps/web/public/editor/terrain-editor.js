@@ -1283,7 +1283,7 @@ function renderLibrary() {
     const form = el("div", { class: "terreinForm" });
     detail.append(el("div", { class: "terreinTip", text: "De basis onder alle terreinverf. Gummen maakt deze grond weer zichtbaar. Deze instellingen staan ook onder Terrein → Grond." }), form);
     b.renderForm(form, { kind: "world_settings", place: "terrein", title: "Grond (gum)",
-      only: ["groundTextureAssetId", "groundColor", "groundTextureSize"],
+      only: ["groundTextureAssetId", "groundColor", "groundTextureSize", "groundStepSurfaceRef"],
       onDone: function () { libraryDetail = "ground"; renderAll(); } });
   } else if (libraryDetail === "new:terrain_texture") {
     b.renderForm(detail, { kind: "terrain_texture", place: "terrein", onDone: function (docKey) {

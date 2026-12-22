@@ -483,6 +483,9 @@ function compileSfx(active, { of, needRef, needAsset }) {
     needAsset(doc, assetId, ["audio"], label);
     return typeof assetId === "string" && assetId;
   });
+  // Audio A2 (Kevin 22-12): 👣 Ondergronden. Een weggehaalde ondergrond telt gewoon niet meer mee (geen bouwfout).
+  const surfaceKeys = new Set(active.filter((item) => item.kind === "step_surface").map((item) => item.docKey));
+  const surfaceOf = (ref) => (typeof ref === "string" && surfaceKeys.has(ref) ? ref : null);
   const profiles = {};
   for (const doc of of("sound_profile").slice().sort((a, b) => a.docKey.localeCompare(b.docKey))) {
     const label = "Geluidsprofiel " + (doc.body.displayName || doc.docKey);
@@ -491,8 +494,16 @@ function compileSfx(active, { of, needRef, needAsset }) {
       const list = files(doc, doc.body[field], label);
       if (list.length) rows[stateName] = list;
     }
-    profiles[doc.docKey] = { name: doc.body.displayName || "", volumePct: pct(doc.body.volumePct, 100), rangeMeters: pct(doc.body.rangeMeters, 20),
+    const profile = { name: doc.body.displayName || "", volumePct: pct(doc.body.volumePct, 100), rangeMeters: pct(doc.body.rangeMeters, 20),
       variationPct: pct(doc.body.variationPct, 8), rows };
+    // Stappen per ondergrond (alleen rijen met bestanden van een ondergrond die er nog is).
+    const surfaces = {};
+    for (const [ref, list] of Object.entries(doc.body.surfaceSteps && typeof doc.body.surfaceSteps === "object" ? doc.body.surfaceSteps : {})) {
+      const found = surfaceOf(ref) ? files(doc, list, label + " (stappen per ondergrond)") : [];
+      if (found.length) surfaces[ref] = found;
+    }
+    if (Object.keys(surfaces).length) profile.surfaces = surfaces;
+    profiles[doc.docKey] = profile;
   }
   const sounds = {};
   for (const doc of of("sound").slice().sort((a, b) => a.docKey.localeCompare(b.docKey))) {
@@ -536,6 +547,19 @@ function compileSfx(active, { of, needRef, needAsset }) {
     if (Object.keys(at).length) entry.at = at;
     if (Object.keys(entry).length && doc.body.abilityId) abilities[doc.body.abilityId] = entry;
   }
+  // Wat ligt waar: verf (textuur-kaart), de grond zonder verf, water. Een loopvlak draagt zijn ondergrond zelf (stepSurface).
+  const ground = { textures: {}, base: null, waters: {} };
+  for (const doc of active.filter((item) => item.kind === "terrain_texture")) {
+    const ref = surfaceOf(doc.body.stepSurfaceRef);
+    if (ref) ground.textures[doc.docKey] = ref;
+  }
+  ground.base = surfaceOf(active.find((item) => item.kind === "world_settings")?.body?.groundStepSurfaceRef);
+  for (const doc of active.filter((item) => item.kind === "terrain_water")) {
+    const ref = surfaceOf(doc.body.stepSurfaceRef);
+    if (ref && doc.body.waterId) ground.waters[doc.body.waterId] = ref;
+  }
   if (!Object.keys(profiles).length && !Object.keys(sounds).length) return null;
-  return { profiles, sounds, bodies, npcs, actors, abilities };
+  const out = { profiles, sounds, bodies, npcs, actors, abilities };
+  if (Object.keys(ground.textures).length || ground.base || Object.keys(ground.waters).length) out.ground = ground;
+  return out;
 }

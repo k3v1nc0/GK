@@ -199,3 +199,54 @@ test("audio herstel 4: tijdlijn (animatie + geluid), archiveren in Instellingen,
   assert.match(gameJs, /target\.actorTarget === true && target\.entityKind === "enemy" \? 0\.5 : 0/, "client meet met dezelfde marge als de server");
   assert.match(gameJs, /function retaliateAgainst\(actorId, retry = false\)/);
 });
+
+test("audio A2: stappen per ondergrond (textuur, grond, water, loopvlak) en de game kiest de rij onder de voet", async () => {
+  const { stepSurfaceAt } = await import("../apps/web/public/game/game-sfx.js");
+  const { AREA_SETTING_SPECS, areaSettingsIssues } = await import("../src/shared/authoring/kinds/area.js");
+  const { areaShapeReadModels } = await import("../src/server/publish-service.js");
+  const { pointInPolygon2D } = await import("../apps/web/public/shared/movement-kernel.js");
+  const { waterContains } = await import("../apps/web/public/shared/terrain.js");
+  const docs = [
+    doc("project_settings", "project_settings", { gameName: "GK" }),
+    doc("world_settings", "world_settings", { groundStepSurfaceRef: "step_surface:zand" }),
+    doc("step_surface", "step_surface:gras", { stepSurfaceId: "gras", displayName: "Gras" }),
+    doc("step_surface", "step_surface:hout", { stepSurfaceId: "hout", displayName: "Hout" }),
+    doc("step_surface", "step_surface:zand", { stepSurfaceId: "zand", displayName: "Zand" }),
+    doc("step_surface", "step_surface:water", { stepSurfaceId: "water", displayName: "Water" }),
+    doc("terrain_texture", "terrain_texture:licht_gras", { textureId: "licht_gras", displayName: "Licht gras", color: "#33aa33", stepSurfaceRef: "step_surface:gras" }),
+    doc("terrain_water", "terrain_water:beek", { waterId: "beek", displayName: "Beek", behavior: "wade", height: 0.5, x: 50, z: 0, width: 10, depth: 10,
+      stepSurfaceRef: "step_surface:water" }),
+    doc("sound_profile", "sound_profile:man", { soundProfileId: "man", displayName: "Man", stepSounds: ["a.stap"],
+      surfaceSteps: { "step_surface:gras": ["a.gras1", "a.gras2"], "step_surface:hout": ["a.hout"], "step_surface:weg": ["a.oud"] } })
+  ];
+  const compiled = compileCanonical(docs, {});
+  assert.deepEqual(compiled.errors, []);
+  const sfx = JSON.parse(compiled.files["server.json"].text).game.sfx;
+  assert.deepEqual(sfx.profiles["sound_profile:man"].surfaces, { "step_surface:gras": ["a.gras1", "a.gras2"], "step_surface:hout": ["a.hout"] },
+    "een rij van een ondergrond die er niet (meer) is valt weg");
+  assert.deepEqual(sfx.ground, { textures: { "terrain_texture:licht_gras": "step_surface:gras" }, base: "step_surface:zand", waters: { beek: "step_surface:water" } });
+  const urls = sfxWithUrls(sfx, new Map([["a.gras1", { sourcePath: "/g1.ogg" }], ["a.hout", { sourcePath: "/h.ogg" }]]));
+  assert.deepEqual(urls.profiles["sound_profile:man"].surfaces, { "step_surface:gras": ["/g1.ogg"], "step_surface:hout": ["/h.ogg"] });
+  assert.deepEqual(urls.ground, sfx.ground);
+  // Validatie: alleen ondergronden als sleutel.
+  assert.equal(validateDocument("sound_profile", { soundProfileId: "x", displayName: "X", surfaceSteps: { "sound:x": ["a.1"] } }).ok, false);
+  // Loopvlak: keuze 👣 Ondergrond in Vlakken, gaat mee in de wereld.
+  assert.equal(AREA_SETTING_SPECS.loopvlak.fields.stepSurface.refKind, "step_surface");
+  assert.deepEqual(areaSettingsIssues("loopvlak", { stepSurface: "step_surface:hout" }), []);
+  assert.equal(areaSettingsIssues("loopvlak", { stepSurface: "sound:x" }).length, 1);
+  const bridgePoints = [{ x: 0, y: 2, z: 0 }, { x: 4, y: 2, z: 0 }, { x: 4, y: 2, z: 2 }, { x: 0, y: 2, z: 2 }];
+  const walk = areaShapeReadModels([{ id: "area.brug", nodeType: "walkable_surface",
+    values: { surfaceId: "area.brug", label: "Brug", x: 2, y: 2, z: 1, width: 4, depth: 2, rotationY: 0, priority: 10, points: bridgePoints, stepSurface: "step_surface:hout" } }]).walkableSurfaces[0];
+  assert.equal(walk.stepSurface, "step_surface:hout");
+  // De game: loopvlak wint, onder de brug door niet; water; verf; anders de grond.
+  const paint = { "": 0.2, "terrain_texture:licht_gras": 0.8 };
+  const opts = { walks: [walk], waters: [{ id: "beek", x: 50, z: 0, width: 10, depth: 10, height: 0.5, rotation: 0 }],
+    paintAt: (x) => (x < 20 ? paint : { "": 1 }), inPolygon: pointInPolygon2D, inWater: waterContains };
+  assert.equal(stepSurfaceAt(sfx.ground, { x: 1, y: 2, z: 1 }, opts), "step_surface:hout", "op de brug");
+  assert.equal(stepSurfaceAt(sfx.ground, { x: 1, y: 0, z: 1 }, opts), "step_surface:gras", "onder de brug door = gras eronder");
+  assert.equal(stepSurfaceAt(sfx.ground, { x: 50, y: 0.2, z: 0 }, opts), "step_surface:water", "in de beek");
+  assert.equal(stepSurfaceAt(sfx.ground, { x: 30, y: 0, z: 0 }, opts), "step_surface:zand", "geen verf = de grond");
+  assert.equal(stepSurfaceAt(null, { x: 30, y: 0, z: 0 }, opts), null);
+  const gameJs = fs.readFileSync(new URL("../apps/web/public/game/game.js", import.meta.url), "utf8");
+  assert.match(gameJs, /event\.state === "step" && profile\?\.surfaces/);
+});

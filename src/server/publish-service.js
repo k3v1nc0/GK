@@ -644,7 +644,9 @@ function buildWalkableSurfaceReadModel(node) {
     // Dichte randen (onzichtbare muur), zie movement-kernel.
     closedEdges: Array.isArray(node.values.closedEdges) ? node.values.closedEdges.filter((edge) => Number.isInteger(edge) && edge >= 0) : [],
     // Kevin 8-11: alleen als een vlag aan (of uit) staat; per speler gefilterd (movement-kernel).
-    ...(node.values.flag?.id ? { flag: { id: String(node.values.flag.id), on: node.values.flag.on !== false } } : {})
+    ...(node.values.flag?.id ? { flag: { id: String(node.values.flag.id), on: node.values.flag.on !== false } } : {}),
+    // Audio A2 (22-12): hoe stappen hier klinken (👣 Ondergrond); wint van de verf eronder.
+    ...(typeof node.values.stepSurface === "string" && node.values.stepSurface ? { stepSurface: node.values.stepSurface } : {})
   };
 }
 

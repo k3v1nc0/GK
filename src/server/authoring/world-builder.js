@@ -1338,9 +1338,17 @@ export function sfxWithUrls(sfx, known) {
     const rows = {};
     for (const [stateName, list] of Object.entries(profile.rows || {})) { const found = urls(list); if (found.length) rows[stateName] = found; }
     profiles[id] = Object.assign({}, profile, { rows });
+    // Audio A2: stappen per ondergrond.
+    if (profile.surfaces) {
+      const surfaces = {};
+      for (const [ref, list] of Object.entries(profile.surfaces)) { const found = urls(list); if (found.length) surfaces[ref] = found; }
+      if (Object.keys(surfaces).length) profiles[id].surfaces = surfaces; else delete profiles[id].surfaces;
+    }
   }
   const sounds = {};
   for (const [id, sound] of Object.entries(sfx.sounds || {})) sounds[id] = Object.assign({}, sound, { files: urls(sound.files) });
-  return { profiles, sounds, bodies: Object.assign({}, sfx.bodies), npcs: Object.assign({}, sfx.npcs), actors: Object.assign({}, sfx.actors),
+  const out = { profiles, sounds, bodies: Object.assign({}, sfx.bodies), npcs: Object.assign({}, sfx.npcs), actors: Object.assign({}, sfx.actors),
     abilities: Object.assign({}, sfx.abilities) };
+  if (sfx.ground) out.ground = JSON.parse(JSON.stringify(sfx.ground));
+  return out;
 }
