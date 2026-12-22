@@ -8,11 +8,11 @@ import { JOIN_TICKET_PATH, PROTOCOL_NAME, PROTOCOL_VERSION, WS_PATH } from "../s
 import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolationSamples, replayBufferedInputs } from "./netcode.js?v=20261119-movement2";
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261222-a4";
 import { createWorldSounds } from "./world-sounds.js?v=20261222-a4";
-import { createGameSfx, sfxProfileFor, sfxUrls, stepSurfaceAt } from "./game-sfx.js?v=20261222-a4";
+import { createGameSfx, sfxProfileFor, sfxUrls, stepSurfaceAt } from "./game-sfx.js?v=20261222-a5";
 import { terrainPaintAt, waterContains } from "../shared/terrain.js";
 import { pointInPolygon2D } from "../shared/movement-kernel.js";
 import { createActorPresentation } from "./actor-presentation.js?v=20261222-a4";
-import { createGkHud } from "./hud/gk-hud.js?v=20261222-a4";
+import { createGkHud } from "./hud/gk-hud.js?v=20261222-a5";
 import { dayNightState, mixColor } from "../shared/day-night.js?v=20261115-fase10";
 import { node05ActionBody, node05OperationId } from "./node05-request.js?v=20261113-fase8d";
 import {
@@ -10291,6 +10291,16 @@ function playUiSound(kind) {
   const list = ui?.rows?.[kind];
   if (list?.length) gameSfx().play(list, { volumePct: ui.volumePct, variationPct: ui.variationPct, bus: "ui" }, null, "ui:" + kind);
 }
+// Kevin 22-12: "pickup" (iets in je tas), "level" of "quest": schuifje Effecten, ook midden in een druk gevecht.
+// Een item met een eigen Geluid bij oppakken gaat voor de rij Item oppakken.
+function playMomentSound(kind, itemIds = []) {
+  const sfx = preloadGameSfx();
+  if (!sfx) return;
+  const own = kind === "pickup" ? itemIds.map(function (itemId) { return sfx.items?.[itemId]; }).find(function (ref) { return sfx.sounds?.[ref]?.files?.length; }) : null;
+  const sound = own ? sfx.sounds[own] : sfx.ui;
+  const list = own ? sound.files : sfx.ui?.rows?.[kind];
+  if (list?.length) gameSfx().play(list, { volumePct: sound.volumePct, variationPct: sound.variationPct, always: true }, null, own || "ui:" + kind);
+}
 function sfxListener(at) {
   const here = state.predictedPosition;
   if (!here) return null;
@@ -16058,6 +16068,7 @@ function ensureGkHud() {
       if (gameSfxPlayer) { gameSfxPlayer.setVolume(audioVolume("effects")); gameSfxPlayer.setVolume(audioVolume("ui"), "ui"); }
     },
     uiSound: playUiSound,
+    momentSound: playMomentSound,
     setMusic: function (on) {
       worldSpatial.musicMuted = on === false;
       if (worldSpatial.music && typeof worldSpatial.music.setMuted === "function") worldSpatial.music.setMuted(worldSpatial.musicMuted);

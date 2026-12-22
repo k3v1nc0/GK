@@ -1354,6 +1354,7 @@ export function sfxWithUrls(sfx, known) {
   const out = { profiles, sounds, bodies: Object.assign({}, sfx.bodies), npcs: Object.assign({}, sfx.npcs), actors: Object.assign({}, sfx.actors),
     abilities: Object.assign({}, sfx.abilities) };
   if (sfx.ground) out.ground = JSON.parse(JSON.stringify(sfx.ground));
+  if (sfx.items) out.items = Object.assign({}, sfx.items);
   // Audio A4: knopgeluiden.
   if (sfx.ui) {
     const rows = {};

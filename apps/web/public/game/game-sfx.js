@@ -111,7 +111,8 @@ export function createGameSfx(options = {}) {
     for (const url of Array.isArray(urls) ? urls : []) load(url);
   }
 
-  // list: de varianten (paden). settings: { volumePct, rangeMeters, variationPct, bus? } (bus: "effects" of "ui").
+  // list: de varianten (paden). settings: { volumePct, rangeMeters, variationPct, bus?, always? } (bus: "effects" of "ui";
+  // always = telt niet mee voor het maximum, zoals oppakken en level omhoog).
   // where: { at: {x,y,z}, listener: {x,y,z} } of null (zonder plek: knoppen, overal even hard).
   // Geeft true als er echt iets klinkt.
   function play(list, settings = {}, where = null, listKey = null) {
@@ -127,7 +128,8 @@ export function createGameSfx(options = {}) {
     const buffer = buffers.get(url);
     if (!buffer || typeof buffer === "string") { load(url); return false; }
     // Een druk gevecht mag je klik niet opslokken: knoppen tellen niet mee voor het maximum.
-    if (bus !== "ui" && voices >= maxVoices) return false;
+    const counts = bus !== "ui" && settings.always !== true;
+    if (counts && voices >= maxVoices) return false;
     const variation = clamp((Number(settings.variationPct) || 0) / 100, 0, 0.5);
     const loudness = clamp((Number(settings.volumePct ?? 100) || 0) / 100, 0, 3);
     let source;
@@ -140,9 +142,9 @@ export function createGameSfx(options = {}) {
       gain.gain.value = clamp(loudness * near * assetGain(url) * (1 - random() * variation * 0.5), 0, 4);
       source.connect(gain);
       gain.connect(buses[bus]);
-      if (bus !== "ui") voices += 1;
+      if (counts) voices += 1;
       source.onended = () => {
-        if (bus !== "ui") voices = Math.max(0, voices - 1);
+        if (counts) voices = Math.max(0, voices - 1);
         try { gain.disconnect(); } catch {}
       };
       source.start();

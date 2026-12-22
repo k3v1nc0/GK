@@ -1316,6 +1316,8 @@ export function createGkHud(api) {
     for (const entry of Array.isArray(loot?.recent) ? loot.recent : []) {
       if (ui.lootFlashSeen.has(entry.id)) continue;
       ui.lootFlashSeen.add(entry.id);
+      // Alleen geld gekregen: ook dat klinkt als oppakken (items hoort trackLoot).
+      if (num(entry.ageMs, 0) < 3000 && (entry.entries || []).some(function (row) { return row.currencyId; })) pickupSound([]);
       const left = seconds * 1000 - num(entry.ageMs, 0);
       if (left <= 300) continue;
       if (!ui.lootFlash || nowMs > ui.lootFlash.until) ui.lootFlash = { rows: new Map(), until: 0, seq: 0 };
@@ -2107,6 +2109,17 @@ export function createGkHud(api) {
     uiSoundNext = kind;
     window.setTimeout(function () { const next = uiSoundNext; uiSoundNext = ""; if (next) api.uiSound(next); }, 0);
   }
+  // Kevin 22-12: oppakken, level omhoog, quest klaar. Meer dingen tegelijk in je tas = 1 geluid.
+  let pickupIds = null;
+  function momentSound(kind) {
+    if (typeof api.momentSound === "function") api.momentSound(kind);
+  }
+  function pickupSound(itemIds) {
+    if (typeof api.momentSound !== "function") return;
+    if (pickupIds) { pickupIds.push(...itemIds); return; }
+    pickupIds = itemIds.slice();
+    window.setTimeout(function () { const ids = pickupIds; pickupIds = null; api.momentSound("pickup", ids); }, 60);
+  }
   // Gaat er een venster open of dicht (paneel, grote kaart, gesprek/winkel, post/ruil)? Vanzelf inklappen in een gevecht telt niet.
   function watchWindows() {
     const now = [store.panel === "open", Boolean(ui.bigMap), root.dataset.dock === "talk" || Boolean(ui.trade || ui.craft || ui.market), Boolean(paneView())];
@@ -2401,6 +2414,9 @@ export function createGkHud(api) {
 
   // Kevin 11-11: wat kwam er in de tas bij? Werkt voor buit, oppakken, verzamelen, kopen en questbeloningen.
   function trackLoot(d) {
+    // Een ander character heeft een andere tas: opnieuw beginnen, geen melding en geen oppakgeluid.
+    const who = String(d.s03?.playerId || "") + "|" + String(d.s03?.characterId || "");
+    if (ui.lootWho !== who) { ui.lootWho = who; ui.lootSeen = null; }
     const now = new Map();
     for (const entry of d.s03?.inventory?.items || []) {
       const key = entry.kind === "instance" ? "inst:" + entry.instanceId : "stack:" + entry.itemId;
@@ -2417,6 +2433,7 @@ export function createGkHud(api) {
     }
     for (const key of Array.from(ui.newKeys)) if (!now.has(key)) ui.newKeys.delete(key);
     ui.lootSeen = now;
+    if (gained.length) pickupSound(gained.map(function (row) { return row.itemId; }));
     // Herstel 4: laat het kaartje "In je tas" het al zien, dan geen extra melding linksonder.
     const loot = d.s03?.loot || null;
     const flashing = num(loot?.showSeconds, 3) > 0 && (Array.isArray(loot?.recent) ? loot.recent : []).some(function (entry) { return !ui.lootFlashSeen || !ui.lootFlashSeen.has(entry.id); });
@@ -2693,6 +2710,7 @@ export function createGkHud(api) {
     }).map(function (skill) { return skill.displayName; });
     const long = gains.length || fresh.length;
     celebrate(1, long ? 3900 : 2700, function () {
+      momentSound("level");
       return h("div", { class: "gkLevelUp" + (long ? " gkLevelUpLong" : "") }, [ico("star-medal"), h("b", { text: "Level " + newLevel + "!" }),
         gains.length ? h("small", { text: gains.join("  ·  ") }) : null,
         fresh.length ? h("strong", { text: "Nieuwe vaardigheid: " + fresh.join(", ") }) : null]);
@@ -2710,6 +2728,7 @@ export function createGkHud(api) {
     if (questId) ui.questCelebratedAt.set(questId, now);
     const rewards = (Array.isArray(info.rewards) ? info.rewards : []).map(String).slice(0, 6);
     celebrate(0, 4300, function () {
+      momentSound("quest");
       return h("div", { class: "gkQuestDone", role: "status" }, [
         h("div", { class: "gkQuestDoneRays" }),
         ico("star-medal"),

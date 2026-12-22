@@ -154,3 +154,38 @@ test("HUD: vier schuifjes, 1 geluid per klik, venster open wint van klik, aanval
   assert.match(game, /uiSound: playUiSound/);
   assert.match(game, /route: function \(audio\) \{ return gameSfx\(\)\.mediaOutput\(audio\); \}/);
 });
+
+// Kevin 22-12: geluid bij oppakken (algemeen en per item), level omhoog en quest klaar.
+test("oppakken: rij in Knopgeluiden, eigen geluid per item, fout bij een weggehaald geluid", () => {
+  const docs = (soundRef) => [
+    doc("project_settings", "project_settings", { gameName: "GK" }),
+    doc("ui_sounds", "ui_sounds", { pickupSounds: ["a.plof"], levelSounds: ["a.level"], questSounds: ["a.quest"] }),
+    doc("sound", "sound:zwaard", { soundId: "zwaard", displayName: "Zwaard", files: ["a.rinkel"] }),
+    doc("item_definition", "item_definition:item.zwaard", { itemId: "item.zwaard", displayName: "Zwaard", category: "equipment", rarity: "common", stackable: false, stackLimit: 1, pickupSoundRef: soundRef })
+  ];
+  const compiled = compileCanonical(docs("sound:zwaard"), {});
+  assert.deepEqual(compiled.errors, []);
+  const sfx = JSON.parse(compiled.files["server.json"].text).game.sfx;
+  assert.deepEqual(sfx.ui.rows, { pickup: ["a.plof"], level: ["a.level"], quest: ["a.quest"] });
+  assert.deepEqual(sfx.items, { "item.zwaard": "sound:zwaard" });
+  assert.deepEqual(sfxWithUrls(sfx, new Map()).items, { "item.zwaard": "sound:zwaard" });
+  assert.ok(compileCanonical(docs("sound:weg"), {}).errors.some((error) => error.code === "REF_UNRESOLVED" && /oppakken/.test(error.message)));
+});
+
+test("oppakken klinkt via Effecten, ook als het maximum in een gevecht bereikt is", async () => {
+  const ctx = fakeContext();
+  const sfx = createGameSfx({ createContext: () => ctx, fetchBytes: async () => new ArrayBuffer(8), volume: 0.7, maxVoices: 1 });
+  sfx.preload(["/p.ogg"]);
+  sfx.unlock();
+  await flush();
+  assert.equal(sfx.play(["/p.ogg"], {}, null), true);
+  assert.equal(sfx.play(["/p.ogg"], {}, null), false, "vol");
+  assert.equal(sfx.play(["/p.ogg"], { always: true }, null), true);
+  assert.equal(ctx.sources[1].to.to.gain.value, 0.7, "schuifje Effecten");
+  ctx.sources[1].onended();
+  assert.equal(sfx.stats().voices, 1, "het telt niet mee");
+  const hud = fs.readFileSync(new URL("../apps/web/public/game/hud/gk-hud.js", import.meta.url), "utf8");
+  assert.match(hud, /if \(gained\.length\) pickupSound\(/);
+  assert.match(hud, /momentSound\("level"\)/);
+  assert.match(hud, /momentSound\("quest"\)/);
+});

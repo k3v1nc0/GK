@@ -566,8 +566,16 @@ function compileSfx(active, { of, needRef, needAsset }) {
     const list = uiDoc ? files(uiDoc, uiDoc.body[field], "Knopgeluiden") : [];
     if (list.length) uiRows[moment] = list;
   }
+  // Kevin 22-12: items met een eigen geluid bij oppakken: { itemId: geluid }.
+  const items = {};
+  for (const doc of active.filter((item) => item.kind === "item_definition" && item.body?.pickupSoundRef)) {
+    const ref = doc.body.pickupSoundRef;
+    needRef(doc, ref, "Item " + (doc.body.displayName || doc.docKey) + " (geluid bij oppakken)");
+    if (sounds[ref] && doc.body.itemId) items[doc.body.itemId] = ref;
+  }
   if (!Object.keys(profiles).length && !Object.keys(sounds).length && !Object.keys(uiRows).length) return null;
   const out = { profiles, sounds, bodies, npcs, actors, abilities };
+  if (Object.keys(items).length) out.items = items;
   if (Object.keys(uiRows).length) out.ui = { volumePct: pct(uiDoc.body.volumePct, 100), variationPct: pct(uiDoc.body.variationPct, 4), rows: uiRows };
   if (Object.keys(ground.textures).length || ground.base || Object.keys(ground.waters).length) out.ground = ground;
   return out;

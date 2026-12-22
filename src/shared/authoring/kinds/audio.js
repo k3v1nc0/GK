@@ -26,8 +26,13 @@ export const UI_SOUND_ROWS = Object.freeze({
   clickSounds: "click",
   openSounds: "open",
   closeSounds: "close",
-  denySounds: "deny"
+  denySounds: "deny",
+  // Kevin 22-12: iets in je tas, level omhoog en quest klaar (klinken via het schuifje Effecten).
+  pickupSounds: "pickup",
+  levelSounds: "level",
+  questSounds: "quest"
 });
+const MOMENT_GROUP = "🎉 Oppakken en vieren";
 
 const soundList = (label, icon, place, extra, helpText) => ({ type: "assetList", assetType: "audio", required: false, minItems: 0, maxItems: 12, maxLength: 160,
   audience: "client", label, ui: ui(icon, "assetList", place, Object.assign({ sound: true }, extra)), default: [], help: helpText });
@@ -151,13 +156,25 @@ export const AUDIO_KINDS = {
         rowHelp("als een venster dichtgaat", "1-2 korte geluiden, iets lager dan Venster open.")),
       denySounds: soundList("Kan niet", "🚫", "instellingen", {},
         rowHelp("als iets niet kan: te weinig mana, een leeg vak, te ver weg of een foutmelding", "1 kort, dof geluid (0,1-0,3 s).")),
+      pickupSounds: soundList("Item oppakken", "🎒", "instellingen", { group: MOMENT_GROUP },
+        rowHelp("als er iets nieuws in je tas komt (oppakken, buit, geld van een vijand, kopen of een beloning). Heeft een item een eigen Geluid bij oppakken, dan klinkt dat", "2-4 korte geluiden (0,1-0,4 s), bijv. een plof of leer.")),
+      levelSounds: soundList("Level omhoog", "⭐", "instellingen", { group: MOMENT_GROUP },
+        rowHelp("als je een level omhoog gaat, gelijk met de melding in beeld", "1 vrolijk geluid, mag langer (1-3 s).")),
+      questSounds: soundList("Quest klaar", "🏆", "instellingen", { group: MOMENT_GROUP },
+        rowHelp("als een quest klaar is, gelijk met Quest voltooid! in beeld", "1 geluid, mag langer (1-3 s).")),
       volumePct: int("Hard", "🔊", 100, 0, 300, { unit: "%", range: [0, 200] },
-        help("Hoe hard de knopgeluiden klinken. Het basisvolume van elk bestand (Assets) en het schuifje Knoppen van de speler tellen er nog bij.",
+        help("Hoe hard deze geluiden klinken. Het basisvolume van elk bestand (Assets) telt er nog bij, en het schuifje van de speler: Knoppen, of Effecten voor oppakken, level omhoog en quest klaar.",
           "60-100 %. Knoppen hoor je heel vaak, dus liever te zacht dan te hard.", "Je hoort niets → kijk of er bestanden in de rijen staan en of Knoppen in de game niet op 0 % staat.")),
       variationPct: int("Variatie", "🎲", 4, 0, 50, { unit: "%", range: [0, 30], more: true }, VARIATION_HELP)
     }
   }
 };
+
+// Een item met een eigen geluid bij oppakken (een zwaard rinkelt, een drankje klokt).
+export const pickupSoundField = (place) => ({ type: "ref", refKind: "sound", required: false, audience: "client", label: "Geluid bij oppakken",
+  ui: ui("🎒", "ref", place, { group: SOUND_GROUP }), default: null,
+  help: help("Wat je hoort als dit item in je tas komt.", "Leeg = Item oppakken bij Instellingen > 🖱️ Knopgeluiden. Kies een 🔔 Geluid voor iets dat anders klinkt, bijv. Zwaard of Drankje.",
+    "Je hoort het gewone geluid → kijk of het 🔔 Geluid bestanden heeft en doe SAVE TO GAME.") });
 
 // Audio A4: Hoorbaar tot bij "Geluid tijdens lopen" (NPC, vijand) en het geluid van een vlieger.
 export const soundRangeField = (wie, def, place, extra = {}) => ({ type: "number", required: false, min: 2, max: 200, audience: "client", label: "Hoorbaar tot",

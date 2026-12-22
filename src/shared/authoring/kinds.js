@@ -23,7 +23,7 @@ import { BALANCE_KINDS } from "./kinds/balance.js";
 import { ECONOMY_KINDS } from "./kinds/economy.js";
 import { TRADE_KINDS } from "./kinds/trade.js";
 import { PORTAL_KINDS } from "./kinds/portal.js";
-import { AUDIO_KINDS } from "./kinds/audio.js";
+import { AUDIO_KINDS, pickupSoundField } from "./kinds/audio.js";
 import { DOORWAY_KINDS } from "./kinds/doorway.js";
 import { PROFESSION_KINDS, itemProfessionFields } from "./kinds/profession.js";
 import { effectFields } from "./kinds/effect-fields.js";
@@ -220,6 +220,7 @@ export const CANONICAL_KINDS = {
         help: help("Hoeveel van de kleur over het model gaat. 100 % = de hele kleur, 50 % = half de kleur uit Blender.", "100 %. Lager als het model al een mooie textuur heeft die je wilt blijven zien.", "De textuur verdwijnt onder de kleur → lager. Je ziet de kleur nauwelijks → hoger.") },
       // L3 (26-11): een fakkel of lantaarn die licht geeft in de hand; dezelfde velden als 💡 Licht op een model.
       ...lightFields("dit item", ITEM_LIGHT_DEFAULTS, true),
+      pickupSoundRef: pickupSoundField("werkbank"),
       // Stap 4 (HUD): eten en drinken. Met een waarde boven 0 krijgt het item in de tas de knop Gebruiken.
       // Healing (2-11): alles over gebruiken staat samen in het uitklapblok "Gebruiken" onderaan het item.
       healAmount: { type: "integer", required: false, min: 0, max: 1000000, audience: "client", label: "Geneest meteen",
