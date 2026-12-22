@@ -1325,7 +1325,8 @@ function withGame(world, source, options) {
 // Audio ronde 1 (Kevin 20-12): alle asset-ids in de geluidsprofielen en geluiden.
 function sfxAssetIds(sfx) {
   if (!sfx) return [];
-  return Object.values(sfx.profiles || {}).flatMap((profile) => Object.values(profile.rows || {}).flat())
+  return Object.values(sfx.profiles || {}).flatMap((profile) => Object.values(profile.rows || {}).flat()
+    .concat(Object.values(profile.surfaces || {}).flat()))
     .concat(Object.values(sfx.sounds || {}).flatMap((sound) => sound.files || []));
 }
 

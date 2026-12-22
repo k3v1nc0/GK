@@ -8,7 +8,7 @@ import { JOIN_TICKET_PATH, PROTOCOL_NAME, PROTOCOL_VERSION, WS_PATH } from "../s
 import { acknowledgeBufferedInputs, appendBufferedInput, boundRemoteInterpolationSamples, replayBufferedInputs } from "./netcode.js?v=20261119-movement2";
 import { createWorldMusic, MUSIC_STATES } from "./world-audio.js?v=20261219-volume2";
 import { createWorldSounds } from "./world-sounds.js?v=20261219-volume2";
-import { createGameSfx, sfxProfileFor, sfxUrls, stepSurfaceAt } from "./game-sfx.js?v=20261222-grond1";
+import { createGameSfx, sfxProfileFor, sfxUrls, stepSurfaceAt } from "./game-sfx.js?v=20261222-grond2";
 import { terrainPaintAt, waterContains } from "../shared/terrain.js";
 import { pointInPolygon2D } from "../shared/movement-kernel.js";
 import { createActorPresentation } from "./actor-presentation.js?v=20261221-audio4";
@@ -10300,9 +10300,14 @@ function onCharacterSound(event) {
   if (event.state === "step" && profile?.surfaces) {
     const surface = stepSurfaceAt(sfx.ground || null, event, {
       walks: state.gameWorld?.collision?.walkableSurfaces || [],
+      floors: state.gameWorld?.indoorFloors || [],
       waters: state.gameWorld?.terrain?.water || [],
       paintAt: function (x, z) { const pf = state.runtime?.terrainPaintfield?.(); return pf ? terrainPaintAt(pf, x, z) : null; },
       inPolygon: pointInPolygon2D,
+      inFloor: function (floor, x, z) {
+        const outline = Array.isArray(floor?.outline) ? floor.outline.map(function (point) { return { x: Number(point?.[0]), z: Number(point?.[1]) }; }) : [];
+        return pointInPolygon2D(x, z, outline);
+      },
       inWater: waterContains
     });
     if (surface && profile.surfaces[surface]?.length) list = profile.surfaces[surface];

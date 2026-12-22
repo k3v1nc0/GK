@@ -164,8 +164,9 @@ export function sfxProfileFor(sfx, who = {}) {
 
 // Audio A2 (Kevin 22-12): welke 👣 ondergrond ligt onder de voet. Eerst een loopvlak (brug, vloer: wint van wat eronder
 // ligt), dan water waar je in staat, dan de verf in Terrein (de textuur die het zwaarst ligt), anders de grond zonder verf.
-// ground = sfx.ground; walks = world.collision.walkableSurfaces; waters = world.terrain.water; paintAt(x, z) -> { key: gewicht }.
-export function stepSurfaceAt(ground, point, { walks = [], waters = [], paintAt = null, inPolygon = null, inWater = null } = {}) {
+// ground = sfx.ground; walks = world.collision.walkableSurfaces; floors = world.indoorFloors;
+// waters = world.terrain.water; paintAt(x, z) -> { key: gewicht }.
+export function stepSurfaceAt(ground, point, { walks = [], floors = [], waters = [], paintAt = null, inPolygon = null, inFloor = null, inWater = null } = {}) {
   const x = Number(point?.x);
   const y = Number(point?.y);
   const z = Number(point?.z);
@@ -182,6 +183,11 @@ export function stepSurfaceAt(ground, point, { walks = [], waters = [], paintAt 
     if (inPolygon ? inPolygon(x, z, walk.points) : false) return walk.stepSurface;
   }
   if (!ground) return null;
+  // Een gekozen binnenvloer bedekt het terrein en is dus ook de ondergrond voor stappen.
+  for (const floor of floors) {
+    if (!floor?.floorRef || !Array.isArray(floor.outline) || floor.outline.length < 3) continue;
+    if (inFloor ? inFloor(floor, x, z) : false) return ground.textures?.[floor.floorRef] || floor.floorRef;
+  }
   for (const water of waters) {
     const ref = water?.id ? ground.waters?.[water.id] : null;
     if (!ref) continue;
