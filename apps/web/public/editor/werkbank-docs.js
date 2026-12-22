@@ -737,6 +737,26 @@ export function createDocBench(options = {}) {
     audio.play().catch(() => setStatus("Kon het geluid niet afspelen.", "error"));
     return audio;
   }
+  // Kevin 22-12: de ID van een nieuwe kaart maakt de editor zelf bij ✓ Maken: <soort>.<naam>, bestaat die al dan
+  // een willekeurig nummer erachter. Hij is alleen voor de database; je hoeft hem nooit te zien of in te vullen.
+  const ID_PREFIX = { item_definition: "item", ability: "ability", loot_table: "loot", resource_definition: "resource", actor_archetype: "actor",
+    currency: "currency", npc: "npc", portal: "portal", doorway: "door", quest: "quest", recipe: "recipe", placed_model: "model", player_class: "class",
+    terrain_texture: "tex", terrain_stamp: "stamp", terrain_water: "water", world_flag: "flag", profession: "profession", lore_entry: "lore" };
+  const DOC_ID_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$/;
+  function freeDocId(kind, id) {
+    if (typeof id !== "string" || !DOC_ID_PATTERN.test(id)) return false;
+    return !bench.docs(kind, true).some((doc) => doc.docKey === kind + ":" + id);
+  }
+  function freshDocId(kind, body) {
+    const spec = bench.spec(kind);
+    const max = Number(spec?.fields?.[spec.idField]?.maxLength) || 120;
+    const prefix = ID_PREFIX[kind] || kind;
+    const base = (prefix + "." + slug(body?.displayName || body?.name || "")).slice(0, Math.max(8, max - 6)).replace(/[._]+$/, "");
+    let id = base;
+    for (let tries = 0; !freeDocId(kind, id) && tries < 50; tries += 1) id = base + "_" + Math.floor(1000 + Math.random() * 9000);
+    return id;
+  }
+
   // Audio A2: { "step_surface:gras": [geluiden] } als een rij per ondergrond (zelfde lijst + ▶ als 👣 Stappen).
   function soundMapRows(key, field, body, onChange) {
     const current = body[key] && typeof body[key] === "object" && !Array.isArray(body[key]) ? clone(body[key]) : {};
@@ -1820,6 +1840,8 @@ export function createDocBench(options = {}) {
       if (field.ui?.place !== where) continue;
       // Kevin 30-11: oude velden die alleen nog bestaan zodat opgeslagen kaarten geldig blijven.
       if (field.ui?.retired || field.ui?.timeline) continue;
+      // Kevin 22-12: de ID is voor de database; bij een nieuwe kaart maakt ✓ Maken hem zelf (niet invullen).
+      if (isNew && key === spec.idField) continue;
       if (skip.includes(key) || (only && !only.includes(key))) continue;
       if (kind === "area" && field.ui?.soorten && !field.ui.soorten.includes(areaSoort(body))) continue;
       if (!shownWhen(field)) continue;
@@ -1863,12 +1885,6 @@ export function createDocBench(options = {}) {
           if (Object.keys(points).length) body.attachPoints = points; else delete body.attachPoints;
         }
         if (isNew && key === spec.idField) bench.draft.idTouched = true;
-        if (key === "displayName" && isNew && spec.idField && !bench.draft.idTouched) {
-          const prefix = { item_definition: "item", ability: "ability", loot_table: "loot", resource_definition: "resource", actor_archetype: "actor",
-            currency: "currency", npc: "npc", portal: "portal", doorway: "door", quest: "quest", recipe: "recipe", placed_model: "model", player_class: "class",
-            terrain_texture: "tex", terrain_stamp: "stamp", terrain_water: "water", world_flag: "flag", profession: "profession", lore_entry: "lore" }[kind];
-          if (prefix && next) body[spec.idField] = prefix + "." + slug(next);
-        }
         if (isNew && !spec.singleton) { rerender(); return; }
         try { await saveDoc(kind, doc, body, spec.label + " · " + field.label); } catch {}
         if (onSaved) onSaved(); else rerender();
@@ -1982,16 +1998,26 @@ export function createDocBench(options = {}) {
     const actions = el("div", { class: "wbdActions" });
     if (isNew) {
       const create = el("button", { type: "button", class: "wbdPrimary", text: "✓ Maken" });
-      create.addEventListener("click", async () => {
+      let creating = false;
+      const doCreate = async () => {
+        if (creating) return;
+        creating = true;
         create.disabled = true;
+        // Kevin 22-12: het vak waar je nog in typt eerst bewaren; anders ving de klik alleen dat op en moest je 2x klikken.
+        const active = document.activeElement;
+        if (active && active !== create && host.contains(active) && typeof active.blur === "function") active.blur();
+        // De ID maakt de editor zelf (naam + zo nodig een nummer erachter, nooit dubbel).
+        if (spec.idField && !freeDocId(kind, body[spec.idField])) body[spec.idField] = freshDocId(kind, body);
         try {
           const result = await saveDoc(kind, null, body, spec.label + " gemaakt");
           bench.selectedDocKey = result.docKey;
           bench.newKind = null;
           bench.draft = null;
           if (onDone) onDone(result.docKey);
-        } catch { create.disabled = false; }
-      });
+        } catch { creating = false; create.disabled = false; }
+      };
+      create.addEventListener("pointerdown", (event) => { if (event.button === 0) { event.preventDefault(); void doCreate(); } });
+      create.addEventListener("click", () => { void doCreate(); });
       const cancel = el("button", { type: "button", class: "wbdGhost", text: "✕ Annuleren" });
       cancel.addEventListener("click", () => { bench.newKind = null; bench.draft = null; if (onDone) onDone(null); });
       actions.append(create, cancel);
